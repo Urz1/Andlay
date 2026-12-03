@@ -118,6 +118,7 @@ test('simulated ETA can never be labelled live even if liveMinutes is passed', (
 test('haversineMeters computes realistic distance between stops', () => {
   const pack = SAMPLE_CITY_PACKS['metro-corridor'];
   const [a, b] = pack.stops;
+  assert.ok(a.lat !== null && a.lon !== null && b.lat !== null && b.lon !== null);
   const dist = haversineMeters(a.lat, a.lon, b.lat, b.lon);
   assert.ok(dist > 1500 && dist < 2500);
 });
