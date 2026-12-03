@@ -4,19 +4,30 @@ import {
   SAMPLE_CITY_PACKS,
   type CityPack,
   type HazardReport,
+  type Voucher,
+  type VoucherLedgerEntry,
 } from '@inclusive-mobility/shared';
 
 export interface PersistedApiState {
   cityPacks: Record<string, CityPack>;
   hazards: HazardReport[];
   extraAccessibleTrips: number;
+  vouchers: Voucher[];
+  voucherLedger: VoucherLedgerEntry[];
 }
 
 export function loadApiState(filePath?: string): PersistedApiState {
   if (filePath && fs.existsSync(filePath)) {
     try {
       const raw = fs.readFileSync(filePath, 'utf8');
-      return JSON.parse(raw) as PersistedApiState;
+      const parsed = JSON.parse(raw) as Partial<PersistedApiState>;
+      return {
+        cityPacks: parsed.cityPacks ?? structuredClone(SAMPLE_CITY_PACKS),
+        hazards: parsed.hazards ?? [],
+        extraAccessibleTrips: parsed.extraAccessibleTrips ?? 0,
+        vouchers: parsed.vouchers ?? [],
+        voucherLedger: parsed.voucherLedger ?? [],
+      };
     } catch {
       // Fall back to defaults if file is corrupted
     }
@@ -28,6 +39,8 @@ export function loadApiState(filePath?: string): PersistedApiState {
     cityPacks,
     hazards,
     extraAccessibleTrips: 0,
+    vouchers: [],
+    voucherLedger: [],
   };
 }
 

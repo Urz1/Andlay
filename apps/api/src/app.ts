@@ -1,12 +1,17 @@
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import {
   buildEtaEstimate,
+  calculateConcessionFare,
+  CONCESSION_CONFIG,
+  EligibilityTierSchema,
   filterRoutesForProfiles,
   HazardReportSchema,
   INITIAL_SDG_METRICS,
   parseTransitIntent,
+  SimulatedProvider,
   StopAccessibilitySchema,
   type AccessibilityProfile,
+  type EligibilityTier,
   type HazardReport,
 } from '@inclusive-mobility/shared';
 import { loadApiState, saveApiState } from './store.js';
@@ -38,6 +43,7 @@ export function createAppServer(options: AppServerOptions = {}) {
   const state = loadApiState(options.dataFilePath);
   const cityPackStore = state.cityPacks;
   const hazardStore = state.hazards;
+  const paymentProvider = new SimulatedProvider();
   const crowdBeaconStore = new Map<
     string,
     { minutesAway: number; updatedAtMs: number }
@@ -276,14 +282,238 @@ export function createAppServer(options: AppServerOptions = {}) {
       return;
     }
 
+    if (req.method === 'POST' && path === '/v1/vouchers/issue') {
+      const body = (await readJsonBody(req)) as {
+        riderId?: string;
+        tier?: string;
+        amountEtb?: number;
+        monthlyCapEtb?: number;
+      };
+      const tierParsed = EligibilityTierSchema.safeParse(body.tier);
+      if (
+        !body.riderId?.trim() ||
+        !tierParsed.success ||
+        typeof body.amountEtb !== 'number' ||
+        body.amountEtb <= 0
+      ) {
+        sendJson(res, 400, {
+          error: 'Valid riderId, tier, and positive amountEtb required',
+        });
+        return;
+      }
+
+      const riderId = body.riderId.trim();
+      const tier = tierParsed.data;
+      const credit = await paymentProvider.issueCredit({
+        riderId,
+        amountEtb: body.amountEtb,
+      });
+      if (!credit.ok) {
+        sendJson(res, 400, { error: 'Payment provider rejected credit' });
+        return;
+      }
+
+      const existing = state.vouchers.find(
+        (v) => v.riderId === riderId && v.tier === tier,
+      );
+      const nowIso = new Date().toISOString();
+      const voucher = existing
+        ? (() => {
+            existing.balanceEtb = Math.round((existing.balanceEtb + body.amountEtb!) * 100) / 100;
+            if (typeof body.monthlyCapEtb === 'number' && body.monthlyCapEtb >= 0) {
+              existing.monthlyCapEtb = body.monthlyCapEtb;
+            }
+            return existing;
+          })()
+        : {
+            id: `vch-${Date.now()}`,
+            riderId,
+            tier,
+            balanceEtb: Math.round(body.amountEtb * 100) / 100,
+            monthlyCapEtb:
+              typeof body.monthlyCapEtb === 'number' && body.monthlyCapEtb >= 0
+                ? body.monthlyCapEtb
+                : CONCESSION_CONFIG[tier].monthlyCapEtb,
+            subsidyUsedThisMonthEtb: 0,
+            simulated: true as const,
+            createdAtIso: nowIso,
+          };
+
+      if (!existing) {
+        state.vouchers.unshift(voucher);
+      }
+
+      const entry = {
+        id: `led-${Date.now()}`,
+        voucherId: voucher.id,
+        riderId,
+        tier,
+        type: 'issue' as const,
+        amountEtb: Math.round(body.amountEtb * 100) / 100,
+        subsidyEtb: 0,
+        riderPaidEtb: 0,
+        provider: paymentProvider.name,
+        simulated: true as const,
+        createdAtIso: nowIso,
+      };
+      state.voucherLedger.unshift(entry);
+      persist();
+      sendJson(res, 201, { voucher, entry, simulated: true });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/vouchers/redeem') {
+      const body = (await readJsonBody(req)) as {
+        riderId?: string;
+        baseFareEtb?: number;
+      };
+      if (
+        !body.riderId?.trim() ||
+        typeof body.baseFareEtb !== 'number' ||
+        body.baseFareEtb < 0
+      ) {
+        sendJson(res, 400, {
+          error: 'Valid riderId and non-negative baseFareEtb required',
+        });
+        return;
+      }
+
+      const riderId = body.riderId.trim();
+      const voucher = state.vouchers.find((v) => v.riderId === riderId);
+      if (!voucher) {
+        sendJson(res, 404, { error: 'Voucher not found for riderId' });
+        return;
+      }
+
+      const calc = calculateConcessionFare({
+        baseFareEtb: body.baseFareEtb,
+        tier: voucher.tier,
+        subsidyUsedThisMonthEtb: voucher.subsidyUsedThisMonthEtb,
+        monthlyCapOverrideEtb: voucher.monthlyCapEtb,
+      });
+
+      if (voucher.balanceEtb < calc.subsidyEtb) {
+        sendJson(res, 400, { error: 'Insufficient voucher balance' });
+        return;
+      }
+
+      await paymentProvider.settleFare({
+        riderId,
+        amountEtb: calc.riderPaysEtb,
+      });
+
+      voucher.balanceEtb = Math.round((voucher.balanceEtb - calc.subsidyEtb) * 100) / 100;
+      voucher.subsidyUsedThisMonthEtb =
+        Math.round((voucher.subsidyUsedThisMonthEtb + calc.subsidyEtb) * 100) / 100;
+
+      const entry = {
+        id: `led-${Date.now()}`,
+        voucherId: voucher.id,
+        riderId,
+        tier: voucher.tier,
+        type: 'redeem' as const,
+        amountEtb: calc.baseFareEtb,
+        subsidyEtb: calc.subsidyEtb,
+        riderPaidEtb: calc.riderPaysEtb,
+        provider: paymentProvider.name,
+        simulated: true as const,
+        createdAtIso: new Date().toISOString(),
+      };
+      state.voucherLedger.unshift(entry);
+      persist();
+      sendJson(res, 200, { voucher, calculation: calc, entry, simulated: true });
+      return;
+    }
+
+    const balanceMatch = path.match(/^\/v1\/vouchers\/([^/]+)\/balance$/);
+    if (req.method === 'GET' && balanceMatch) {
+      const riderId = decodeURIComponent(balanceMatch[1]);
+      const voucher = state.vouchers.find((v) => v.riderId === riderId);
+      if (!voucher) {
+        sendJson(res, 404, { error: 'Voucher not found' });
+        return;
+      }
+      sendJson(res, 200, {
+        voucher,
+        capRemainingEtb: Math.max(
+          0,
+          Math.round((voucher.monthlyCapEtb - voucher.subsidyUsedThisMonthEtb) * 100) / 100,
+        ),
+        simulated: true,
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && path === '/v1/vouchers') {
+      const redemptions = state.voucherLedger.filter((e) => e.type === 'redeem');
+      const totalSubsidyEtb = redemptions.reduce((sum, e) => sum + e.subsidyEtb, 0);
+      const uniqueRiders = new Set(state.vouchers.map((v) => v.riderId)).size;
+      const subsidyCostPerTripEtb =
+        redemptions.length > 0
+          ? Math.round((totalSubsidyEtb / redemptions.length) * 100) / 100
+          : 0;
+      const subsidyCostPerRiderPerMonthEtb =
+        uniqueRiders > 0
+          ? Math.round((totalSubsidyEtb / uniqueRiders) * 100) / 100
+          : 0;
+
+      sendJson(res, 200, {
+        simulated: true,
+        provider: paymentProvider.name,
+        vouchers: state.vouchers,
+        ledger: state.voucherLedger,
+        metrics: {
+          totalSubsidyEtb: Math.round(totalSubsidyEtb * 100) / 100,
+          totalRedeemedTrips: redemptions.length,
+          subsidyCostPerTripEtb,
+          subsidyCostPerRiderPerMonthEtb,
+        },
+      });
+      return;
+    }
+
     if (req.method === 'POST' && path === '/v1/ussd') {
-      const body = (await readJsonBody(req)) as { cityId?: string };
+      const body = (await readJsonBody(req)) as {
+        cityId?: string;
+        action?: 'menu' | 'balance' | 'fare';
+        riderId?: string;
+        tier?: EligibilityTier;
+        baseFareEtb?: number;
+      };
+      if (body.action === 'balance') {
+        const voucher = body.riderId
+          ? state.vouchers.find((v) => v.riderId === body.riderId)
+          : undefined;
+        const ussdResponse = voucher
+          ? `END [Simulated payments] Rider ${voucher.riderId} (${voucher.tier}): Balance ${voucher.balanceEtb} ETB, Monthly cap used ${voucher.subsidyUsedThisMonthEtb}/${voucher.monthlyCapEtb} ETB`
+          : 'END [Simulated payments] No voucher found for this rider ID.';
+        sendJson(res, 200, { ussdResponse, simulated: true });
+        return;
+      }
+
+      if (body.action === 'fare') {
+        const tier = EligibilityTierSchema.safeParse(body.tier).success
+          ? (body.tier as EligibilityTier)
+          : 'person_with_disability';
+        const baseFare = typeof body.baseFareEtb === 'number' ? body.baseFareEtb : 10;
+        const calc = calculateConcessionFare({
+          baseFareEtb: baseFare,
+          tier,
+          subsidyUsedThisMonthEtb: 0,
+        });
+        sendJson(res, 200, {
+          ussdResponse: `END [Simulated payments] ${tier}: Base ${calc.baseFareEtb} ETB -> Rider pays ${calc.riderPaysEtb} ETB (Subsidy ${calc.subsidyEtb} ETB)`,
+          simulated: true,
+        });
+        return;
+      }
+
       const pack = cityPackStore[body.cityId ?? 'addis-piassa-corridor'];
       const topRoute = pack?.routes[0];
       const text = topRoute
-        ? `CON ${pack.city.name} Transit\n1. ${topRoute.code}: ${topRoute.headwayMinutes}m headway (${topRoute.fareEstimateLocal} ${topRoute.currency})`
+        ? `CON ${pack.city.name} Transit\n1. ${topRoute.code}: ${topRoute.headwayMinutes}m headway (${topRoute.fareEstimateLocal} ${topRoute.currency})\n2. Voucher Balance\n3. Concession Fare Check`
         : 'END City not available';
-      sendJson(res, 200, { ussdResponse: text });
+      sendJson(res, 200, { ussdResponse: text, simulated: true });
       return;
     }
 
