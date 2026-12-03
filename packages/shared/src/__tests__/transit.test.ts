@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildEtaEstimate,
   filterRoutesForProfiles,
+  formatEtaSourceLabel,
   haversineMeters,
   parseTransitIntent,
   planAccessibleTrip,
@@ -96,6 +97,22 @@ test('50+ languages are registered with complete fluent translations', () => {
   assert.equal(parseTransitIntent('متى تصل الحافلة القادمة؟').intent, 'NEXT_BUS_ETA');
   assert.equal(parseTransitIntent('下一班公交车什么时候到？').intent, 'NEXT_BUS_ETA');
   assert.equal(parseTransitIntent('Ni basi lipi linalofaa kiti cha magurudumu?').requireStepFree, true);
+});
+
+test('simulated ETA can never be labelled live even if liveMinutes is passed', () => {
+  const route = SAMPLE_CITY_PACKS['metro-corridor'].routes[0];
+  const simulated = buildEtaEstimate({
+    route,
+    stopId: 'stop-central-hub',
+    liveMinutes: 4,
+    isDemo: true,
+  });
+  assert.equal(simulated.dataSource, 'simulated');
+  assert.equal(simulated.confidence, 'simulated');
+  assert.notEqual(simulated.dataSource, 'live_agency');
+  assert.equal(formatEtaSourceLabel(simulated.dataSource), 'Simulated demo data');
+  assert.notEqual(formatEtaSourceLabel(simulated.dataSource), 'Live');
+  assert.ok(simulated.dataQuality.length > 0);
 });
 
 test('haversineMeters computes realistic distance between stops', () => {

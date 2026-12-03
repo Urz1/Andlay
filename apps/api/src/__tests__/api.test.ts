@@ -18,13 +18,31 @@ test('API serves city packs, filtered ETAs, and SDG metrics', async () => {
     const cities = (await citiesRes.json()) as { id: string }[];
     assert.ok(cities.some((c) => c.id === 'metro-corridor'));
 
+    const packRes = await fetch(`${baseUrl}/v1/cities/metro-corridor/pack`);
+    assert.equal(packRes.status, 200);
+    const pack = (await packRes.json()) as {
+      city: { demo?: boolean };
+      stops: { dataSource?: string; dataQuality?: string }[];
+      routes: { dataSource?: string; dataQuality?: string }[];
+    };
+    assert.equal(pack.city.demo, true);
+    assert.equal(pack.stops[0].dataSource, 'simulated');
+    assert.ok((pack.stops[0].dataQuality ?? '').length > 0);
+    assert.equal(pack.routes[0].dataSource, 'simulated');
+    assert.ok((pack.routes[0].dataQuality ?? '').length > 0);
+
     const etaRes = await fetch(
       `${baseUrl}/v1/cities/metro-corridor/eta?profile=step_free`,
     );
     assert.equal(etaRes.status, 200);
-    const etaBody = (await etaRes.json()) as { etas: { routeId: string }[] };
+    const etaBody = (await etaRes.json()) as {
+      etas: { routeId: string; dataSource: string; dataQuality: string }[];
+    };
     assert.equal(etaBody.etas.length, 1);
     assert.equal(etaBody.etas[0].routeId, 'route-ev-101');
+    assert.equal(etaBody.etas[0].dataSource, 'simulated');
+    assert.notEqual(etaBody.etas[0].dataSource, 'live_agency');
+    assert.ok(etaBody.etas[0].dataQuality.length > 0);
 
     const sdgRes = await fetch(`${baseUrl}/v1/sdg/metrics`);
     assert.equal(sdgRes.status, 200);
