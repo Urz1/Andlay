@@ -124,6 +124,7 @@ export const CityConfigSchema = z.object({
   enabledModes: z.array(TransitModeSchema),
   currency: z.string(),
   supportsLiveGtfsRt: z.boolean(),
+  demo: z.boolean().optional(),
 });
 export type CityConfig = z.infer<typeof CityConfigSchema>;
 

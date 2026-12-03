@@ -13,7 +13,8 @@ export const SAMPLE_CITY_PACKS: Record<string, CityPack> = {
       languages: ['en', 'am', 'om'],
       enabledModes: ['ev_bus', 'bus', 'brt_lrt', 'assist_ride', 'wav_ride'],
       currency: 'ETB',
-      supportsLiveGtfsRt: true,
+      supportsLiveGtfsRt: false,
+      demo: true,
     },
     stops: [
       {
@@ -135,6 +136,7 @@ export const SAMPLE_CITY_PACKS: Record<string, CityPack> = {
       enabledModes: ['bus', 'e_bajaj', 'assist_ride'],
       currency: 'ETB',
       supportsLiveGtfsRt: false,
+      demo: true,
     },
     stops: [
       {

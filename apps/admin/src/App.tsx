@@ -126,6 +126,22 @@ export function App() {
   return (
     <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 960, margin: '0 auto', padding: 24 }}>
       <h1>Inclusive Mobility — OPD Audit &amp; SDG Impact Portal</h1>
+      {pack.city.demo && (
+        <div
+          role="alert"
+          style={{
+            background: '#fef3c7',
+            border: '1px solid #f59e0b',
+            color: '#92400e',
+            padding: '10px 14px',
+            borderRadius: 8,
+            fontWeight: 700,
+            marginBottom: 16,
+          }}
+        >
+          Demo data active — {pack.city.name} uses simulated sample routes, stops, and ETAs.
+        </div>
+      )}
       <p>
         Multi-city GTFS + Accessibility management aligned with UN SDGs 4, 5, 8, 9, 10, and 11.{' '}
         <strong>({apiConnected ? 'Live API Connected' : 'Offline Sample Mode'})</strong>

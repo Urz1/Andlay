@@ -13,7 +13,7 @@ type TabKey = 'voice' | 'routes' | 'onboard' | 'safety';
 
 function MainShell() {
   const [activeTab, setActiveTab] = useState<TabKey>('voice');
-  const { t } = useAccessibility();
+  const { t, cityPack } = useAccessibility();
 
   const tabs: { key: TabKey; label: string; hint: string }[] = [
     { key: 'voice', label: t.tabs.voice, hint: 'Conversational transit assistant' },
@@ -24,6 +24,18 @@ function MainShell() {
 
   return (
     <SafeAreaView style={styles.root}>
+      {cityPack.city.demo && (
+        <View
+          style={styles.demoBanner}
+          accessible
+          accessibilityRole="alert"
+          accessibilityLabel="Demo data active: routes, stops, and ETAs are simulated sample data."
+        >
+          <Text style={styles.demoBannerText}>
+            Demo data — simulated routes, stops &amp; ETAs (no live agency feed)
+          </Text>
+        </View>
+      )}
       <View style={styles.content}>
         {activeTab === 'voice' && <VoiceAssistantScreen />}
         {activeTab === 'routes' && (
@@ -67,6 +79,19 @@ export default function App() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#F1F5F9' },
+  demoBanner: {
+    backgroundColor: '#FEF3C7',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F59E0B',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  demoBannerText: {
+    color: '#92400E',
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
   content: { flex: 1 },
   tabBar: {
     flexDirection: 'row',
