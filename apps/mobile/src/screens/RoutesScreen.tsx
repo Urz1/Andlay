@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   buildEtaEstimate,
   filterRoutesForProfiles,
+  formatEtaSourceLabel,
 } from '@inclusive-mobility/shared';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { announceMultimodal } from '../services/SpeechService';
@@ -86,11 +87,13 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
       )}
 
       {visibleRoutes.map((route) => {
+        const isDemo = Boolean((cityPack.city as { demo?: boolean }).demo);
         const eta =
           etaByRouteId.get(route.id) ??
-          buildEtaEstimate({ route, stopId: route.stopIds[0] });
+          buildEtaEstimate({ route, stopId: route.stopIds[0], isDemo });
+        const sourceLabel = formatEtaSourceLabel(eta.dataSource);
         const expanded = expandedRouteId === route.id;
-        const summary = `${route.code} ${route.name}. Next arrival in ${eta.minutesAway} minutes (${eta.confidence.replace('_', ' ')}). ${
+        const summary = `${route.code} ${route.name}. Next arrival in ${eta.minutesAway} minutes. Source: ${sourceLabel}. ${
           route.vehicleAccessibility.rampOrLift
             ? 'Wheelchair ramp available.'
             : 'High-step vehicle, no ramp.'
@@ -115,10 +118,18 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
               <Text style={styles.routeTitle}>
                 {route.code} — {route.name}
               </Text>
-              <Text style={styles.meta}>
-                ETA: {eta.minutesAway} min ({eta.confidence.replace('_', ' ')}) ·{' '}
-                {route.fareEstimateLocal} {route.currency}
-              </Text>
+              <View style={styles.etaRow}>
+                <Text style={styles.meta}>
+                  ETA: {eta.minutesAway} min · {route.fareEstimateLocal} {route.currency}
+                </Text>
+                <View
+                  style={styles.sourceBadge}
+                  accessible
+                  accessibilityLabel={`ETA source: ${sourceLabel}`}
+                >
+                  <Text style={styles.sourceBadgeText}>{sourceLabel}</Text>
+                </View>
+              </View>
               <Text style={styles.badges}>
                 Floor: {route.vehicleAccessibility.floorType} | Audio:{' '}
                 {route.vehicleAccessibility.audioStopAnnouncements ? 'Yes' : 'App-assisted'} |
@@ -246,6 +257,20 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   routeTitle: { fontSize: 16, fontWeight: '700', color: '#0F172A' },
+  etaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  sourceBadge: {
+    backgroundColor: '#E2E8F0',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  sourceBadgeText: { fontSize: 12, fontWeight: '700', color: '#1E293B' },
   meta: { fontSize: 14, color: '#334155' },
   badges: { fontSize: 13, color: '#0F766E', fontWeight: '600' },
   expandedSection: {

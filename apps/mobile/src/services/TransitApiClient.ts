@@ -117,8 +117,9 @@ export async function fetchLiveEtasOfflineFirst(params: {
 
   const stopsById = new Map(pack.stops.map((s) => [s.id, s]));
   const routes = filterRoutesForProfiles(pack.routes, stopsById, profiles);
+  const isDemo = Boolean((pack.city as { demo?: boolean }).demo);
   return routes.map((route) =>
-    buildEtaEstimate({ route, stopId: route.stopIds[0] }),
+    buildEtaEstimate({ route, stopId: route.stopIds[0], isDemo }),
   );
 }
 

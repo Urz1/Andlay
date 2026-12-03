@@ -11,6 +11,7 @@ import {
 import {
   buildEtaEstimate,
   filterRoutesForProfiles,
+  formatEtaSourceLabel,
   parseTransitIntent,
   planAccessibleTrip,
 } from '@inclusive-mobility/shared';
@@ -68,6 +69,7 @@ export function VoiceAssistantScreen() {
     );
 
     let reply = '';
+    const isDemo = Boolean((cityPack.city as { demo?: boolean }).demo);
     if (parsed.intent === 'FIND_ROUTE' || parsed.intent === 'ACCESSIBILITY_CHECK') {
       const plan = planAccessibleTrip({
         pack: cityPack,
@@ -76,11 +78,15 @@ export function VoiceAssistantScreen() {
         destinationQuery: parsed.destinationQuery,
       });
       if (plan.kind === 'transit_route' && plan.route) {
-        const liveEta = etaByRouteId.get(plan.route.id);
-        const etaSuffix = liveEta
-          ? ` ${t.etaSummary(plan.route.code, liveEta.minutesAway, plan.route.vehicleAccessibility.audioStopAnnouncements)}`
-          : '';
-        reply = `${plan.guidanceSteps.join(' ')}${etaSuffix}`;
+        const liveEta =
+          etaByRouteId.get(plan.route.id) ??
+          buildEtaEstimate({
+            route: plan.route,
+            stopId: plan.route.stopIds[0],
+            isDemo,
+          });
+        const sourceWords = formatEtaSourceLabel(liveEta.dataSource);
+        reply = `${plan.guidanceSteps.join(' ')} ${t.etaSummary(plan.route.code, liveEta.minutesAway, plan.route.vehicleAccessibility.audioStopAnnouncements)} Source: ${sourceWords}.`;
       } else {
         reply = `${t.noStepFreeMatch} (${plan.fallbackModes.join(', ')})`;
       }
@@ -88,12 +94,13 @@ export function VoiceAssistantScreen() {
       const top = matchingRoutes[0] ?? cityPack.routes[0];
       const eta =
         etaByRouteId.get(top.id) ??
-        buildEtaEstimate({ route: top, stopId: top.stopIds[0] });
+        buildEtaEstimate({ route: top, stopId: top.stopIds[0], isDemo });
+      const sourceWords = formatEtaSourceLabel(eta.dataSource);
       reply = `${t.etaSummary(
         top.code,
         eta.minutesAway,
         top.vehicleAccessibility.audioStopAnnouncements,
-      )} (${eta.confidence.replace('_', ' ')})`;
+      )} Source: ${sourceWords}.`;
     } else if (parsed.intent === 'ONBOARD_ALERTS') {
       reply = `${t.tabs.onboard}: ${t.approachingStop(cityPack.stops[cityPack.stops.length - 1]?.name ?? 'Stop', 180)}`;
     } else if (parsed.intent === 'REPORT_BARRIER') {

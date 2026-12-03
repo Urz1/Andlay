@@ -201,6 +201,23 @@ export function filterRoutesForProfiles(
 }
 
 /**
+ * Plain-language label for ETA data provenance, suitable for visual badges,
+ * screen readers, and voice assistant responses.
+ */
+export function formatEtaSourceLabel(source: DataSource): string {
+  switch (source) {
+    case 'live_agency':
+      return 'Live';
+    case 'crowd_beacon':
+      return 'Crowd beacon estimate';
+    case 'scheduled_estimate':
+      return 'Scheduled estimate';
+    case 'simulated':
+      return 'Simulated demo data';
+  }
+}
+
+/**
  * 3-tier hybrid ETA estimator: prefers live agency telemetry (only when not demo),
  * falls back to crowd beacons, and finally scheduled headway or simulated estimates.
  */
