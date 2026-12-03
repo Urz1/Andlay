@@ -35,11 +35,13 @@ export function VoiceAssistantScreen() {
   const { cityPack, profiles, t, dataSource, etas } = useAccessibility();
   const [query, setQuery] = useState('');
   const [responseText, setResponseText] = useState(t.defaultWelcome);
+  const [ttsFallbackNotice, setTtsFallbackNotice] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
 
   // Keep welcome text synchronized when language or city changes
   useEffect(() => {
     setResponseText(t.defaultWelcome);
+    setTtsFallbackNotice(null);
   }, [t, cityPack.city.id]);
 
   const stopsById = useMemo(
@@ -112,12 +114,13 @@ export function VoiceAssistantScreen() {
     }
 
     setResponseText(reply);
-    await announceMultimodal({
+    const result = await announceMultimodal({
       message: reply,
       profiles,
       language: t.ttsLocale,
       haptic: 'arrival',
     });
+    setTtsFallbackNotice(result.fallbackNotice ?? null);
   };
 
   const handleVoiceMic = () => {
@@ -167,9 +170,18 @@ export function VoiceAssistantScreen() {
         accessibilityLabel={`Assistant response: ${responseText}`}
       >
         <Text style={styles.responseLabel}>Assistant Response</Text>
-        <Text style={[styles.responseText, t.rtl && styles.rtlText]}>
+        <Text
+          style={[
+            styles.responseText,
+            ttsFallbackNotice ? styles.largeFallbackText : undefined,
+            t.rtl && styles.rtlText,
+          ]}
+        >
           {responseText}
         </Text>
+        {ttsFallbackNotice && (
+          <Text style={styles.fallbackNotice}>{ttsFallbackNotice}</Text>
+        )}
       </View>
 
       <TextInput
@@ -244,6 +256,13 @@ const styles = StyleSheet.create({
   },
   responseLabel: { color: '#94A3B8', fontSize: 12, marginBottom: 4 },
   responseText: { color: '#F8FAFC', fontSize: 17, lineHeight: 24 },
+  largeFallbackText: { fontSize: 22, lineHeight: 30, fontWeight: '700' },
+  fallbackNotice: {
+    marginTop: 8,
+    color: '#FDE047',
+    fontSize: 13,
+    fontWeight: '600',
+  },
   input: {
     borderWidth: 2,
     borderColor: '#0F766E',

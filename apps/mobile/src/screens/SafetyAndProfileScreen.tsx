@@ -122,19 +122,20 @@ export function SafetyAndProfileScreen() {
       })}
 
       <Text style={styles.subheading} accessibilityRole="header">
-        Language ({SUPPORTED_LANGUAGES.length} supported)
+        Language (5 reviewed core; experimental others)
       </Text>
       <TextInput
         style={styles.input}
         value={langSearch}
         onChangeText={setLangSearch}
-        placeholder="Search 50+ languages (e.g., Amharic, Arabic, Spanish, Swahili)..."
+        placeholder="Search core (am, om, ti, so, en) or experimental languages..."
         placeholderTextColor="#64748B"
         accessibilityLabel="Search languages"
       />
       <View style={styles.cityRow}>
         {filteredLanguages.map((lang) => {
           const selected = language === lang.code;
+          const badge = lang.tier === 'experimental' ? ' [experimental]' : '';
           return (
             <Pressable
               key={lang.code}
@@ -142,10 +143,10 @@ export function SafetyAndProfileScreen() {
               onPress={() => setLanguage(lang.code)}
               accessibilityRole="button"
               accessibilityState={{ selected }}
-              accessibilityLabel={`${lang.name} (${lang.nativeName})`}
+              accessibilityLabel={`${lang.name} (${lang.nativeName})${badge}`}
             >
               <Text style={selected ? styles.activeText : styles.inactiveText}>
-                {lang.nativeName} ({lang.code})
+                {lang.nativeName} ({lang.code}){badge}
               </Text>
             </Pressable>
           );

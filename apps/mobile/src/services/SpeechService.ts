@@ -6,16 +6,42 @@ import { AudioFocusBridge } from '../native/AudioFocusBridge';
 
 export type HapticPattern = 'arrival' | 'approaching_stop' | 'alight_now' | 'error';
 
+export interface MultimodalResult {
+  spoken: boolean;
+  ttsAvailable: boolean;
+  fallbackNotice?: string;
+}
+
 /**
- * Unified multimodal feedback service: delivers speech, screen-reader
- * announcements, and distinct haptic pulses based on active profiles.
+ * Checks via expo-speech getAvailableVoicesAsync whether the current device
+ * has a voice installed for the target locale or its base language code.
+ */
+export async function isTtsVoiceAvailable(locale: string): Promise<boolean> {
+  try {
+    const voices = await Speech.getAvailableVoicesAsync();
+    if (!voices || voices.length === 0) return false;
+    const base = locale.split('-')[0].toLowerCase();
+    return voices.some((v) => {
+      const lang = (v.language ?? '').toLowerCase();
+      return lang === locale.toLowerCase() || lang.startsWith(`${base}-`) || lang === base;
+    });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Unified multimodal feedback service: delivers speech (when a voice exists),
+ * screen-reader announcements, and distinct haptic pulses. When no TTS voice
+ * is installed for the language, triggers a haptic fallback and returns a clear
+ * fallback notice so the UI can enlarge on-screen text instead of failing silently.
  */
 export async function announceMultimodal(params: {
   message: string;
   profiles: AccessibilityProfile[];
   language?: string;
   haptic?: HapticPattern;
-}): Promise<void> {
+}): Promise<MultimodalResult> {
   const { message, profiles, language = 'en-US', haptic } = params;
 
   if (haptic) {
@@ -25,7 +51,20 @@ export async function announceMultimodal(params: {
   const screenReaderEnabled = await AudioFocusBridge.isScreenReaderActive();
   if (screenReaderEnabled) {
     AccessibilityInfo.announceForAccessibility(message);
-    return;
+    return { spoken: true, ttsAvailable: true };
+  }
+
+  const voiceAvailable = await isTtsVoiceAvailable(language);
+  if (!voiceAvailable) {
+    // Ensure a tactile signal fires even if no haptic was requested
+    if (!haptic) {
+      await triggerHapticPattern('approaching_stop');
+    }
+    return {
+      spoken: false,
+      ttsAvailable: false,
+      fallbackNotice: `No device voice installed for ${language}. Showing large on-screen text + haptic alert.`,
+    };
   }
 
   if (profiles.includes('voice_first') || profiles.includes('simplified')) {
@@ -41,7 +80,10 @@ export async function announceMultimodal(params: {
         void AudioFocusBridge.releaseAppSpeech();
       },
     });
+    return { spoken: true, ttsAvailable: true };
   }
+
+  return { spoken: false, ttsAvailable: true };
 }
 
 export async function triggerHapticPattern(pattern: HapticPattern): Promise<void> {
