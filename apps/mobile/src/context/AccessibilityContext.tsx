@@ -47,9 +47,9 @@ const AccessibilityContext = createContext<AccessibilityContextValue | null>(nul
 export function AccessibilityProvider({ children }: { children: React.ReactNode }) {
   const [profiles, setProfiles] = useState<AccessibilityProfile[]>(['voice_first']);
   const [language, setLanguage] = useState<SupportedLanguage>('en');
-  const [cityId, setCityId] = useState<string>('metro-corridor');
+  const [cityId, setCityId] = useState<string>('addis-piassa-corridor');
   const [cityPack, setCityPack] = useState<CityPack>(
-    SAMPLE_CITY_PACKS['metro-corridor'],
+    SAMPLE_CITY_PACKS['addis-piassa-corridor'],
   );
   const [etas, setEtas] = useState<EtaEstimate[]>([]);
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);

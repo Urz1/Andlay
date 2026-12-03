@@ -88,7 +88,7 @@ export async function fetchCityPackOfflineFirst(
   }
 
   return {
-    pack: SAMPLE_CITY_PACKS[cityId] ?? SAMPLE_CITY_PACKS['metro-corridor'],
+    pack: SAMPLE_CITY_PACKS[cityId] ?? SAMPLE_CITY_PACKS['addis-piassa-corridor'],
     source: 'offline_cache',
   };
 }

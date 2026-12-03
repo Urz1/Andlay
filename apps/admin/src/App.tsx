@@ -14,8 +14,10 @@ const API_BASE =
     ?.VITE_API_URL ?? 'http://localhost:4000';
 
 export function App() {
-  const [cityId, setCityId] = useState<string>('metro-corridor');
-  const [pack, setPack] = useState<CityPack>(SAMPLE_CITY_PACKS['metro-corridor']);
+  const [cityId, setCityId] = useState<string>('addis-piassa-corridor');
+  const [pack, setPack] = useState<CityPack>(
+    SAMPLE_CITY_PACKS['addis-piassa-corridor'],
+  );
   const [etas, setEtas] = useState<EtaEstimate[]>([]);
   const [metrics, setMetrics] = useState<SdgImpactMetrics>(INITIAL_SDG_METRICS);
   const [apiConnected, setApiConnected] = useState<boolean>(false);
@@ -57,7 +59,10 @@ export function App() {
     } catch {
       // Fallback to bundled sample pack when API is offline
     }
-    setPack(SAMPLE_CITY_PACKS[selectedCityId] ?? SAMPLE_CITY_PACKS['metro-corridor']);
+    setPack(
+      SAMPLE_CITY_PACKS[selectedCityId] ??
+        SAMPLE_CITY_PACKS['addis-piassa-corridor'],
+    );
     setEtas([]);
     setApiConnected(false);
   }, []);
@@ -233,38 +238,67 @@ export function App() {
             <th style={{ padding: 8 }}>Curb Ramp</th>
             <th style={{ padding: 8 }}>Tactile Paving</th>
             <th style={{ padding: 8 }}>Safety</th>
+            <th style={{ padding: 8 }}>Provenance &amp; Audited</th>
             <th style={{ padding: 8 }}>OPD Action</th>
           </tr>
         </thead>
         <tbody>
-          {pack.stops.map((stop) => (
-            <tr key={stop.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
-              <td style={{ padding: 8 }}>{stop.name}</td>
-              <td style={{ padding: 8 }}>{stop.accessibility.wheelchairBoarding}</td>
-              <td style={{ padding: 8 }}>{stop.accessibility.curbRampSlopeOk ? 'OK' : 'Needs Fix'}</td>
-              <td style={{ padding: 8 }}>{stop.accessibility.tactilePavingStatus}</td>
-              <td style={{ padding: 8 }}>{stop.accessibility.safetyRating} / 5</td>
-              <td style={{ padding: 8 }}>
-                <button
-                  type="button"
-                  disabled={!apiConnected}
-                  onClick={() => void toggleCurbRamp(stop.id, stop.accessibility.curbRampSlopeOk)}
-                  style={{ marginRight: 6 }}
-                >
-                  Toggle Curb Ramp
-                </button>
-                <button
-                  type="button"
-                  disabled={!apiConnected}
-                  onClick={() =>
-                    void cycleTactilePaving(stop.id, stop.accessibility.tactilePavingStatus)
-                  }
-                >
-                  Cycle Tactile
-                </button>
-              </td>
-            </tr>
-          ))}
+          {pack.stops.map((stop) => {
+            const prov = stop.accessibility.provenance?.wheelchairBoarding ??
+              stop.accessibility.provenance?.coordinates;
+            const isAudited = Boolean(prov?.audited ?? stop.accessibility.opdVerified);
+            const curbText =
+              stop.accessibility.curbRampSlopeOk === 'unaudited'
+                ? 'unaudited'
+                : stop.accessibility.curbRampSlopeOk
+                  ? 'OK'
+                  : 'Needs Fix';
+            return (
+              <tr key={stop.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                <td style={{ padding: 8 }}>{stop.name}</td>
+                <td style={{ padding: 8 }}>{stop.accessibility.wheelchairBoarding}</td>
+                <td style={{ padding: 8 }}>{curbText}</td>
+                <td style={{ padding: 8 }}>{stop.accessibility.tactilePavingStatus}</td>
+                <td style={{ padding: 8 }}>
+                  {stop.accessibility.safetyRating === 'unaudited'
+                    ? 'unaudited'
+                    : `${stop.accessibility.safetyRating} / 5`}
+                </td>
+                <td style={{ padding: 8, fontSize: 12 }}>
+                  <strong>{isAudited ? 'Audited' : 'Unaudited'}</strong>
+                  <div>
+                    {prov
+                      ? `${prov.source} (${prov.date}, ${prov.confidence})`
+                      : `${stop.dataSource ?? 'unknown'}`}
+                  </div>
+                </td>
+                <td style={{ padding: 8 }}>
+                  <button
+                    type="button"
+                    disabled={!apiConnected}
+                    onClick={() =>
+                      void toggleCurbRamp(
+                        stop.id,
+                        stop.accessibility.curbRampSlopeOk === true,
+                      )
+                    }
+                    style={{ marginRight: 6 }}
+                  >
+                    Toggle Curb Ramp
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!apiConnected}
+                    onClick={() =>
+                      void cycleTactilePaving(stop.id, stop.accessibility.tactilePavingStatus)
+                    }
+                  >
+                    Cycle Tactile
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
 

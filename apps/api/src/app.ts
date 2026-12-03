@@ -197,7 +197,7 @@ export function createAppServer(options: AppServerOptions = {}) {
         cityId?: string;
         text?: string;
       };
-      const pack = cityPackStore[body.cityId ?? 'metro-corridor'];
+      const pack = cityPackStore[body.cityId ?? 'addis-piassa-corridor'];
       if (!pack) {
         sendJson(res, 404, { error: 'City not found' });
         return;
@@ -278,7 +278,7 @@ export function createAppServer(options: AppServerOptions = {}) {
 
     if (req.method === 'POST' && path === '/v1/ussd') {
       const body = (await readJsonBody(req)) as { cityId?: string };
-      const pack = cityPackStore[body.cityId ?? 'metro-corridor'];
+      const pack = cityPackStore[body.cityId ?? 'addis-piassa-corridor'];
       const topRoute = pack?.routes[0];
       const text = topRoute
         ? `CON ${pack.city.name} Transit\n1. ${topRoute.code}: ${topRoute.headwayMinutes}m headway (${topRoute.fareEstimateLocal} ${topRoute.currency})`
