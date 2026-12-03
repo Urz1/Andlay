@@ -1,0 +1,9 @@
+node_modules
+dist
+.turbo
+.expo
+android
+ios
+data
+*.log
+.DS_Store

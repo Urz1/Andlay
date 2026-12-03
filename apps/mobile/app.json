@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Inclusive Mobility",
+    "slug": "inclusive-mobility",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "plugins": ["./plugins/withAudioFocus"],
+    "android": {
+      "package": "org.inclusivemobility.app",
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "RECORD_AUDIO",
+        "VIBRATE"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "org.inclusivemobility.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Used to find nearby accessible transit stops and provide on-board next-stop alerts.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Used to deliver audio and haptic next-stop alerts while your phone is locked.",
+        "NSMicrophoneUsageDescription": "Used for hands-free voice queries about bus routes and arrival times."
+      }
+    }
+  }
+}
