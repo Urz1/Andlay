@@ -170,3 +170,91 @@ test('API persists stop audits, hazards, and SDG trips across restarts', async (
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('API issues/redeems simulated vouchers, persists ledger, and serves USSD balance/fare flows', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'im-voucher-test-'));
+  const dataFilePath = path.join(tmpDir, 'state.json');
+
+  const s1 = createAppServer({ dataFilePath });
+  await new Promise<void>((resolve) => s1.listen(0, resolve));
+  const p1 = (s1.address() as AddressInfo).port;
+  const url1 = `http://127.0.0.1:${p1}`;
+
+  try {
+    const issueRes = await fetch(`${url1}/v1/vouchers/issue`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        riderId: 'rider-pwd-1',
+        tier: 'person_with_disability',
+        amountEtb: 100,
+      }),
+    });
+    assert.equal(issueRes.status, 201);
+    const issued = (await issueRes.json()) as { simulated: boolean; voucher: { balanceEtb: number } };
+    assert.equal(issued.simulated, true);
+    assert.equal(issued.voucher.balanceEtb, 100);
+
+    const redeemRes = await fetch(`${url1}/v1/vouchers/redeem`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ riderId: 'rider-pwd-1', baseFareEtb: 10 }),
+    });
+    assert.equal(redeemRes.status, 200);
+    const redeemed = (await redeemRes.json()) as {
+      voucher: { balanceEtb: number; subsidyUsedThisMonthEtb: number };
+      calculation: { subsidyEtb: number; riderPaysEtb: number };
+    };
+    assert.equal(redeemed.calculation.subsidyEtb, 7.5);
+    assert.equal(redeemed.calculation.riderPaysEtb, 2.5);
+    assert.equal(redeemed.voucher.balanceEtb, 92.5);
+
+    const ussdBal = await fetch(`${url1}/v1/ussd`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'balance', riderId: 'rider-pwd-1' }),
+    });
+    assert.equal(ussdBal.status, 200);
+    const ussdBalBody = (await ussdBal.json()) as { ussdResponse: string };
+    assert.ok(ussdBalBody.ussdResponse.includes('92.5 ETB'));
+
+    const ussdFare = await fetch(`${url1}/v1/ussd`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'fare', tier: 'student', baseFareEtb: 20 }),
+    });
+    assert.equal(ussdFare.status, 200);
+    const ussdFareBody = (await ussdFare.json()) as { ussdResponse: string };
+    assert.ok(ussdFareBody.ussdResponse.includes('Rider pays 10 ETB'));
+  } finally {
+    s1.closeAllConnections();
+    await new Promise<void>((resolve, reject) =>
+      s1.close((err) => (err ? reject(err) : resolve())),
+    );
+  }
+
+  const s2 = createAppServer({ dataFilePath });
+  await new Promise<void>((resolve) => s2.listen(0, resolve));
+  const p2 = (s2.address() as AddressInfo).port;
+  try {
+    const balRes = await fetch(`http://127.0.0.1:${p2}/v1/vouchers/rider-pwd-1/balance`);
+    assert.equal(balRes.status, 200);
+    const balBody = (await balRes.json()) as { voucher: { balanceEtb: number } };
+    assert.equal(balBody.voucher.balanceEtb, 92.5);
+
+    const listRes = await fetch(`http://127.0.0.1:${p2}/v1/vouchers`);
+    const listBody = (await listRes.json()) as {
+      ledger: unknown[];
+      metrics: { subsidyCostPerTripEtb: number; subsidyCostPerRiderPerMonthEtb: number };
+    };
+    assert.equal(listBody.ledger.length, 2);
+    assert.equal(listBody.metrics.subsidyCostPerTripEtb, 7.5);
+    assert.equal(listBody.metrics.subsidyCostPerRiderPerMonthEtb, 7.5);
+  } finally {
+    s2.closeAllConnections();
+    await new Promise<void>((resolve, reject) =>
+      s2.close((err) => (err ? reject(err) : resolve())),
+    );
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
