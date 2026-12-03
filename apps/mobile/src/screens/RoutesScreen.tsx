@@ -199,8 +199,12 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
           <Text style={styles.stopTitle}>{stop.name}</Text>
           <Text style={styles.meta}>
             Boarding: {stop.accessibility.wheelchairBoarding} · Curb ramp:{' '}
-            {stop.accessibility.curbRampSlopeOk ? 'OK' : 'Missing/Steep'} · Tactile:{' '}
-            {stop.accessibility.tactilePavingStatus}
+            {stop.accessibility.curbRampSlopeOk === 'unaudited'
+              ? 'unaudited'
+              : stop.accessibility.curbRampSlopeOk
+                ? 'OK'
+                : 'Missing/Steep'}{' '}
+            · Tactile: {stop.accessibility.tactilePavingStatus}
           </Text>
           <Text style={styles.cue}>{stop.accessibility.landmarkAudioCue}</Text>
           {onNavigateToOnboard && (

@@ -193,7 +193,11 @@ export function filterRoutesForProfiles(
 
     const accessibleStopsCount = route.stopIds.filter((id) => {
       const stop = stopsById.get(id);
-      return stop && stop.accessibility.wheelchairBoarding !== 'none';
+      return (
+        stop &&
+        stop.accessibility.wheelchairBoarding !== 'none' &&
+        stop.accessibility.wheelchairBoarding !== 'unaudited'
+      );
     }).length;
 
     return vehicleOk && accessibleStopsCount >= 2;

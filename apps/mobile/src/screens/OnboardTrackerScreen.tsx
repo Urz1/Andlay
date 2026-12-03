@@ -110,6 +110,12 @@ export function OnboardTrackerScreen() {
         distanceInterval: 25,
       },
       (loc) => {
+        if (targetStop.lat === null || targetStop.lon === null) {
+          setStatusText(
+            `${targetStop.name}: GPS coordinates unaudited — complete field audit CSV.`,
+          );
+          return;
+        }
         const dist = Math.round(
           haversineMeters(
             loc.coords.latitude,

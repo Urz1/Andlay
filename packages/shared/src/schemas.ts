@@ -31,16 +31,28 @@ export const DataSourceSchema = z.enum([
 ]);
 export type DataSource = z.infer<typeof DataSourceSchema>;
 
+export const FieldProvenanceSchema = z.object({
+  source: z.string(),
+  date: z.string(),
+  confidence: z.enum(['high', 'medium', 'low', 'unaudited']),
+  audited: z.boolean(),
+});
+export type FieldProvenance = z.infer<typeof FieldProvenanceSchema>;
+
 export const StopAccessibilitySchema = z.object({
-  wheelchairBoarding: z.enum(['none', 'partial', 'full']),
-  curbRampSlopeOk: z.boolean(),
-  tactilePavingStatus: z.enum(['intact', 'degraded', 'absent']),
-  hasShelter: z.boolean(),
-  hasSeating: z.boolean(),
-  hasLighting: z.boolean(),
-  safetyRating: z.number().min(1).max(5),
+  wheelchairBoarding: z.enum(['none', 'partial', 'full', 'unaudited']),
+  curbRampSlopeOk: z.union([z.boolean(), z.literal('unaudited')]),
+  tactilePavingStatus: z.enum(['intact', 'degraded', 'absent', 'unaudited']),
+  hasShelter: z.union([z.boolean(), z.literal('unaudited')]),
+  hasSeating: z.union([z.boolean(), z.literal('unaudited')]),
+  hasLighting: z.union([z.boolean(), z.literal('unaudited')]),
+  safetyRating: z.union([z.number().min(1).max(5), z.literal('unaudited')]),
+  announcements: z
+    .enum(['audio_visual', 'audio_only', 'visual_only', 'none', 'unaudited'])
+    .optional(),
   landmarkAudioCue: z.string(),
   opdVerified: z.boolean().default(false),
+  provenance: z.record(z.string(), FieldProvenanceSchema).optional(),
 });
 export type StopAccessibility = z.infer<typeof StopAccessibilitySchema>;
 
@@ -48,8 +60,8 @@ export const TransitStopSchema = z.object({
   id: z.string(),
   cityId: z.string(),
   name: z.string(),
-  lat: z.number(),
-  lon: z.number(),
+  lat: z.number().nullable(),
+  lon: z.number().nullable(),
   accessibility: StopAccessibilitySchema,
   dataSource: DataSourceSchema.optional(),
   dataQuality: z.string().optional(),
