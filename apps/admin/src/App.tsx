@@ -3,11 +3,25 @@ import {
   INITIAL_SDG_METRICS,
   SAMPLE_CITY_PACKS,
   type CityPack,
+  type EligibilityTier,
   type EtaEstimate,
   type HazardReport,
   type SdgImpactMetrics,
   type TransitStop,
+  type Voucher,
+  type VoucherLedgerEntry,
 } from '@inclusive-mobility/shared';
+
+interface VoucherDashboardState {
+  vouchers: Voucher[];
+  ledger: VoucherLedgerEntry[];
+  metrics: {
+    totalSubsidyEtb: number;
+    totalRedeemedTrips: number;
+    subsidyCostPerTripEtb: number;
+    subsidyCostPerRiderPerMonthEtb: number;
+  };
+}
 
 const API_BASE =
   (import.meta as unknown as { env?: { VITE_API_URL?: string } }).env
@@ -22,6 +36,19 @@ export function App() {
   const [metrics, setMetrics] = useState<SdgImpactMetrics>(INITIAL_SDG_METRICS);
   const [apiConnected, setApiConnected] = useState<boolean>(false);
   const [ussdOutput, setUssdOutput] = useState<string | null>(null);
+  const [voucherState, setVoucherState] = useState<VoucherDashboardState>({
+    vouchers: [],
+    ledger: [],
+    metrics: {
+      totalSubsidyEtb: 0,
+      totalRedeemedTrips: 0,
+      subsidyCostPerTripEtb: 0,
+      subsidyCostPerRiderPerMonthEtb: 0,
+    },
+  });
+  const [riderIdInput, setRiderIdInput] = useState('rider-001');
+  const [tierInput, setTierInput] = useState<EligibilityTier>('person_with_disability');
+  const [amountInput, setAmountInput] = useState('200');
 
   const testUssd = async () => {
     try {
@@ -41,10 +68,11 @@ export function App() {
 
   const loadData = useCallback(async (selectedCityId: string) => {
     try {
-      const [packRes, sdgRes, etaRes] = await Promise.all([
+      const [packRes, sdgRes, etaRes, voucherRes] = await Promise.all([
         fetch(`${API_BASE}/v1/cities/${selectedCityId}/pack`),
         fetch(`${API_BASE}/v1/sdg/metrics`),
         fetch(`${API_BASE}/v1/cities/${selectedCityId}/eta`),
+        fetch(`${API_BASE}/v1/vouchers`),
       ]);
       if (packRes.ok && sdgRes.ok) {
         setPack((await packRes.json()) as CityPack);
@@ -52,6 +80,9 @@ export function App() {
         if (etaRes.ok) {
           const etaBody = (await etaRes.json()) as { etas: EtaEstimate[] };
           setEtas(etaBody.etas);
+        }
+        if (voucherRes.ok) {
+          setVoucherState((await voucherRes.json()) as VoucherDashboardState);
         }
         setApiConnected(true);
         return;
@@ -119,6 +150,42 @@ export function App() {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status }),
+      });
+      if (res.ok) {
+        await loadData(cityId);
+      }
+    } catch {
+      // Offline mode
+    }
+  };
+
+  const issueVoucher = async () => {
+    const amountEtb = Number(amountInput);
+    if (!riderIdInput.trim() || !Number.isFinite(amountEtb) || amountEtb <= 0) return;
+    try {
+      const res = await fetch(`${API_BASE}/v1/vouchers/issue`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          riderId: riderIdInput.trim(),
+          tier: tierInput,
+          amountEtb,
+        }),
+      });
+      if (res.ok) {
+        await loadData(cityId);
+      }
+    } catch {
+      // Offline mode
+    }
+  };
+
+  const redeemSampleTrip = async (riderId: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/v1/vouchers/redeem`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ riderId, baseFareEtb: 10 }),
       });
       if (res.ok) {
         await loadData(cityId);
@@ -253,7 +320,43 @@ export function App() {
                 : stop.accessibility.curbRampSlopeOk
                   ? 'OK'
                   : 'Needs Fix';
-            return (
+            const issueVoucher = async () => {
+    const amountEtb = Number(amountInput);
+    if (!riderIdInput.trim() || !Number.isFinite(amountEtb) || amountEtb <= 0) return;
+    try {
+      const res = await fetch(`${API_BASE}/v1/vouchers/issue`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          riderId: riderIdInput.trim(),
+          tier: tierInput,
+          amountEtb,
+        }),
+      });
+      if (res.ok) {
+        await loadData(cityId);
+      }
+    } catch {
+      // Offline mode
+    }
+  };
+
+  const redeemSampleTrip = async (riderId: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/v1/vouchers/redeem`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ riderId, baseFareEtb: 10 }),
+      });
+      if (res.ok) {
+        await loadData(cityId);
+      }
+    } catch {
+      // Offline mode
+    }
+  };
+
+  return (
               <tr key={stop.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
                 <td style={{ padding: 8 }}>{stop.name}</td>
                 <td style={{ padding: 8 }}>{stop.accessibility.wheelchairBoarding}</td>
@@ -317,7 +420,43 @@ export function App() {
         <tbody>
           {pack.routes.map((route) => {
             const eta = etas.find((e) => e.routeId === route.id);
-            return (
+            const issueVoucher = async () => {
+    const amountEtb = Number(amountInput);
+    if (!riderIdInput.trim() || !Number.isFinite(amountEtb) || amountEtb <= 0) return;
+    try {
+      const res = await fetch(`${API_BASE}/v1/vouchers/issue`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          riderId: riderIdInput.trim(),
+          tier: tierInput,
+          amountEtb,
+        }),
+      });
+      if (res.ok) {
+        await loadData(cityId);
+      }
+    } catch {
+      // Offline mode
+    }
+  };
+
+  const redeemSampleTrip = async (riderId: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/v1/vouchers/redeem`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ riderId, baseFareEtb: 10 }),
+      });
+      if (res.ok) {
+        await loadData(cityId);
+      }
+    } catch {
+      // Offline mode
+    }
+  };
+
+  return (
               <tr key={route.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
                 <td style={{ padding: 8, fontWeight: 700 }}>{route.code}</td>
                 <td style={{ padding: 8 }}>{route.name}</td>
@@ -355,6 +494,105 @@ export function App() {
           >
             Mark Resolved
           </button>
+        </div>
+      ))}
+
+      <h2>Simulated Payments &amp; Voucher Ledger (Simulated payments)</h2>
+      <p style={{ fontSize: 13, color: '#475569' }}>
+        <strong>Simulated payments:</strong> Uses <code>SimulatedProvider</code> only (no live Telebirr or bank transfers). Concession rates and monthly caps are ASSUMPTION values.
+      </p>
+
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8 }}>
+          <strong>Subsidy Cost / Trip</strong>
+          <div>{voucherState.metrics.subsidyCostPerTripEtb} ETB</div>
+        </div>
+        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8 }}>
+          <strong>Subsidy Cost / Rider / Month</strong>
+          <div>{voucherState.metrics.subsidyCostPerRiderPerMonthEtb} ETB</div>
+        </div>
+        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8 }}>
+          <strong>Total Redeemed Trips</strong>
+          <div>{voucherState.metrics.totalRedeemedTrips}</div>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
+        <input
+          aria-label="Rider ID"
+          value={riderIdInput}
+          onChange={(e) => setRiderIdInput(e.target.value)}
+          placeholder="Rider ID"
+          style={{ padding: 6 }}
+        />
+        <select
+          aria-label="Eligibility Tier"
+          value={tierInput}
+          onChange={(e) => setTierInput(e.target.value as EligibilityTier)}
+          style={{ padding: 6 }}
+        >
+          <option value="person_with_disability">person_with_disability (75% ASSUMPTION)</option>
+          <option value="student">student (50% ASSUMPTION)</option>
+          <option value="caregiver_companion">caregiver_companion (100% ASSUMPTION)</option>
+        </select>
+        <input
+          aria-label="Voucher Amount ETB"
+          value={amountInput}
+          onChange={(e) => setAmountInput(e.target.value)}
+          placeholder="ETB"
+          style={{ padding: 6, width: 90 }}
+        />
+        <button
+          type="button"
+          disabled={!apiConnected}
+          onClick={() => void issueVoucher()}
+          style={{ padding: '6px 12px' }}
+        >
+          Issue Simulated Voucher
+        </button>
+      </div>
+
+      {voucherState.vouchers.length > 0 && (
+        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', marginBottom: 16 }}>
+          <thead>
+            <tr style={{ borderBottom: '2px solid #0f172a' }}>
+              <th style={{ padding: 8 }}>Rider</th>
+              <th style={{ padding: 8 }}>Tier</th>
+              <th style={{ padding: 8 }}>Balance</th>
+              <th style={{ padding: 8 }}>Monthly Cap Used</th>
+              <th style={{ padding: 8 }}>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {voucherState.vouchers.map((v) => (
+              <tr key={v.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                <td style={{ padding: 8 }}>{v.riderId}</td>
+                <td style={{ padding: 8 }}>{v.tier}</td>
+                <td style={{ padding: 8 }}>{v.balanceEtb} ETB</td>
+                <td style={{ padding: 8 }}>
+                  {v.subsidyUsedThisMonthEtb} / {v.monthlyCapEtb} ETB
+                </td>
+                <td style={{ padding: 8 }}>
+                  <button
+                    type="button"
+                    disabled={!apiConnected}
+                    onClick={() => void redeemSampleTrip(v.riderId)}
+                  >
+                    Simulate 10 ETB Trip
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      <h3>Ledger Entries ({voucherState.ledger.length})</h3>
+      {voucherState.ledger.slice(0, 10).map((entry) => (
+        <div key={entry.id} style={{ fontSize: 13, padding: '6px 0', borderBottom: '1px solid #f1f5f9' }}>
+          [{entry.type}] {entry.riderId} ({entry.tier}) · Amount: {entry.amountEtb} ETB ·
+          Subsidy: {entry.subsidyEtb} ETB · Rider paid: {entry.riderPaidEtb} ETB ·{' '}
+          <em>{entry.provider}</em>
         </div>
       ))}
     </main>
