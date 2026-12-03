@@ -1,0 +1,856 @@
+{
+  "city": {
+    "id": "addis-piassa-corridor",
+    "name": "Addis Ababa (Piassa–Yeka Abado & Piassa–Jemo)",
+    "country": "Ethiopia",
+    "languages": [
+      "am",
+      "en",
+      "om",
+      "ti"
+    ],
+    "enabledModes": [
+      "bus",
+      "ev_bus",
+      "brt_lrt",
+      "assist_ride",
+      "wav_ride"
+    ],
+    "currency": "ETB",
+    "supportsLiveGtfsRt": false,
+    "demo": false
+  },
+  "stops": [
+    {
+      "id": "addis-piassa",
+      "cityId": "addis-piassa-corridor",
+      "name": "Piassa (Sheger Terminus)",
+      "lat": null,
+      "lon": null,
+      "accessibility": {
+        "wheelchairBoarding": "unaudited",
+        "curbRampSlopeOk": "unaudited",
+        "tactilePavingStatus": "unaudited",
+        "hasShelter": "unaudited",
+        "hasSeating": "unaudited",
+        "hasLighting": "unaudited",
+        "safetyRating": "unaudited",
+        "announcements": "unaudited",
+        "landmarkAudioCue": "Unaudited — record exact bay landmark during field audit",
+        "opdVerified": false,
+        "provenance": {
+          "coordinates": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "wheelchairBoarding": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "curbRampSlopeOk": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "tactilePavingStatus": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasShelter": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasSeating": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasLighting": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "safetyRating": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "announcements": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          }
+        }
+      },
+      "dataSource": "simulated",
+      "dataQuality": "Unaudited corridor template (Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)); do not treat accessibility fields as verified."
+    },
+    {
+      "id": "addis-churchill-road",
+      "cityId": "addis-piassa-corridor",
+      "name": "Churchill Road",
+      "lat": null,
+      "lon": null,
+      "accessibility": {
+        "wheelchairBoarding": "unaudited",
+        "curbRampSlopeOk": "unaudited",
+        "tactilePavingStatus": "unaudited",
+        "hasShelter": "unaudited",
+        "hasSeating": "unaudited",
+        "hasLighting": "unaudited",
+        "safetyRating": "unaudited",
+        "announcements": "unaudited",
+        "landmarkAudioCue": "Unaudited — record exact bay landmark during field audit",
+        "opdVerified": false,
+        "provenance": {
+          "coordinates": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "wheelchairBoarding": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "curbRampSlopeOk": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "tactilePavingStatus": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasShelter": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasSeating": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasLighting": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "safetyRating": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "announcements": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          }
+        }
+      },
+      "dataSource": "simulated",
+      "dataQuality": "Unaudited corridor template (Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)); do not treat accessibility fields as verified."
+    },
+    {
+      "id": "addis-mexico-square",
+      "cityId": "addis-piassa-corridor",
+      "name": "Mexico Square",
+      "lat": null,
+      "lon": null,
+      "accessibility": {
+        "wheelchairBoarding": "unaudited",
+        "curbRampSlopeOk": "unaudited",
+        "tactilePavingStatus": "unaudited",
+        "hasShelter": "unaudited",
+        "hasSeating": "unaudited",
+        "hasLighting": "unaudited",
+        "safetyRating": "unaudited",
+        "announcements": "unaudited",
+        "landmarkAudioCue": "Unaudited — record exact bay landmark during field audit",
+        "opdVerified": false,
+        "provenance": {
+          "coordinates": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "wheelchairBoarding": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "curbRampSlopeOk": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "tactilePavingStatus": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasShelter": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasSeating": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasLighting": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "safetyRating": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "announcements": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          }
+        }
+      },
+      "dataSource": "simulated",
+      "dataQuality": "Unaudited corridor template (Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)); do not treat accessibility fields as verified."
+    },
+    {
+      "id": "addis-wello-sefer",
+      "cityId": "addis-piassa-corridor",
+      "name": "Wello Sefer",
+      "lat": null,
+      "lon": null,
+      "accessibility": {
+        "wheelchairBoarding": "unaudited",
+        "curbRampSlopeOk": "unaudited",
+        "tactilePavingStatus": "unaudited",
+        "hasShelter": "unaudited",
+        "hasSeating": "unaudited",
+        "hasLighting": "unaudited",
+        "safetyRating": "unaudited",
+        "announcements": "unaudited",
+        "landmarkAudioCue": "Unaudited — record exact bay landmark during field audit",
+        "opdVerified": false,
+        "provenance": {
+          "coordinates": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "wheelchairBoarding": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "curbRampSlopeOk": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "tactilePavingStatus": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasShelter": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasSeating": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasLighting": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "safetyRating": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "announcements": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          }
+        }
+      },
+      "dataSource": "simulated",
+      "dataQuality": "Unaudited corridor template (Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)); do not treat accessibility fields as verified."
+    },
+    {
+      "id": "addis-jemo-stop-5",
+      "cityId": "addis-piassa-corridor",
+      "name": "Jemo Feeder Stop 5 (Field Audit Slot)",
+      "lat": null,
+      "lon": null,
+      "accessibility": {
+        "wheelchairBoarding": "unaudited",
+        "curbRampSlopeOk": "unaudited",
+        "tactilePavingStatus": "unaudited",
+        "hasShelter": "unaudited",
+        "hasSeating": "unaudited",
+        "hasLighting": "unaudited",
+        "safetyRating": "unaudited",
+        "announcements": "unaudited",
+        "landmarkAudioCue": "Unaudited — record stop name and landmark during field audit",
+        "opdVerified": false,
+        "provenance": {
+          "coordinates": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "wheelchairBoarding": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "curbRampSlopeOk": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "tactilePavingStatus": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasShelter": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasSeating": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasLighting": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "safetyRating": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "announcements": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          }
+        }
+      },
+      "dataSource": "simulated",
+      "dataQuality": "Unaudited corridor template (Field Audit Template); do not treat accessibility fields as verified."
+    },
+    {
+      "id": "addis-jemo-terminus",
+      "cityId": "addis-piassa-corridor",
+      "name": "Jemo Terminus",
+      "lat": null,
+      "lon": null,
+      "accessibility": {
+        "wheelchairBoarding": "unaudited",
+        "curbRampSlopeOk": "unaudited",
+        "tactilePavingStatus": "unaudited",
+        "hasShelter": "unaudited",
+        "hasSeating": "unaudited",
+        "hasLighting": "unaudited",
+        "safetyRating": "unaudited",
+        "announcements": "unaudited",
+        "landmarkAudioCue": "Unaudited — record exact bay landmark during field audit",
+        "opdVerified": false,
+        "provenance": {
+          "coordinates": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "wheelchairBoarding": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "curbRampSlopeOk": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "tactilePavingStatus": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasShelter": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasSeating": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasLighting": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "safetyRating": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "announcements": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          }
+        }
+      },
+      "dataSource": "simulated",
+      "dataQuality": "Unaudited corridor template (Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)); do not treat accessibility fields as verified."
+    },
+    {
+      "id": "addis-yeka-stop-2",
+      "cityId": "addis-piassa-corridor",
+      "name": "Piassa–Yeka Stop 2 (Field Audit Slot)",
+      "lat": null,
+      "lon": null,
+      "accessibility": {
+        "wheelchairBoarding": "unaudited",
+        "curbRampSlopeOk": "unaudited",
+        "tactilePavingStatus": "unaudited",
+        "hasShelter": "unaudited",
+        "hasSeating": "unaudited",
+        "hasLighting": "unaudited",
+        "safetyRating": "unaudited",
+        "announcements": "unaudited",
+        "landmarkAudioCue": "Unaudited — record stop name and landmark during field audit",
+        "opdVerified": false,
+        "provenance": {
+          "coordinates": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "wheelchairBoarding": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "curbRampSlopeOk": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "tactilePavingStatus": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasShelter": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasSeating": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasLighting": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "safetyRating": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "announcements": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          }
+        }
+      },
+      "dataSource": "simulated",
+      "dataQuality": "Unaudited corridor template (Field Audit Template); do not treat accessibility fields as verified."
+    },
+    {
+      "id": "addis-yeka-stop-3",
+      "cityId": "addis-piassa-corridor",
+      "name": "Piassa–Yeka Stop 3 (Field Audit Slot)",
+      "lat": null,
+      "lon": null,
+      "accessibility": {
+        "wheelchairBoarding": "unaudited",
+        "curbRampSlopeOk": "unaudited",
+        "tactilePavingStatus": "unaudited",
+        "hasShelter": "unaudited",
+        "hasSeating": "unaudited",
+        "hasLighting": "unaudited",
+        "safetyRating": "unaudited",
+        "announcements": "unaudited",
+        "landmarkAudioCue": "Unaudited — record stop name and landmark during field audit",
+        "opdVerified": false,
+        "provenance": {
+          "coordinates": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "wheelchairBoarding": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "curbRampSlopeOk": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "tactilePavingStatus": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasShelter": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasSeating": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasLighting": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "safetyRating": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "announcements": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          }
+        }
+      },
+      "dataSource": "simulated",
+      "dataQuality": "Unaudited corridor template (Field Audit Template); do not treat accessibility fields as verified."
+    },
+    {
+      "id": "addis-yeka-stop-4",
+      "cityId": "addis-piassa-corridor",
+      "name": "Piassa–Yeka Stop 4 (Field Audit Slot)",
+      "lat": null,
+      "lon": null,
+      "accessibility": {
+        "wheelchairBoarding": "unaudited",
+        "curbRampSlopeOk": "unaudited",
+        "tactilePavingStatus": "unaudited",
+        "hasShelter": "unaudited",
+        "hasSeating": "unaudited",
+        "hasLighting": "unaudited",
+        "safetyRating": "unaudited",
+        "announcements": "unaudited",
+        "landmarkAudioCue": "Unaudited — record stop name and landmark during field audit",
+        "opdVerified": false,
+        "provenance": {
+          "coordinates": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "wheelchairBoarding": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "curbRampSlopeOk": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "tactilePavingStatus": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasShelter": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasSeating": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasLighting": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "safetyRating": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "announcements": {
+            "source": "Field Audit Template",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          }
+        }
+      },
+      "dataSource": "simulated",
+      "dataQuality": "Unaudited corridor template (Field Audit Template); do not treat accessibility fields as verified."
+    },
+    {
+      "id": "addis-yeka-abado-terminus",
+      "cityId": "addis-piassa-corridor",
+      "name": "Yeka Abado Terminus",
+      "lat": null,
+      "lon": null,
+      "accessibility": {
+        "wheelchairBoarding": "unaudited",
+        "curbRampSlopeOk": "unaudited",
+        "tactilePavingStatus": "unaudited",
+        "hasShelter": "unaudited",
+        "hasSeating": "unaudited",
+        "hasLighting": "unaudited",
+        "safetyRating": "unaudited",
+        "announcements": "unaudited",
+        "landmarkAudioCue": "Unaudited — record exact bay landmark during field audit",
+        "opdVerified": false,
+        "provenance": {
+          "coordinates": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "wheelchairBoarding": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "curbRampSlopeOk": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "tactilePavingStatus": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasShelter": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasSeating": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "hasLighting": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "safetyRating": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          },
+          "announcements": {
+            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
+            "date": "2026-12-03",
+            "confidence": "unaudited",
+            "audited": false
+          }
+        }
+      },
+      "dataSource": "simulated",
+      "dataQuality": "Unaudited corridor template (Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)); do not treat accessibility fields as verified."
+    }
+  ],
+  "routes": [
+    {
+      "id": "sheger-piassa-yeka-abado",
+      "cityId": "addis-piassa-corridor",
+      "code": "SH-YA",
+      "name": "Piassa — Yeka Abado (Sheger Corridor)",
+      "mode": "bus",
+      "operator": "Sheger Mass Transit",
+      "colorHex": "#0F766E",
+      "stopIds": [
+        "addis-piassa",
+        "addis-yeka-stop-2",
+        "addis-yeka-stop-3",
+        "addis-yeka-stop-4",
+        "addis-yeka-abado-terminus"
+      ],
+      "headwayMinutes": 15,
+      "vehicleAccessibility": {
+        "floorType": "standard_step",
+        "rampOrLift": false,
+        "audioStopAnnouncements": false,
+        "visualStopDisplays": false,
+        "crowdingLevel": "high"
+      },
+      "fareEstimateLocal": 10,
+      "currency": "ETB",
+      "dataSource": "scheduled_estimate",
+      "dataQuality": "Route corridor cited in Sheger GIS Audit (2023); headway is a static estimate without live agency GPS."
+    },
+    {
+      "id": "sheger-piassa-jemo",
+      "cityId": "addis-piassa-corridor",
+      "code": "SH-JM",
+      "name": "Piassa — Jemo (Sheger Corridor)",
+      "mode": "bus",
+      "operator": "Sheger Mass Transit",
+      "colorHex": "#1D4ED8",
+      "stopIds": [
+        "addis-piassa",
+        "addis-churchill-road",
+        "addis-mexico-square",
+        "addis-wello-sefer",
+        "addis-jemo-stop-5",
+        "addis-jemo-terminus"
+      ],
+      "headwayMinutes": 15,
+      "vehicleAccessibility": {
+        "floorType": "standard_step",
+        "rampOrLift": false,
+        "audioStopAnnouncements": false,
+        "visualStopDisplays": false,
+        "crowdingLevel": "high"
+      },
+      "fareEstimateLocal": 10,
+      "currency": "ETB",
+      "dataSource": "scheduled_estimate",
+      "dataQuality": "Route corridor cited in Sheger GIS Audit (2023); headway is a static estimate without live agency GPS."
+    }
+  ],
+  "hazards": [],
+  "generatedAtIso": "2026-12-03T06:49:08.632Z"
+}

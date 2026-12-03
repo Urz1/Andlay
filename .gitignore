@@ -4,6 +4,6 @@ dist
 .expo
 android
 ios
-data
+apps/api/data
 *.log
 .DS_Store

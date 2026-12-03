@@ -8,7 +8,8 @@
     "typecheck": "turbo run typecheck",
     "dev:api": "pnpm --filter @inclusive-mobility/api dev",
     "dev:admin": "pnpm --filter @inclusive-mobility/admin dev",
-    "dev:mobile": "pnpm --filter @inclusive-mobility/mobile start"
+    "dev:mobile": "pnpm --filter @inclusive-mobility/mobile start",
+    "data:import": "node scripts/import-corridor.mjs"
   },
   "devDependencies": {
     "turbo": "^2.5.0",

@@ -1,10 +1,14 @@
-import type { CityPack, SdgImpactMetrics } from './schemas.js';
+import { CityPackSchema, type CityPack, type SdgImpactMetrics } from './schemas.js';
+import addisCorridorJson from './addisCorridor.json' with { type: 'json' };
+
+const addisPiassaCorridor = CityPackSchema.parse(addisCorridorJson);
 
 /**
- * City-agnostic sample GTFS + Accessibility packs demonstrating how multiple
- * cities onboard through data configuration rather than custom code.
+ * Primary Addis Ababa corridor pack (non-demo, with per-field provenance and
+ * unaudited markers where field evidence is pending) plus synthetic demo packs.
  */
 export const SAMPLE_CITY_PACKS: Record<string, CityPack> = {
+  'addis-piassa-corridor': addisPiassaCorridor,
   'metro-corridor': {
     city: {
       id: 'metro-corridor',
