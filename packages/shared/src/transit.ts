@@ -1,7 +1,7 @@
 import type {
   AccessibilityProfile,
   CityPack,
-  EtaConfidence,
+  DataSource,
   EtaEstimate,
   TransitMode,
   TransitRoute,
@@ -201,36 +201,47 @@ export function filterRoutesForProfiles(
 }
 
 /**
- * 3-tier hybrid ETA estimator: prefers live agency telemetry, falls back
- * to crowd beacons, and finally scheduled headway estimates.
+ * 3-tier hybrid ETA estimator: prefers live agency telemetry (only when not demo),
+ * falls back to crowd beacons, and finally scheduled headway or simulated estimates.
  */
 export function buildEtaEstimate(params: {
   route: TransitRoute;
   stopId: string;
   liveMinutes?: number;
   crowdMinutes?: number;
+  isDemo?: boolean;
   nowIso?: string;
 }): EtaEstimate {
-  const { route, stopId, liveMinutes, crowdMinutes, nowIso } = params;
+  const { route, stopId, liveMinutes, crowdMinutes, isDemo = false, nowIso } = params;
   let minutesAway: number;
-  let confidence: EtaConfidence;
+  let dataSource: DataSource;
+  let dataQuality: string;
 
-  if (typeof liveMinutes === 'number') {
+  if (typeof liveMinutes === 'number' && !isDemo) {
     minutesAway = Math.max(0, Math.round(liveMinutes));
-    confidence = 'live_agency';
+    dataSource = 'live_agency';
+    dataQuality = 'Real-time agency telemetry feed.';
   } else if (typeof crowdMinutes === 'number') {
     minutesAway = Math.max(0, Math.round(crowdMinutes));
-    confidence = 'crowd_beacon';
+    dataSource = 'crowd_beacon';
+    dataQuality = 'Recent rider or conductor crowd beacon (valid 15 min).';
+  } else if (isDemo) {
+    minutesAway = Math.max(1, Math.round(route.headwayMinutes / 2));
+    dataSource = 'simulated';
+    dataQuality = 'Simulated demo headway data; no live agency GPS feed.';
   } else {
     minutesAway = Math.max(1, Math.round(route.headwayMinutes / 2));
-    confidence = 'scheduled_estimate';
+    dataSource = 'scheduled_estimate';
+    dataQuality = 'Estimated from static headway schedule; no live GPS feed.';
   }
 
   return {
     routeId: route.id,
     stopId,
     minutesAway,
-    confidence,
+    confidence: dataSource,
+    dataSource,
+    dataQuality,
     vehicleAccessibility: route.vehicleAccessibility,
     updatedAtIso: nowIso ?? new Date().toISOString(),
   };

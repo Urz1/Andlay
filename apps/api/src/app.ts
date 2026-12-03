@@ -79,8 +79,27 @@ export function createAppServer(options: AppServerOptions = {}) {
         sendJson(res, 404, { error: 'City pack not found' });
         return;
       }
+      const isDemo = Boolean((pack.city as { demo?: boolean }).demo);
+      const source = isDemo ? 'simulated' : 'scheduled_estimate';
+      const stopQuality = isDemo
+        ? 'Simulated demo stop profile; not a live municipal GIS feed.'
+        : 'Static stop accessibility profile.';
+      const routeQuality = isDemo
+        ? 'Simulated demo route and headway; not a live agency feed.'
+        : 'Static route schedule and headway.';
+
       sendJson(res, 200, {
         ...pack,
+        stops: pack.stops.map((s) => ({
+          ...s,
+          dataSource: s.dataSource ?? source,
+          dataQuality: s.dataQuality ?? stopQuality,
+        })),
+        routes: pack.routes.map((r) => ({
+          ...r,
+          dataSource: r.dataSource ?? source,
+          dataQuality: r.dataQuality ?? routeQuality,
+        })),
         hazards: hazardStore.filter((h) => h.cityId === pack.city.id),
       });
       return;
@@ -101,6 +120,13 @@ export function createAppServer(options: AppServerOptions = {}) {
         return;
       }
       stop.accessibility = { ...stop.accessibility, ...parsed.data };
+      const isDemo = Boolean((pack.city as { demo?: boolean }).demo);
+      stop.dataSource = stop.dataSource ?? (isDemo ? 'simulated' : 'scheduled_estimate');
+      stop.dataQuality =
+        stop.dataQuality ??
+        (isDemo
+          ? 'Simulated demo stop profile updated via OPD audit.'
+          : 'OPD-audited stop accessibility profile.');
       persist();
       sendJson(res, 200, stop);
       return;
@@ -147,17 +173,19 @@ export function createAppServer(options: AppServerOptions = {}) {
         ? filterRoutesForProfiles(pack.routes, stopsById, [profileParam])
         : pack.routes;
 
+      const isDemo = Boolean((pack.city as { demo?: boolean }).demo);
       const etas = routes.map((route) => {
         const beacon = crowdBeaconStore.get(`${pack.city.id}:${route.id}`);
         const freshBeaconMinutes =
           beacon && Date.now() - beacon.updatedAtMs < 15 * 60 * 1000
             ? beacon.minutesAway
             : undefined;
+        // No live agency GTFS-RT feed is connected yet; never fabricate liveMinutes.
         return buildEtaEstimate({
           route,
           stopId: route.stopIds[0],
-          liveMinutes: pack.city.supportsLiveGtfsRt ? 4 : undefined,
           crowdMinutes: freshBeaconMinutes,
+          isDemo,
         });
       });
       sendJson(res, 200, { cityId: pack.city.id, etas });

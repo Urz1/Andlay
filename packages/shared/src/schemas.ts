@@ -23,6 +23,14 @@ export const TransitModeSchema = z.enum([
 ]);
 export type TransitMode = z.infer<typeof TransitModeSchema>;
 
+export const DataSourceSchema = z.enum([
+  'live_agency',
+  'crowd_beacon',
+  'scheduled_estimate',
+  'simulated',
+]);
+export type DataSource = z.infer<typeof DataSourceSchema>;
+
 export const StopAccessibilitySchema = z.object({
   wheelchairBoarding: z.enum(['none', 'partial', 'full']),
   curbRampSlopeOk: z.boolean(),
@@ -43,6 +51,8 @@ export const TransitStopSchema = z.object({
   lat: z.number(),
   lon: z.number(),
   accessibility: StopAccessibilitySchema,
+  dataSource: DataSourceSchema.optional(),
+  dataQuality: z.string().optional(),
 });
 export type TransitStop = z.infer<typeof TransitStopSchema>;
 
@@ -68,14 +78,12 @@ export const TransitRouteSchema = z.object({
   vehicleAccessibility: VehicleAccessibilitySchema,
   fareEstimateLocal: z.number().nonnegative(),
   currency: z.string(),
+  dataSource: DataSourceSchema.optional(),
+  dataQuality: z.string().optional(),
 });
 export type TransitRoute = z.infer<typeof TransitRouteSchema>;
 
-export const EtaConfidenceSchema = z.enum([
-  'live_agency',
-  'crowd_beacon',
-  'scheduled_estimate',
-]);
+export const EtaConfidenceSchema = DataSourceSchema;
 export type EtaConfidence = z.infer<typeof EtaConfidenceSchema>;
 
 export const EtaEstimateSchema = z.object({
@@ -83,6 +91,8 @@ export const EtaEstimateSchema = z.object({
   stopId: z.string(),
   minutesAway: z.number().nonnegative(),
   confidence: EtaConfidenceSchema,
+  dataSource: DataSourceSchema,
+  dataQuality: z.string(),
   vehicleAccessibility: VehicleAccessibilitySchema,
   updatedAtIso: z.string(),
 });
