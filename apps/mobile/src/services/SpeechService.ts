@@ -3,13 +3,55 @@ import * as Speech from 'expo-speech';
 import { AccessibilityInfo } from 'react-native';
 import type { AccessibilityProfile } from '@inclusive-mobility/shared';
 import { AudioFocusBridge } from '../native/AudioFocusBridge';
+import {
+  scheduleSpeechItem,
+  SPEECH_TRANSITION_GAP_MS,
+  type QueuedSpeechItem,
+  type SpeechPriority,
+} from './speechQueue';
 
+export { SPEECH_TRANSITION_GAP_MS, type SpeechPriority };
 export type HapticPattern = 'arrival' | 'approaching_stop' | 'alight_now' | 'error';
 
 export interface MultimodalResult {
   spoken: boolean;
   ttsAvailable: boolean;
+  queued?: boolean;
   fallbackNotice?: string;
+}
+
+let activeSpeechItem: QueuedSpeechItem | null = null;
+let speechQueue: QueuedSpeechItem[] = [];
+let transitionTimer: ReturnType<typeof setTimeout> | null = null;
+let speechSeq = 0;
+
+function speakQueuedItem(item: QueuedSpeechItem): void {
+  activeSpeechItem = item;
+  const finishAndDrain = () => {
+    activeSpeechItem = null;
+    if (speechQueue.length > 0) {
+      const next = speechQueue.shift()!;
+      transitionTimer = setTimeout(() => {
+        speakQueuedItem(next);
+      }, SPEECH_TRANSITION_GAP_MS);
+    } else {
+      void AudioFocusBridge.releaseAppSpeech();
+    }
+  };
+
+  Speech.speak(item.message, {
+    language: item.language,
+    rate: 0.95,
+    onDone: finishAndDrain,
+    onStopped: () => {
+      if (activeSpeechItem?.id === item.id) {
+        activeSpeechItem = null;
+      }
+      if (speechQueue.length === 0) {
+        void AudioFocusBridge.releaseAppSpeech();
+      }
+    },
+  });
 }
 
 /**
@@ -19,7 +61,14 @@ export interface MultimodalResult {
 export async function isTtsVoiceAvailable(locale: string): Promise<boolean> {
   try {
     const voices = await Speech.getAvailableVoicesAsync();
-    if (!voices || voices.length === 0) return false;
+    if (!voices || voices.length === 0) {
+      // On Web, speechSynthesis.getVoices() may be empty before voiceschanged; allow standard locales
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        const base = locale.split('-')[0].toLowerCase();
+        return ['en', 'fr', 'es', 'de', 'ar', 'zh'].includes(base);
+      }
+      return false;
+    }
     const base = locale.split('-')[0].toLowerCase();
     return voices.some((v) => {
       const lang = (v.language ?? '').toLowerCase();
@@ -41,8 +90,16 @@ export async function announceMultimodal(params: {
   profiles: AccessibilityProfile[];
   language?: string;
   haptic?: HapticPattern;
+  priority?: SpeechPriority;
 }): Promise<MultimodalResult> {
   const { message, profiles, language = 'en-US', haptic } = params;
+  const priority: SpeechPriority =
+    params.priority ??
+    (haptic === 'alight_now' || haptic === 'error'
+      ? 'critical'
+      : haptic === 'approaching_stop'
+        ? 'high'
+        : 'normal');
 
   if (haptic) {
     await triggerHapticPattern(haptic);
@@ -69,18 +126,44 @@ export async function announceMultimodal(params: {
 
   if (profiles.includes('voice_first') || profiles.includes('simplified')) {
     await AudioFocusBridge.prepareForAppSpeech();
-    Speech.stop();
-    Speech.speak(message, {
+    speechSeq += 1;
+    const incoming: QueuedSpeechItem = {
+      id: `sp-${speechSeq}`,
+      message,
       language,
-      rate: 0.95,
-      onDone: () => {
-        void AudioFocusBridge.releaseAppSpeech();
-      },
-      onStopped: () => {
-        void AudioFocusBridge.releaseAppSpeech();
-      },
+      priority,
+    };
+
+    const decision = scheduleSpeechItem({
+      active: activeSpeechItem,
+      queue: speechQueue,
+      incoming,
     });
-    return { spoken: true, ttsAvailable: true };
+    speechQueue = decision.nextQueue;
+
+    if (decision.action === 'speak_now') {
+      speakQueuedItem(incoming);
+      return { spoken: true, ttsAvailable: true };
+    }
+
+    if (decision.action === 'interrupt') {
+      if (transitionTimer) {
+        clearTimeout(transitionTimer);
+        transitionTimer = null;
+      }
+      Speech.stop();
+      if (incoming.priority === 'critical') {
+        // Express fast-track: critical alighting/error cues speak immediately
+        speakQueuedItem(incoming);
+      } else {
+        transitionTimer = setTimeout(() => {
+          speakQueuedItem(incoming);
+        }, SPEECH_TRANSITION_GAP_MS);
+      }
+      return { spoken: true, ttsAvailable: true };
+    }
+
+    return { spoken: true, ttsAvailable: true, queued: true };
   }
 
   return { spoken: false, ttsAvailable: true };

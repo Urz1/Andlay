@@ -2,10 +2,11 @@
   "expo": {
     "name": "Inclusive Mobility",
     "slug": "inclusive-mobility",
+    "scheme": "inclusivemobility",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
-    "plugins": ["./plugins/withAudioFocus"],
+    "plugins": ["./plugins/withAudioFocus", "./plugins/withVoiceLaunch"],
     "android": {
       "package": "org.inclusivemobility.app",
       "permissions": [

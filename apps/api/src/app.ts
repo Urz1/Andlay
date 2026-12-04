@@ -5,27 +5,40 @@ import {
   CONCESSION_CONFIG,
   EligibilityTierSchema,
   filterRoutesForProfiles,
+  findNearbyStops,
+  getRoutePatterns,
   HazardReportSchema,
   INITIAL_SDG_METRICS,
+  JourneyPreferenceSchema,
   parseTransitIntent,
+  planAccessibleTrip,
   SimulatedProvider,
   StopAccessibilitySchema,
   type AccessibilityProfile,
   type EligibilityTier,
   type HazardReport,
+  type JourneyPreference,
 } from '@inclusive-mobility/shared';
-import { loadApiState, saveApiState } from './store.js';
+import { getCityPack, loadApiState, saveApiState } from './store.js';
 
 export interface AppServerOptions {
   dataFilePath?: string;
+  adminToken?: string;
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
+function sendJson(
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  extraHeaders: Record<string, string> = {},
+): void {
   res.writeHead(status, {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, If-None-Match, Authorization, x-admin-token',
+    'Access-Control-Expose-Headers': 'ETag',
+    ...extraHeaders,
   });
   res.end(JSON.stringify(body));
 }
@@ -43,19 +56,29 @@ export function createAppServer(options: AppServerOptions = {}) {
   const state = loadApiState(options.dataFilePath);
   const cityPackStore = state.cityPacks;
   const hazardStore = state.hazards;
+  const requiredAdminToken = options.adminToken ?? process.env.IM_ADMIN_TOKEN;
   const paymentProvider = new SimulatedProvider();
   const crowdBeaconStore = new Map<
     string,
     { minutesAway: number; updatedAtMs: number }
   >();
   const persist = () => saveApiState(state, options.dataFilePath);
+  const isAdminAuthorized = (req: IncomingMessage): boolean => {
+    if (!requiredAdminToken) return true;
+    const headerToken = req.headers['x-admin-token'];
+    const authHeader = req.headers.authorization;
+    return (
+      headerToken === requiredAdminToken ||
+      authHeader === `Bearer ${requiredAdminToken}`
+    );
+  };
 
   return http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Allow-Headers': 'Content-Type, If-None-Match, Authorization, x-admin-token',
       });
       res.end();
       return;
@@ -70,19 +93,37 @@ export function createAppServer(options: AppServerOptions = {}) {
     }
 
     if (req.method === 'GET' && path === '/v1/cities') {
-      sendJson(
-        res,
-        200,
-        Object.values(cityPackStore).map((p) => p.city),
-      );
+      sendJson(res, 200, Object.values(state.cityRegistry));
+      return;
+    }
+
+    const cityMetaMatch = path.match(/^\/v1\/cities\/([^/]+)$/);
+    if (req.method === 'GET' && cityMetaMatch) {
+      const meta = state.cityRegistry[cityMetaMatch[1]];
+      if (!meta) {
+        sendJson(res, 404, { error: 'City not found' });
+        return;
+      }
+      sendJson(res, 200, meta);
       return;
     }
 
     const packMatch = path.match(/^\/v1\/cities\/([^/]+)\/pack$/);
     if (req.method === 'GET' && packMatch) {
-      const pack = cityPackStore[packMatch[1]];
+      const pack = getCityPack(state, packMatch[1]);
       if (!pack) {
         sendJson(res, 404, { error: 'City pack not found' });
+        return;
+      }
+      const cityHazards = hazardStore.filter((h) => h.cityId === pack.city.id);
+      const etag = `"${pack.city.packVersion ?? pack.generatedAtIso}-${pack.stops.length}-${cityHazards.length}"`;
+      if (req.headers['if-none-match'] === etag) {
+        res.writeHead(304, {
+          ETag: etag,
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Expose-Headers': 'ETag',
+        });
+        res.end();
         return;
       }
       const isDemo = Boolean((pack.city as { demo?: boolean }).demo);
@@ -94,28 +135,40 @@ export function createAppServer(options: AppServerOptions = {}) {
         ? 'Simulated demo route and headway; not a live agency feed.'
         : 'Static route schedule and headway.';
 
-      sendJson(res, 200, {
-        ...pack,
-        stops: pack.stops.map((s) => ({
-          ...s,
-          dataSource: s.dataSource ?? source,
-          dataQuality: s.dataQuality ?? stopQuality,
-        })),
-        routes: pack.routes.map((r) => ({
-          ...r,
-          dataSource: r.dataSource ?? source,
-          dataQuality: r.dataQuality ?? routeQuality,
-        })),
-        hazards: hazardStore.filter((h) => h.cityId === pack.city.id),
-      });
+      sendJson(
+        res,
+        200,
+        {
+          ...pack,
+          stops: pack.stops.map((s) => ({
+            ...s,
+            dataSource: s.dataSource ?? source,
+            dataQuality: s.dataQuality ?? stopQuality,
+          })),
+          routes: pack.routes.map((r) => ({
+            ...r,
+            dataSource: r.dataSource ?? source,
+            dataQuality: r.dataQuality ?? routeQuality,
+          })),
+          hazards: cityHazards,
+        },
+        {
+          ETag: etag,
+          'Cache-Control': 'public, max-age=300',
+        },
+      );
       return;
     }
 
     const stopAuditMatch = path.match(/^\/v1\/cities\/([^/]+)\/stops\/([^/]+)$/);
     if (req.method === 'PATCH' && stopAuditMatch) {
-      const pack = cityPackStore[stopAuditMatch[1]];
+      if (!isAdminAuthorized(req)) {
+        sendJson(res, 401, { error: 'Admin authorization required' });
+        return;
+      }
+      const pack = getCityPack(state, stopAuditMatch[1]);
       const stop = pack?.stops.find((s) => s.id === stopAuditMatch[2]);
-      if (!stop) {
+      if (!pack || !stop) {
         sendJson(res, 404, { error: 'Stop not found' });
         return;
       }
@@ -126,6 +179,18 @@ export function createAppServer(options: AppServerOptions = {}) {
         return;
       }
       stop.accessibility = { ...stop.accessibility, ...parsed.data };
+      if (parsed.data.opdVerified) {
+        const auditDate = new Date().toISOString().slice(0, 10);
+        stop.accessibility.provenance = {
+          ...(stop.accessibility.provenance ?? {}),
+          wheelchairBoarding: {
+            source: 'OPD Admin Portal',
+            date: auditDate,
+            confidence: 'high',
+            audited: true,
+          },
+        };
+      }
       const isDemo = Boolean((pack.city as { demo?: boolean }).demo);
       stop.dataSource = stop.dataSource ?? (isDemo ? 'simulated' : 'scheduled_estimate');
       stop.dataQuality =
@@ -133,6 +198,8 @@ export function createAppServer(options: AppServerOptions = {}) {
         (isDemo
           ? 'Simulated demo stop profile updated via OPD audit.'
           : 'OPD-audited stop accessibility profile.');
+      state.stopAudits[pack.city.id] = state.stopAudits[pack.city.id] ?? {};
+      state.stopAudits[pack.city.id][stop.id] = stop.accessibility;
       persist();
       sendJson(res, 200, stop);
       return;
@@ -140,7 +207,7 @@ export function createAppServer(options: AppServerOptions = {}) {
 
     const beaconMatch = path.match(/^\/v1\/cities\/([^/]+)\/beacon$/);
     if (req.method === 'POST' && beaconMatch) {
-      const pack = cityPackStore[beaconMatch[1]];
+      const pack = getCityPack(state, beaconMatch[1]);
       if (!pack) {
         sendJson(res, 404, { error: 'City not found' });
         return;
@@ -168,7 +235,7 @@ export function createAppServer(options: AppServerOptions = {}) {
 
     const etaMatch = path.match(/^\/v1\/cities\/([^/]+)\/eta$/);
     if (req.method === 'GET' && etaMatch) {
-      const pack = cityPackStore[etaMatch[1]];
+      const pack = getCityPack(state, etaMatch[1]);
       if (!pack) {
         sendJson(res, 404, { error: 'City not found' });
         return;
@@ -187,9 +254,11 @@ export function createAppServer(options: AppServerOptions = {}) {
             ? beacon.minutesAway
             : undefined;
         // No live agency GTFS-RT feed is connected yet; never fabricate liveMinutes.
+        const primaryStopId =
+          getRoutePatterns(route)[0]?.stopIds[0] ?? route.stopIds[0];
         return buildEtaEstimate({
           route,
-          stopId: route.stopIds[0],
+          stopId: primaryStopId,
           crowdMinutes: freshBeaconMinutes,
           isDemo,
         });
@@ -198,17 +267,80 @@ export function createAppServer(options: AppServerOptions = {}) {
       return;
     }
 
+    const nearbyMatch = path.match(/^\/v1\/cities\/([^/]+)\/nearby$/);
+    if (req.method === 'GET' && nearbyMatch) {
+      const pack = getCityPack(state, nearbyMatch[1]);
+      if (!pack) {
+        sendJson(res, 404, { error: 'City not found' });
+        return;
+      }
+      const lat = Number(url.searchParams.get('lat'));
+      const lon = Number(url.searchParams.get('lon'));
+      const radius = Number(url.searchParams.get('radius') ?? '600');
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+        sendJson(res, 400, { error: 'Valid numeric lat and lon query params required' });
+        return;
+      }
+      const stops = findNearbyStops(
+        pack,
+        lat,
+        lon,
+        Number.isFinite(radius) && radius > 0 ? radius : 600,
+      );
+      sendJson(res, 200, { cityId: pack.city.id, stops });
+      return;
+    }
+
+    const planMatch = path.match(/^\/v1\/cities\/([^/]+)\/plan$/);
+    if (req.method === 'POST' && planMatch) {
+      const pack = getCityPack(state, planMatch[1]);
+      if (!pack) {
+        sendJson(res, 404, { error: 'City not found' });
+        return;
+      }
+      const body = (await readJsonBody(req)) as {
+        profiles?: AccessibilityProfile[];
+        originQuery?: string;
+        destinationQuery?: string;
+        originCoords?: { lat: number; lon: number };
+        destCoords?: { lat: number; lon: number };
+        preference?: string;
+        maxWalkingMeters?: number;
+      };
+      const prefParsed = JourneyPreferenceSchema.safeParse(body.preference);
+      const preference: JourneyPreference = prefParsed.success
+        ? prefParsed.data
+        : 'balanced';
+      const cityPackWithLiveHazards = {
+        ...pack,
+        hazards: hazardStore.filter((h) => h.cityId === pack.city.id),
+      };
+      const plan = planAccessibleTrip({
+        pack: cityPackWithLiveHazards,
+        profiles: Array.isArray(body.profiles) ? body.profiles : [],
+        originQuery: body.originQuery,
+        destinationQuery: body.destinationQuery,
+        originCoords: body.originCoords,
+        destCoords: body.destCoords,
+        preference,
+        maxWalkingMeters: body.maxWalkingMeters,
+      });
+      sendJson(res, 200, { cityId: pack.city.id, preference, plan });
+      return;
+    }
+
     if (req.method === 'POST' && path === '/v1/voice/query') {
       const body = (await readJsonBody(req)) as {
         cityId?: string;
         text?: string;
       };
-      const pack = cityPackStore[body.cityId ?? 'addis-piassa-corridor'];
+      const fallbackId = Object.keys(state.cityRegistry)[0] ?? 'addis-central-spine';
+      const pack = getCityPack(state, body.cityId ?? fallbackId);
       if (!pack) {
         sendJson(res, 404, { error: 'City not found' });
         return;
       }
-      const parsed = parseTransitIntent(body.text ?? '');
+      const parsed = parseTransitIntent(body.text ?? '', pack.city.stopAliases);
       sendJson(res, 200, { cityId: pack.city.id, parsed });
       return;
     }
@@ -233,6 +365,10 @@ export function createAppServer(options: AppServerOptions = {}) {
 
     const hazardPatchMatch = path.match(/^\/v1\/hazards\/([^/]+)$/);
     if (req.method === 'PATCH' && hazardPatchMatch) {
+      if (!isAdminAuthorized(req)) {
+        sendJson(res, 401, { error: 'Admin authorization required' });
+        return;
+      }
       const hazard = hazardStore.find((h) => h.id === hazardPatchMatch[1]);
       if (!hazard) {
         sendJson(res, 404, { error: 'Hazard not found' });
@@ -269,10 +405,16 @@ export function createAppServer(options: AppServerOptions = {}) {
       const verifiedStops = allStops.filter((s) => s.accessibility.opdVerified).length;
       const verifiedPct =
         allStops.length > 0 ? Math.round((verifiedStops / allStops.length) * 100) : 0;
+      const safetyRatedStops = allStops.filter(
+        (s) => typeof s.accessibility.safetyRating === 'number',
+      ).length;
+      const safetyRatedPct =
+        allStops.length > 0 ? Math.round((safetyRatedStops / allStops.length) * 100) : 0;
 
       sendJson(res, 200, {
         ...INITIAL_SDG_METRICS,
         sdg11VerifiedAccessibleStopsPct: verifiedPct,
+        sdg5SafetyRatedStopsPct: safetyRatedPct,
         sdg11AccessibleTripsCompleted:
           INITIAL_SDG_METRICS.sdg11AccessibleTripsCompleted +
           state.extraAccessibleTrips,
@@ -283,21 +425,33 @@ export function createAppServer(options: AppServerOptions = {}) {
     }
 
     if (req.method === 'POST' && path === '/v1/vouchers/issue') {
+      if (!isAdminAuthorized(req)) {
+        sendJson(res, 401, { error: 'Admin authorization required' });
+        return;
+      }
       const body = (await readJsonBody(req)) as {
+        cityId?: string;
         riderId?: string;
         tier?: string;
+        currency?: string;
+        amount?: number;
         amountEtb?: number;
+        monthlyCap?: number;
         monthlyCapEtb?: number;
       };
       const tierParsed = EligibilityTierSchema.safeParse(body.tier);
+      const rawAmount = body.amount ?? body.amountEtb;
+      const rawCap = body.monthlyCap ?? body.monthlyCapEtb;
+      const cityPack = body.cityId ? getCityPack(state, body.cityId) : undefined;
+      const currency = body.currency ?? cityPack?.city.currency ?? 'ETB';
       if (
         !body.riderId?.trim() ||
         !tierParsed.success ||
-        typeof body.amountEtb !== 'number' ||
-        body.amountEtb <= 0
+        typeof rawAmount !== 'number' ||
+        rawAmount <= 0
       ) {
         sendJson(res, 400, {
-          error: 'Valid riderId, tier, and positive amountEtb required',
+          error: 'Valid riderId, tier, and positive amount required',
         });
         return;
       }
@@ -306,22 +460,34 @@ export function createAppServer(options: AppServerOptions = {}) {
       const tier = tierParsed.data;
       const credit = await paymentProvider.issueCredit({
         riderId,
-        amountEtb: body.amountEtb,
+        amount: rawAmount,
+        amountEtb: rawAmount,
+        currency,
       });
       if (!credit.ok) {
         sendJson(res, 400, { error: 'Payment provider rejected credit' });
         return;
       }
 
+      const cityRule = cityPack?.city.concessionRules?.[tier];
       const existing = state.vouchers.find(
         (v) => v.riderId === riderId && v.tier === tier,
       );
       const nowIso = new Date().toISOString();
+      const resolvedCap =
+        typeof rawCap === 'number' && rawCap >= 0
+          ? rawCap
+          : cityRule?.monthlyCap === null
+            ? null
+            : (cityRule?.monthlyCap ?? CONCESSION_CONFIG[tier].monthlyCapEtb);
       const voucher = existing
         ? (() => {
-            existing.balanceEtb = Math.round((existing.balanceEtb + body.amountEtb!) * 100) / 100;
-            if (typeof body.monthlyCapEtb === 'number' && body.monthlyCapEtb >= 0) {
-              existing.monthlyCapEtb = body.monthlyCapEtb;
+            const nextBal = Math.round(((existing.balance ?? existing.balanceEtb) + rawAmount) * 100) / 100;
+            existing.balance = nextBal;
+            existing.balanceEtb = nextBal;
+            if (typeof rawCap === 'number' && rawCap >= 0) {
+              existing.monthlyCap = rawCap;
+              existing.monthlyCapEtb = rawCap;
             }
             return existing;
           })()
@@ -329,11 +495,12 @@ export function createAppServer(options: AppServerOptions = {}) {
             id: `vch-${Date.now()}`,
             riderId,
             tier,
-            balanceEtb: Math.round(body.amountEtb * 100) / 100,
-            monthlyCapEtb:
-              typeof body.monthlyCapEtb === 'number' && body.monthlyCapEtb >= 0
-                ? body.monthlyCapEtb
-                : CONCESSION_CONFIG[tier].monthlyCapEtb,
+            currency,
+            balance: Math.round(rawAmount * 100) / 100,
+            monthlyCap: resolvedCap,
+            subsidyUsedThisMonth: 0,
+            balanceEtb: Math.round(rawAmount * 100) / 100,
+            monthlyCapEtb: resolvedCap ?? 0,
             subsidyUsedThisMonthEtb: 0,
             simulated: true as const,
             createdAtIso: nowIso,
@@ -343,13 +510,18 @@ export function createAppServer(options: AppServerOptions = {}) {
         state.vouchers.unshift(voucher);
       }
 
+      const roundedAmt = Math.round(rawAmount * 100) / 100;
       const entry = {
         id: `led-${Date.now()}`,
         voucherId: voucher.id,
         riderId,
         tier,
+        currency: voucher.currency ?? currency,
         type: 'issue' as const,
-        amountEtb: Math.round(body.amountEtb * 100) / 100,
+        amount: roundedAmt,
+        subsidy: 0,
+        riderPaid: 0,
+        amountEtb: roundedAmt,
         subsidyEtb: 0,
         riderPaidEtb: 0,
         provider: paymentProvider.name,
@@ -363,17 +535,28 @@ export function createAppServer(options: AppServerOptions = {}) {
     }
 
     if (req.method === 'POST' && path === '/v1/vouchers/redeem') {
+      if (!isAdminAuthorized(req)) {
+        sendJson(res, 401, { error: 'Admin authorization required' });
+        return;
+      }
       const body = (await readJsonBody(req)) as {
         riderId?: string;
+        baseFare?: number;
         baseFareEtb?: number;
+        idempotencyKey?: string;
       };
+      const headerKey = req.headers['idempotency-key'];
+      const idempotencyKey =
+        body.idempotencyKey?.trim() ||
+        (typeof headerKey === 'string' ? headerKey.trim() : undefined);
+      const rawBaseFare = body.baseFare ?? body.baseFareEtb;
       if (
         !body.riderId?.trim() ||
-        typeof body.baseFareEtb !== 'number' ||
-        body.baseFareEtb < 0
+        typeof rawBaseFare !== 'number' ||
+        rawBaseFare < 0
       ) {
         sendJson(res, 400, {
-          error: 'Valid riderId and non-negative baseFareEtb required',
+          error: 'Valid riderId and non-negative baseFare required',
         });
         return;
       }
@@ -385,37 +568,68 @@ export function createAppServer(options: AppServerOptions = {}) {
         return;
       }
 
+      if (idempotencyKey) {
+        const existingEntry = state.voucherLedger.find(
+          (e) =>
+            e.type === 'redeem' &&
+            e.riderId === riderId &&
+            e.idempotencyKey === idempotencyKey,
+        );
+        if (existingEntry) {
+          sendJson(res, 200, {
+            voucher,
+            entry: existingEntry,
+            idempotentReplay: true,
+            simulated: true,
+          });
+          return;
+        }
+      }
+
       const calc = calculateConcessionFare({
-        baseFareEtb: body.baseFareEtb,
+        baseFare: rawBaseFare,
+        currency: voucher.currency ?? 'ETB',
         tier: voucher.tier,
-        subsidyUsedThisMonthEtb: voucher.subsidyUsedThisMonthEtb,
-        monthlyCapOverrideEtb: voucher.monthlyCapEtb,
+        subsidyUsedThisMonth: voucher.subsidyUsedThisMonth ?? voucher.subsidyUsedThisMonthEtb,
+        monthlyCapOverride: voucher.monthlyCap === null ? null : (voucher.monthlyCap ?? voucher.monthlyCapEtb),
       });
 
-      if (voucher.balanceEtb < calc.subsidyEtb) {
+      const currentBal = voucher.balance ?? voucher.balanceEtb;
+      if (currentBal < calc.subsidy) {
         sendJson(res, 400, { error: 'Insufficient voucher balance' });
         return;
       }
 
       await paymentProvider.settleFare({
         riderId,
+        amount: calc.riderPays,
         amountEtb: calc.riderPaysEtb,
+        currency: voucher.currency ?? 'ETB',
       });
 
-      voucher.balanceEtb = Math.round((voucher.balanceEtb - calc.subsidyEtb) * 100) / 100;
-      voucher.subsidyUsedThisMonthEtb =
-        Math.round((voucher.subsidyUsedThisMonthEtb + calc.subsidyEtb) * 100) / 100;
+      const nextBal = Math.round((currentBal - calc.subsidy) * 100) / 100;
+      const nextUsed =
+        Math.round(((voucher.subsidyUsedThisMonth ?? voucher.subsidyUsedThisMonthEtb) + calc.subsidy) * 100) / 100;
+      voucher.balance = nextBal;
+      voucher.balanceEtb = nextBal;
+      voucher.subsidyUsedThisMonth = nextUsed;
+      voucher.subsidyUsedThisMonthEtb = nextUsed;
 
       const entry = {
         id: `led-${Date.now()}`,
         voucherId: voucher.id,
         riderId,
         tier: voucher.tier,
+        currency: voucher.currency ?? 'ETB',
         type: 'redeem' as const,
+        amount: calc.baseFare,
+        subsidy: calc.subsidy,
+        riderPaid: calc.riderPays,
         amountEtb: calc.baseFareEtb,
         subsidyEtb: calc.subsidyEtb,
         riderPaidEtb: calc.riderPaysEtb,
         provider: paymentProvider.name,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
         simulated: true as const,
         createdAtIso: new Date().toISOString(),
       };
@@ -446,15 +660,15 @@ export function createAppServer(options: AppServerOptions = {}) {
 
     if (req.method === 'GET' && path === '/v1/vouchers') {
       const redemptions = state.voucherLedger.filter((e) => e.type === 'redeem');
-      const totalSubsidyEtb = redemptions.reduce((sum, e) => sum + e.subsidyEtb, 0);
+      const totalSubsidy = redemptions.reduce((sum, e) => sum + (e.subsidy ?? e.subsidyEtb), 0);
       const uniqueRiders = new Set(state.vouchers.map((v) => v.riderId)).size;
-      const subsidyCostPerTripEtb =
+      const subsidyCostPerTrip =
         redemptions.length > 0
-          ? Math.round((totalSubsidyEtb / redemptions.length) * 100) / 100
+          ? Math.round((totalSubsidy / redemptions.length) * 100) / 100
           : 0;
-      const subsidyCostPerRiderPerMonthEtb =
+      const subsidyCostPerRiderPerMonth =
         uniqueRiders > 0
-          ? Math.round((totalSubsidyEtb / uniqueRiders) * 100) / 100
+          ? Math.round((totalSubsidy / uniqueRiders) * 100) / 100
           : 0;
 
       sendJson(res, 200, {
@@ -463,10 +677,13 @@ export function createAppServer(options: AppServerOptions = {}) {
         vouchers: state.vouchers,
         ledger: state.voucherLedger,
         metrics: {
-          totalSubsidyEtb: Math.round(totalSubsidyEtb * 100) / 100,
+          totalSubsidy: Math.round(totalSubsidy * 100) / 100,
+          totalSubsidyEtb: Math.round(totalSubsidy * 100) / 100,
           totalRedeemedTrips: redemptions.length,
-          subsidyCostPerTripEtb,
-          subsidyCostPerRiderPerMonthEtb,
+          subsidyCostPerTrip,
+          subsidyCostPerTripEtb: subsidyCostPerTrip,
+          subsidyCostPerRiderPerMonth,
+          subsidyCostPerRiderPerMonthEtb: subsidyCostPerRiderPerMonth,
         },
       });
       return;
@@ -478,14 +695,19 @@ export function createAppServer(options: AppServerOptions = {}) {
         action?: 'menu' | 'balance' | 'fare';
         riderId?: string;
         tier?: EligibilityTier;
+        baseFare?: number;
         baseFareEtb?: number;
       };
+      const fallbackId = Object.keys(state.cityRegistry)[0] ?? 'addis-central-spine';
+      const pack = getCityPack(state, body.cityId ?? fallbackId);
+      const cityCurrency = pack?.city.currency ?? 'ETB';
       if (body.action === 'balance') {
         const voucher = body.riderId
           ? state.vouchers.find((v) => v.riderId === body.riderId)
           : undefined;
+        const vCurr = voucher?.currency ?? cityCurrency;
         const ussdResponse = voucher
-          ? `END [Simulated payments] Rider ${voucher.riderId} (${voucher.tier}): Balance ${voucher.balanceEtb} ETB, Monthly cap used ${voucher.subsidyUsedThisMonthEtb}/${voucher.monthlyCapEtb} ETB`
+          ? `END [Simulated payments] Rider ${voucher.riderId} (${voucher.tier}): Balance ${voucher.balanceEtb} ${vCurr}, Monthly cap used ${voucher.subsidyUsedThisMonthEtb}/${voucher.monthlyCapEtb} ${vCurr}`
           : 'END [Simulated payments] No voucher found for this rider ID.';
         sendJson(res, 200, { ussdResponse, simulated: true });
         return;
@@ -495,23 +717,27 @@ export function createAppServer(options: AppServerOptions = {}) {
         const tier = EligibilityTierSchema.safeParse(body.tier).success
           ? (body.tier as EligibilityTier)
           : 'person_with_disability';
-        const baseFare = typeof body.baseFareEtb === 'number' ? body.baseFareEtb : 10;
+        const rawFare = body.baseFare ?? body.baseFareEtb;
+        const baseFare = typeof rawFare === 'number' ? rawFare : (pack?.routes[0]?.fareEstimateLocal ?? 10);
+        const cityRule = pack?.city.concessionRules?.[tier];
         const calc = calculateConcessionFare({
-          baseFareEtb: baseFare,
+          baseFare,
+          currency: cityCurrency,
           tier,
-          subsidyUsedThisMonthEtb: 0,
+          subsidyUsedThisMonth: 0,
+          discountPctOverride: cityRule?.discountPct,
+          monthlyCapOverride: cityRule?.monthlyCap,
         });
         sendJson(res, 200, {
-          ussdResponse: `END [Simulated payments] ${tier}: Base ${calc.baseFareEtb} ETB -> Rider pays ${calc.riderPaysEtb} ETB (Subsidy ${calc.subsidyEtb} ETB)`,
+          ussdResponse: `END [Simulated payments] ${tier}: Base ${calc.baseFare} ${calc.currency} -> Rider pays ${calc.riderPays} ${calc.currency} (Subsidy ${calc.subsidy} ${calc.currency})`,
           simulated: true,
         });
         return;
       }
 
-      const pack = cityPackStore[body.cityId ?? 'addis-piassa-corridor'];
       const topRoute = pack?.routes[0];
       const text = topRoute
-        ? `CON ${pack.city.name} Transit\n1. ${topRoute.code}: ${topRoute.headwayMinutes}m headway (${topRoute.fareEstimateLocal} ${topRoute.currency})\n2. Voucher Balance\n3. Concession Fare Check`
+        ? `CON ${pack!.city.name} Transit\n1. ${topRoute.code}: ${topRoute.headwayMinutes}m headway (${topRoute.fareEstimateLocal} ${topRoute.currency})\n2. Voucher Balance\n3. Concession Fare Check`
         : 'END City not available';
       sendJson(res, 200, { ussdResponse: text, simulated: true });
       return;

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createAppServer } from '../app.js';
+import { getCityPack, loadApiState } from '../store.js';
 
 test('API serves city packs, filtered ETAs, and SDG metrics', async () => {
   const server = createAppServer();
@@ -144,6 +145,8 @@ test('API persists stop audits, hazards, and SDG trips across restarts', async (
         description: 'Persisted ramp hazard',
       }),
     });
+    const persistedJson = JSON.parse(fs.readFileSync(dataFilePath, 'utf8')) as Record<string, unknown>;
+    assert.equal('cityPacks' in persistedJson, false);
   } finally {
     server1.closeAllConnections();
     await new Promise<void>((resolve, reject) =>
@@ -250,11 +253,335 @@ test('API issues/redeems simulated vouchers, persists ledger, and serves USSD ba
     assert.equal(listBody.ledger.length, 2);
     assert.equal(listBody.metrics.subsidyCostPerTripEtb, 7.5);
     assert.equal(listBody.metrics.subsidyCostPerRiderPerMonthEtb, 7.5);
+
+    // Idempotent retry protection: simulated timeout retry with same idempotencyKey does not double-charge
+    const retryRes1 = await fetch(`http://127.0.0.1:${p2}/v1/vouchers/redeem`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        riderId: 'rider-pwd-1',
+        baseFareEtb: 10,
+        idempotencyKey: 'ussd-retry-001',
+      }),
+    });
+    assert.equal(retryRes1.status, 200);
+    const retryBody1 = (await retryRes1.json()) as {
+      voucher: { balanceEtb: number };
+      entry: { id: string };
+      idempotentReplay?: boolean;
+    };
+    const balAfterFirst = retryBody1.voucher.balanceEtb;
+    assert.equal(retryBody1.idempotentReplay, undefined);
+
+    const retryRes2 = await fetch(`http://127.0.0.1:${p2}/v1/vouchers/redeem`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        riderId: 'rider-pwd-1',
+        baseFareEtb: 10,
+        idempotencyKey: 'ussd-retry-001',
+      }),
+    });
+    assert.equal(retryRes2.status, 200);
+    const retryBody2 = (await retryRes2.json()) as {
+      voucher: { balanceEtb: number };
+      entry: { id: string };
+      idempotentReplay?: boolean;
+    };
+    assert.equal(retryBody2.idempotentReplay, true);
+    assert.equal(retryBody2.entry.id, retryBody1.entry.id);
+    assert.equal(retryBody2.voucher.balanceEtb, balAfterFirst);
   } finally {
     s2.closeAllConnections();
     await new Promise<void>((resolve, reject) =>
       s2.close((err) => (err ? reject(err) : resolve())),
     );
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('API serves nearby stops and preference-aware journey planning on addis-central-spine', async () => {
+  const server = createAppServer();
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const { port } = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // Piassa / central Addis coordinates
+    const nearbyRes = await fetch(
+      `${baseUrl}/v1/cities/addis-central-spine/nearby?lat=9.0331&lon=38.7501&radius=1200`,
+    );
+    assert.equal(nearbyRes.status, 200);
+    const nearbyBody = (await nearbyRes.json()) as {
+      stops: { stop: { id: string; name: string }; distanceMeters: number }[];
+    };
+    assert.ok(nearbyBody.stops.length > 0);
+    assert.ok(nearbyBody.stops[0].distanceMeters <= 1200);
+
+    const planRes = await fetch(`${baseUrl}/v1/cities/addis-central-spine/plan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profiles: [],
+        originQuery: 'Piassa',
+        destinationQuery: 'Megenagna',
+        preference: 'affordability',
+      }),
+    });
+    assert.equal(planRes.status, 200);
+    const planBody = (await planRes.json()) as {
+      preference: string;
+      plan: {
+        kind: string;
+        totalFare?: number;
+        accessibilityStatus?: string;
+        recommendationReason?: string;
+      };
+    };
+    assert.equal(planBody.preference, 'affordability');
+    assert.equal(planBody.plan.kind, 'transit_route');
+    assert.equal(planBody.plan.accessibilityStatus, 'unaudited');
+    assert.ok(typeof planBody.plan.totalFare === 'number');
+    assert.ok((planBody.plan.recommendationReason ?? '').includes('affordability'));
+
+    // City Registry metadata & ETag 304 synchronization
+    const cityMetaRes = await fetch(`${baseUrl}/v1/cities/addis-central-spine`);
+    assert.equal(cityMetaRes.status, 200);
+    const cityMeta = (await cityMetaRes.json()) as {
+      id: string;
+      stopCount: number;
+      routeCount: number;
+      agencyCount: number;
+      unknownStopCount: number;
+      serviceValidity?: { status: string };
+    };
+    assert.equal(cityMeta.id, 'addis-central-spine');
+    assert.ok(cityMeta.stopCount >= 700);
+    assert.ok(cityMeta.routeCount >= 70);
+    assert.ok(cityMeta.agencyCount >= 1);
+    assert.equal(typeof cityMeta.unknownStopCount, 'number');
+    assert.ok(cityMeta.serviceValidity?.status);
+
+    const firstPackRes = await fetch(`${baseUrl}/v1/cities/addis-central-spine/pack`);
+    assert.equal(firstPackRes.status, 200);
+    const etag = firstPackRes.headers.get('etag');
+    assert.ok(etag);
+    const cachedRes = await fetch(`${baseUrl}/v1/cities/addis-central-spine/pack`, {
+      headers: { 'If-None-Match': etag! },
+    });
+    assert.equal(cachedRes.status, 304);
+
+    // Multi-currency voucher & USSD (RWF)
+    const rwfIssue = await fetch(`${baseUrl}/v1/vouchers/issue`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ riderId: 'kigali-r1', tier: 'student', currency: 'RWF', amount: 5000 }),
+    });
+    assert.equal(rwfIssue.status, 201);
+    const rwfUssd = await fetch(`${baseUrl}/v1/ussd`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'balance', riderId: 'kigali-r1' }),
+    });
+    const rwfUssdBody = (await rwfUssd.json()) as { ussdResponse: string };
+    assert.ok(rwfUssdBody.ussdResponse.includes('5000 RWF'));
+
+    // 3-City Comparative API Validation (Addis Ababa, Kigali, Helsinki)
+    const allCitiesRes = await fetch(`${baseUrl}/v1/cities`);
+    const allCities = (await allCitiesRes.json()) as { id: string; currency: string; serviceValidity?: { status: string } }[];
+    assert.ok(allCities.some((c) => c.id === 'addis-central-spine' && c.currency === 'ETB'));
+    assert.ok(allCities.some((c) => c.id === 'kigali' && c.currency === 'RWF'));
+    assert.ok(allCities.some((c) => c.id === 'helsinki-central' && c.currency === 'EUR'));
+
+    // Cross-city 10-point parity matrix: Addis vs Kigali
+    const crossCityMatrix = [
+      {
+        cityId: 'addis-central-spine',
+        currency: 'ETB',
+        nearLat: 9.0331,
+        nearLon: 38.7501,
+        underservedLat: 9.25,
+        underservedLon: 38.95,
+        origin: 'Piassa',
+        dest: 'Megenagna',
+        revOrigin: 'Megenagna',
+        revDest: 'Piassa',
+        expectedCalStatus: 'active',
+      },
+      {
+        cityId: 'kigali',
+        currency: 'RWF',
+        nearLat: -1.9445,
+        nearLon: 30.0620,
+        underservedLat: -2.08,
+        underservedLon: 30.28,
+        origin: 'Rubirizi',
+        dest: 'Remera bus station',
+        revOrigin: 'chuk',
+        revDest: 'campkigali',
+        expectedCalStatus: 'historical',
+      },
+    ];
+
+    for (const row of crossCityMatrix) {
+      const packResCity = await fetch(`${baseUrl}/v1/cities/${row.cityId}/pack`);
+      assert.equal(packResCity.status, 200);
+      const cityPackJson = (await packResCity.json()) as {
+        city: { currency: string };
+        sourceProvenance?: { source: string };
+        serviceValidity?: { status: string };
+      };
+      assert.equal(cityPackJson.city.currency, row.currency);
+      assert.ok(cityPackJson.sourceProvenance?.source);
+      assert.equal(cityPackJson.serviceValidity?.status, row.expectedCalStatus);
+
+      const nearRes = await fetch(
+        `${baseUrl}/v1/cities/${row.cityId}/nearby?lat=${row.nearLat}&lon=${row.nearLon}&radius=600`,
+      );
+      assert.equal(nearRes.status, 200);
+      const nearBody = (await nearRes.json()) as { stops: unknown[] };
+      assert.ok(nearBody.stops.length > 0);
+
+      // Forward & reverse-direction routing
+      const fwdRes = await fetch(`${baseUrl}/v1/cities/${row.cityId}/plan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          profiles: [],
+          originQuery: row.origin,
+          destinationQuery: row.dest,
+          preference: 'balanced',
+        }),
+      });
+      const fwdBody = (await fwdRes.json()) as {
+        plan: { kind: string; currency?: string; accessibilityStatus?: string };
+      };
+      assert.equal(fwdBody.plan.kind, 'transit_route');
+      assert.equal(fwdBody.plan.currency, row.currency);
+      assert.equal(fwdBody.plan.accessibilityStatus, 'unaudited');
+
+      const revRes = await fetch(`${baseUrl}/v1/cities/${row.cityId}/plan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          profiles: [],
+          originQuery: row.revOrigin,
+          destinationQuery: row.revDest,
+          preference: 'balanced',
+        }),
+      });
+      const revBody = (await revRes.json()) as { plan: { kind: string; currency?: string } };
+      assert.equal(revBody.plan.kind, 'transit_route');
+      assert.equal(revBody.plan.currency, row.currency);
+
+      // Accessibility filter must never treat unaudited stops as verified step-free
+      const accRes = await fetch(`${baseUrl}/v1/cities/${row.cityId}/plan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          profiles: ['step_free'],
+          originQuery: row.origin,
+          destinationQuery: row.dest,
+          preference: 'accessibility',
+        }),
+      });
+      const accBody = (await accRes.json()) as { plan: { accessibilityStatus?: string } };
+      assert.notEqual(accBody.plan.accessibilityStatus, 'verified');
+
+      // Underserved-area detection
+      const gapRes = await fetch(`${baseUrl}/v1/cities/${row.cityId}/plan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          profiles: [],
+          originCoords: { lat: row.underservedLat, lon: row.underservedLon },
+          destinationQuery: row.dest,
+        }),
+      });
+      const gapBody = (await gapRes.json()) as { plan: { kind: string; connectivityGapNote?: string } };
+      assert.equal(gapBody.plan.kind, 'multimodal_fallback');
+      assert.ok(gapBody.plan.connectivityGapNote);
+    }
+
+    // Helsinki nearby + step_free accessible Metro/Tram routing (GTFS wheelchair_boarding=1)
+    const helNearby = await fetch(
+      `${baseUrl}/v1/cities/helsinki-central/nearby?lat=60.1719&lon=24.9414&radius=600`,
+    );
+    assert.equal(helNearby.status, 200);
+    const helNearbyBody = (await helNearby.json()) as { stops: { stop: { name: string } }[] };
+    assert.ok(helNearbyBody.stops.length > 0);
+
+    const helPlanRes = await fetch(`${baseUrl}/v1/cities/helsinki-central/plan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profiles: [],
+        originQuery: 'Rautatientori',
+        destinationQuery: 'Kamppi',
+        preference: 'balanced',
+      }),
+    });
+    assert.equal(helPlanRes.status, 200);
+    const helPlanBody = (await helPlanRes.json()) as {
+      plan: { kind: string; currency?: string; totalFare?: number };
+    };
+    assert.equal(helPlanBody.plan.kind, 'transit_route');
+    assert.equal(helPlanBody.plan.currency, 'EUR');
+
+    // Unknown city returns 404
+    const unknownCityRes = await fetch(`${baseUrl}/v1/cities/nonexistent-city-xyz`);
+    assert.equal(unknownCityRes.status, 404);
+    const unknownPackRes = await fetch(`${baseUrl}/v1/cities/nonexistent-city-xyz/pack`);
+    assert.equal(unknownPackRes.status, 404);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    );
+  }
+});
+
+test('API lazily loads external CityPacks and enforces adminToken on admin mutations', async () => {
+  const initialState = loadApiState();
+  if (initialState.cityRegistry['kigali']) {
+    assert.equal(initialState.cityPacks['kigali'], undefined);
+    const loaded = getCityPack(initialState, 'kigali');
+    assert.ok(loaded);
+    assert.equal(loaded.stops.length, 2607);
+  }
+
+  const server = createAppServer({ adminToken: 'secret-opd-token' });
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const { port } = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    const unauthStop = await fetch(`${baseUrl}/v1/cities/metro-corridor/stops/stop-market-feeder`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ curbRampSlopeOk: true }),
+    });
+    assert.equal(unauthStop.status, 401);
+
+    const unauthIssue = await fetch(`${baseUrl}/v1/vouchers/issue`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ riderId: 'r-auth', tier: 'student', amount: 100 }),
+    });
+    assert.equal(unauthIssue.status, 401);
+
+    const authStop = await fetch(`${baseUrl}/v1/cities/metro-corridor/stops/stop-market-feeder`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-admin-token': 'secret-opd-token',
+      },
+      body: JSON.stringify({ curbRampSlopeOk: true }),
+    });
+    assert.equal(authStop.status, 200);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    );
   }
 });

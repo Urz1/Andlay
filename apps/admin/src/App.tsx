@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   INITIAL_SDG_METRICS,
   SAMPLE_CITY_PACKS,
+  type CityConfig,
   type CityPack,
   type EligibilityTier,
   type EtaEstimate,
@@ -28,10 +29,15 @@ const API_BASE =
     ?.VITE_API_URL ?? 'http://localhost:4000';
 
 export function App() {
-  const [cityId, setCityId] = useState<string>('addis-piassa-corridor');
-  const [pack, setPack] = useState<CityPack>(
-    SAMPLE_CITY_PACKS['addis-piassa-corridor'],
+  const defaultCityId = Object.keys(SAMPLE_CITY_PACKS)[0] ?? 'addis-central-spine';
+  const [availableCities, setAvailableCities] = useState<CityConfig[]>(() =>
+    Object.values(SAMPLE_CITY_PACKS).map((p) => p.city),
   );
+  const [cityId, setCityId] = useState<string>(defaultCityId);
+  const [pack, setPack] = useState<CityPack>(
+    SAMPLE_CITY_PACKS[defaultCityId],
+  );
+  const [stopSearch, setStopSearch] = useState<string>('');
   const [etas, setEtas] = useState<EtaEstimate[]>([]);
   const [metrics, setMetrics] = useState<SdgImpactMetrics>(INITIAL_SDG_METRICS);
   const [apiConnected, setApiConnected] = useState<boolean>(false);
@@ -49,12 +55,17 @@ export function App() {
   const [riderIdInput, setRiderIdInput] = useState('rider-001');
   const [tierInput, setTierInput] = useState<EligibilityTier>('person_with_disability');
   const [amountInput, setAmountInput] = useState('200');
+  const [adminToken, setAdminToken] = useState('');
+  const adminHeaders = (): Record<string, string> => ({
+    'Content-Type': 'application/json',
+    ...(adminToken.trim() ? { 'x-admin-token': adminToken.trim() } : {}),
+  });
 
   const testUssd = async () => {
     try {
       const res = await fetch(`${API_BASE}/v1/ussd`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: adminHeaders(),
         body: JSON.stringify({ cityId }),
       });
       if (res.ok) {
@@ -68,12 +79,16 @@ export function App() {
 
   const loadData = useCallback(async (selectedCityId: string) => {
     try {
-      const [packRes, sdgRes, etaRes, voucherRes] = await Promise.all([
+      const [citiesRes, packRes, sdgRes, etaRes, voucherRes] = await Promise.all([
+        fetch(`${API_BASE}/v1/cities`),
         fetch(`${API_BASE}/v1/cities/${selectedCityId}/pack`),
         fetch(`${API_BASE}/v1/sdg/metrics`),
         fetch(`${API_BASE}/v1/cities/${selectedCityId}/eta`),
         fetch(`${API_BASE}/v1/vouchers`),
       ]);
+      if (citiesRes.ok) {
+        setAvailableCities((await citiesRes.json()) as CityConfig[]);
+      }
       if (packRes.ok && sdgRes.ok) {
         setPack((await packRes.json()) as CityPack);
         setMetrics((await sdgRes.json()) as SdgImpactMetrics);
@@ -102,11 +117,37 @@ export function App() {
     void loadData(cityId);
   }, [cityId, loadData]);
 
+  const cycleWheelchairBoarding = async (
+    stopId: string,
+    current: TransitStop['accessibility']['wheelchairBoarding'],
+  ) => {
+    const next =
+      current === 'unaudited'
+        ? 'full'
+        : current === 'full'
+          ? 'partial'
+          : current === 'partial'
+            ? 'none'
+            : 'full';
+    try {
+      const res = await fetch(`${API_BASE}/v1/cities/${cityId}/stops/${stopId}`, {
+        method: 'PATCH',
+        headers: adminHeaders(),
+        body: JSON.stringify({ wheelchairBoarding: next, opdVerified: true }),
+      });
+      if (res.ok) {
+        await loadData(cityId);
+      }
+    } catch {
+      // Offline mode
+    }
+  };
+
   const toggleCurbRamp = async (stopId: string, current: boolean) => {
     try {
       const res = await fetch(`${API_BASE}/v1/cities/${cityId}/stops/${stopId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: adminHeaders(),
         body: JSON.stringify({ curbRampSlopeOk: !current, opdVerified: true }),
       });
       if (res.ok) {
@@ -130,7 +171,7 @@ export function App() {
     try {
       const res = await fetch(`${API_BASE}/v1/cities/${cityId}/stops/${stopId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: adminHeaders(),
         body: JSON.stringify({ tactilePavingStatus: next, opdVerified: true }),
       });
       if (res.ok) {
@@ -145,17 +186,30 @@ export function App() {
     hazardId: string,
     status: HazardReport['status'],
   ) => {
+    const previousPack = pack;
+    if (previousPack) {
+      setPack({
+        ...previousPack,
+        hazards: previousPack.hazards.map((h) =>
+          h.id === hazardId ? { ...h, status } : h,
+        ),
+      });
+    }
     try {
       const res = await fetch(`${API_BASE}/v1/hazards/${hazardId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: adminHeaders(),
         body: JSON.stringify({ status }),
       });
       if (res.ok) {
         await loadData(cityId);
+      } else if (previousPack) {
+        setPack(previousPack);
       }
     } catch {
-      // Offline mode
+      if (previousPack) {
+        setPack(previousPack);
+      }
     }
   };
 
@@ -165,10 +219,13 @@ export function App() {
     try {
       const res = await fetch(`${API_BASE}/v1/vouchers/issue`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: adminHeaders(),
         body: JSON.stringify({
+          cityId,
           riderId: riderIdInput.trim(),
           tier: tierInput,
+          currency: pack.city.currency,
+          amount: amountEtb,
           amountEtb,
         }),
       });
@@ -181,11 +238,12 @@ export function App() {
   };
 
   const redeemSampleTrip = async (riderId: string) => {
+    const sampleFare = pack.routes[0]?.fareEstimateLocal ?? 0;
     try {
       const res = await fetch(`${API_BASE}/v1/vouchers/redeem`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ riderId, baseFareEtb: 10 }),
+        headers: adminHeaders(),
+        body: JSON.stringify({ riderId, baseFare: sampleFare, baseFareEtb: sampleFare }),
       });
       if (res.ok) {
         await loadData(cityId);
@@ -196,7 +254,7 @@ export function App() {
   };
 
   return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 960, margin: '0 auto', padding: 24 }}>
+    <main style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif', maxWidth: 1020, margin: '0 auto', padding: 24, color: '#111827' }}>
       <h1>Inclusive Mobility — OPD Audit &amp; SDG Impact Portal</h1>
       {pack.city.demo && (
         <div
@@ -218,6 +276,78 @@ export function App() {
         Multi-city GTFS + Accessibility management aligned with UN SDGs 4, 5, 8, 9, 10, and 11.{' '}
         <strong>({apiConnected ? 'Live API Connected' : 'Offline Sample Mode'})</strong>
       </p>
+      {pack.serviceValidity &&
+        (pack.serviceValidity.status === 'historical' || pack.serviceValidity.status === 'partial') && (
+          <div
+            role="alert"
+            style={{
+              background: '#FEE2E2',
+              border: '1px solid #DC2626',
+              color: '#991B1B',
+              padding: '10px 14px',
+              borderRadius: 8,
+              fontWeight: 700,
+              marginBottom: 16,
+            }}
+          >
+            Historical GTFS Service Calendar ({pack.serviceValidity.status}) — valid{' '}
+            {pack.serviceValidity.earliestStartDate ?? '?'} to {pack.serviceValidity.latestEndDate ?? '?'}; do
+            not present as current live schedules.
+          </div>
+        )}
+      {pack.city.attribution && (
+        <p style={{ fontSize: 12, color: '#475569', marginTop: -8 }}>
+          Data attribution: {pack.city.attribution} · Currency: <strong>{pack.city.currency}</strong> · Pack:{' '}
+          <code>{pack.city.packVersion ?? pack.generatedAtIso}</code>
+          {pack.sourceProvenance ? ` · Source: ${pack.sourceProvenance.source}` : ''}
+        </p>
+      )}
+
+      <section aria-label="Network Data Quality and Coverage" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 16 }}>
+        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, background: '#f8fafc' }}>
+          <strong>Operators / Agencies</strong>
+          <div>
+            {Array.from(
+              new Set(
+                (pack.agencies && pack.agencies.length > 0
+                  ? pack.agencies.map((a) => a.name)
+                  : pack.routes.map((r) => r.operator)),
+              ),
+            ).join(', ') || 'None'}
+          </div>
+          <div style={{ fontSize: 12, color: '#475569' }}>
+            Calendar: {pack.serviceValidity?.status ?? 'unknown'}
+          </div>
+        </div>
+        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, background: '#f8fafc' }}>
+          <strong>Stops &amp; Coordinates</strong>
+          <div>
+            {pack.stops.filter((s) => s.lat !== null && s.lon !== null).length} / {pack.stops.length} geo-located
+          </div>
+          <div style={{ fontSize: 12, color: '#475569' }}>
+            {pack.stops.filter((s) => s.accessibility.opdVerified).length} OPD-verified
+          </div>
+        </div>
+        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, background: '#f8fafc' }}>
+          <strong>Routes &amp; Patterns</strong>
+          <div>{pack.routes.length} routes</div>
+          <div style={{ fontSize: 12, color: '#475569' }}>
+            {pack.routes.reduce((sum, r) => sum + (r.patterns?.length ?? 1), 0)} directional patterns
+          </div>
+        </div>
+        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, background: '#f8fafc' }}>
+          <strong>Transfer Candidates</strong>
+          <div>{pack.transfers?.length ?? 0} links</div>
+          <div style={{ fontSize: 12, color: '#475569' }}>Walking transfers marked unaudited</div>
+        </div>
+        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, background: '#f8fafc' }}>
+          <strong>Last-Mile / Underserved</strong>
+          <div>{pack.lastMileServices?.length ?? 0} feeder service(s)</div>
+          <div style={{ fontSize: 12, color: '#475569' }}>
+            {(pack.lastMileServices ?? []).map((s) => s.coverageAreaName).join(', ') || 'None configured'}
+          </div>
+        </div>
+      </section>
 
       <section aria-label="SDG Impact Summary" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 24 }}>
         <div style={{ padding: 14, border: '1px solid #cbd5e1', borderRadius: 8 }}>
@@ -261,9 +391,9 @@ export function App() {
         onChange={(e) => setCityId(e.target.value)}
         style={{ padding: 6, marginBottom: 16, marginRight: 12 }}
       >
-        {Object.values(SAMPLE_CITY_PACKS).map((p) => (
-          <option key={p.city.id} value={p.city.id}>
-            {p.city.name} ({p.city.country})
+        {availableCities.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name} ({c.country} · {c.currency})
           </option>
         ))}
       </select>
@@ -274,6 +404,17 @@ export function App() {
       >
         Refresh Live Data
       </button>
+      <label htmlFor="admin-token-input" style={{ fontSize: 13, marginLeft: 8, marginRight: 6 }}>
+        Admin Token:
+      </label>
+      <input
+        id="admin-token-input"
+        type="password"
+        value={adminToken}
+        onChange={(e) => setAdminToken(e.target.value)}
+        placeholder="Optional IM_ADMIN_TOKEN"
+        style={{ padding: '5px 8px', width: 170, marginRight: 8 }}
+      />
       <button
         type="button"
         disabled={!apiConnected}
@@ -297,6 +438,18 @@ export function App() {
       )}
 
       <h2>Audited Transit Stops ({pack.stops.length})</h2>
+      <div style={{ marginBottom: 12, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+        <input
+          aria-label="Filter stops by name"
+          value={stopSearch}
+          onChange={(e) => setStopSearch(e.target.value)}
+          placeholder="Search stops by name..."
+          style={{ padding: '6px 10px', minWidth: 280 }}
+        />
+        <span style={{ fontSize: 13, color: '#475569' }}>
+          Showing up to 25 matching stops
+        </span>
+      </div>
       <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', marginBottom: 24 }}>
         <thead>
           <tr style={{ borderBottom: '2px solid #0f172a' }}>
@@ -310,7 +463,13 @@ export function App() {
           </tr>
         </thead>
         <tbody>
-          {pack.stops.map((stop) => {
+          {pack.stops
+            .filter((s) =>
+              !stopSearch.trim() ||
+              s.name.toLowerCase().includes(stopSearch.trim().toLowerCase()),
+            )
+            .slice(0, 25)
+            .map((stop) => {
             const prov = stop.accessibility.provenance?.wheelchairBoarding ??
               stop.accessibility.provenance?.coordinates;
             const isAudited = Boolean(prov?.audited ?? stop.accessibility.opdVerified);
@@ -320,43 +479,7 @@ export function App() {
                 : stop.accessibility.curbRampSlopeOk
                   ? 'OK'
                   : 'Needs Fix';
-            const issueVoucher = async () => {
-    const amountEtb = Number(amountInput);
-    if (!riderIdInput.trim() || !Number.isFinite(amountEtb) || amountEtb <= 0) return;
-    try {
-      const res = await fetch(`${API_BASE}/v1/vouchers/issue`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          riderId: riderIdInput.trim(),
-          tier: tierInput,
-          amountEtb,
-        }),
-      });
-      if (res.ok) {
-        await loadData(cityId);
-      }
-    } catch {
-      // Offline mode
-    }
-  };
-
-  const redeemSampleTrip = async (riderId: string) => {
-    try {
-      const res = await fetch(`${API_BASE}/v1/vouchers/redeem`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ riderId, baseFareEtb: 10 }),
-      });
-      if (res.ok) {
-        await loadData(cityId);
-      }
-    } catch {
-      // Offline mode
-    }
-  };
-
-  return (
+            return (
               <tr key={stop.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
                 <td style={{ padding: 8 }}>{stop.name}</td>
                 <td style={{ padding: 8 }}>{stop.accessibility.wheelchairBoarding}</td>
@@ -395,8 +518,18 @@ export function App() {
                     onClick={() =>
                       void cycleTactilePaving(stop.id, stop.accessibility.tactilePavingStatus)
                     }
+                    style={{ marginRight: 6 }}
                   >
                     Cycle Tactile
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!apiConnected}
+                    onClick={() =>
+                      void cycleWheelchairBoarding(stop.id, stop.accessibility.wheelchairBoarding)
+                    }
+                  >
+                    Cycle Wheelchair
                   </button>
                 </td>
               </tr>
@@ -412,55 +545,21 @@ export function App() {
             <th style={{ padding: 8 }}>Code</th>
             <th style={{ padding: 8 }}>Route</th>
             <th style={{ padding: 8 }}>Mode</th>
+            <th style={{ padding: 8 }}>Directions</th>
             <th style={{ padding: 8 }}>Floor</th>
             <th style={{ padding: 8 }}>Audio Alerts</th>
             <th style={{ padding: 8 }}>Live ETA</th>
           </tr>
         </thead>
         <tbody>
-          {pack.routes.map((route) => {
+          {pack.routes.slice(0, 25).map((route) => {
             const eta = etas.find((e) => e.routeId === route.id);
-            const issueVoucher = async () => {
-    const amountEtb = Number(amountInput);
-    if (!riderIdInput.trim() || !Number.isFinite(amountEtb) || amountEtb <= 0) return;
-    try {
-      const res = await fetch(`${API_BASE}/v1/vouchers/issue`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          riderId: riderIdInput.trim(),
-          tier: tierInput,
-          amountEtb,
-        }),
-      });
-      if (res.ok) {
-        await loadData(cityId);
-      }
-    } catch {
-      // Offline mode
-    }
-  };
-
-  const redeemSampleTrip = async (riderId: string) => {
-    try {
-      const res = await fetch(`${API_BASE}/v1/vouchers/redeem`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ riderId, baseFareEtb: 10 }),
-      });
-      if (res.ok) {
-        await loadData(cityId);
-      }
-    } catch {
-      // Offline mode
-    }
-  };
-
-  return (
+            return (
               <tr key={route.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
                 <td style={{ padding: 8, fontWeight: 700 }}>{route.code}</td>
                 <td style={{ padding: 8 }}>{route.name}</td>
                 <td style={{ padding: 8 }}>{route.mode}</td>
+                <td style={{ padding: 8 }}>{route.patterns?.length ?? 1}</td>
                 <td style={{ padding: 8 }}>{route.vehicleAccessibility.floorType}</td>
                 <td style={{ padding: 8 }}>
                   {route.vehicleAccessibility.audioStopAnnouncements ? 'Yes' : 'App-assisted'}
@@ -505,11 +604,11 @@ export function App() {
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8 }}>
           <strong>Subsidy Cost / Trip</strong>
-          <div>{voucherState.metrics.subsidyCostPerTripEtb} ETB</div>
+          <div>{voucherState.metrics.subsidyCostPerTripEtb} {pack.city.currency}</div>
         </div>
         <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8 }}>
           <strong>Subsidy Cost / Rider / Month</strong>
-          <div>{voucherState.metrics.subsidyCostPerRiderPerMonthEtb} ETB</div>
+          <div>{voucherState.metrics.subsidyCostPerRiderPerMonthEtb} {pack.city.currency}</div>
         </div>
         <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8 }}>
           <strong>Total Redeemed Trips</strong>
@@ -536,10 +635,10 @@ export function App() {
           <option value="caregiver_companion">caregiver_companion (100% ASSUMPTION)</option>
         </select>
         <input
-          aria-label="Voucher Amount ETB"
+          aria-label={`Voucher Amount ${pack.city.currency}`}
           value={amountInput}
           onChange={(e) => setAmountInput(e.target.value)}
-          placeholder="ETB"
+          placeholder={pack.city.currency}
           style={{ padding: 6, width: 90 }}
         />
         <button
@@ -568,9 +667,9 @@ export function App() {
               <tr key={v.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
                 <td style={{ padding: 8 }}>{v.riderId}</td>
                 <td style={{ padding: 8 }}>{v.tier}</td>
-                <td style={{ padding: 8 }}>{v.balanceEtb} ETB</td>
+                <td style={{ padding: 8 }}>{v.balanceEtb} {v.currency ?? pack.city.currency}</td>
                 <td style={{ padding: 8 }}>
-                  {v.subsidyUsedThisMonthEtb} / {v.monthlyCapEtb} ETB
+                  {v.subsidyUsedThisMonthEtb} / {v.monthlyCapEtb} {v.currency ?? pack.city.currency}
                 </td>
                 <td style={{ padding: 8 }}>
                   <button
@@ -578,7 +677,7 @@ export function App() {
                     disabled={!apiConnected}
                     onClick={() => void redeemSampleTrip(v.riderId)}
                   >
-                    Simulate 10 ETB Trip
+                    Simulate 10 {v.currency ?? pack.city.currency} Trip
                   </button>
                 </td>
               </tr>
@@ -590,8 +689,8 @@ export function App() {
       <h3>Ledger Entries ({voucherState.ledger.length})</h3>
       {voucherState.ledger.slice(0, 10).map((entry) => (
         <div key={entry.id} style={{ fontSize: 13, padding: '6px 0', borderBottom: '1px solid #f1f5f9' }}>
-          [{entry.type}] {entry.riderId} ({entry.tier}) · Amount: {entry.amountEtb} ETB ·
-          Subsidy: {entry.subsidyEtb} ETB · Rider paid: {entry.riderPaidEtb} ETB ·{' '}
+          [{entry.type}] {entry.riderId} ({entry.tier}) · Amount: {entry.amountEtb} {entry.currency ?? pack.city.currency} ·
+          Subsidy: {entry.subsidyEtb} {entry.currency ?? pack.city.currency} · Rider paid: {entry.riderPaidEtb} {entry.currency ?? pack.city.currency} ·{' '}
           <em>{entry.provider}</em>
         </div>
       ))}

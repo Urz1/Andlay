@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { haversineMeters } from '@inclusive-mobility/shared';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { announceMultimodal } from '../services/SpeechService';
 import { recordCompletedAccessibleTrip } from '../services/TransitApiClient';
+import { COLORS, FONT, RADIUS, SHADOW, SPACE } from '../theme/tokens';
 
 const PREPARE_RADIUS_METERS = 400;
 const ALIGHT_RADIUS_METERS = 180;
@@ -15,7 +17,9 @@ export function OnboardTrackerScreen() {
   const { cityPack, profiles, t, selectedStopId, setSelectedStopId } = useAccessibility();
   const [tracking, setTracking] = useState(false);
   const [stage, setStage] = useState<AlertStage>('idle');
-  const [statusText, setStatusText] = useState('Idle. Select your destination stop.');
+  const [statusText, setStatusText] = useState('Ready to track your stop approach.');
+  const [stopSearch, setStopSearch] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
   const subscriptionRef = useRef<Location.LocationSubscription | null>(null);
   const prepareAlertedRef = useRef(false);
   const alightAlertedRef = useRef(false);
@@ -25,7 +29,8 @@ export function OnboardTrackerScreen() {
 
   useEffect(() => {
     setStage('idle');
-    setStatusText('Idle. Select your destination stop.');
+    setStatusText('Ready to track your stop approach.');
+    setPickerOpen(false);
   }, [cityPack.city.id]);
 
   useEffect(() => {
@@ -79,13 +84,20 @@ export function OnboardTrackerScreen() {
       setStage('idle');
       prepareAlertedRef.current = false;
       alightAlertedRef.current = false;
-      setStatusText('On-board alerts stopped.');
+      setStatusText('Live trip alerts stopped.');
       return;
     }
 
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') {
-      const msg = 'Location permission is required for on-board next-stop alerts.';
+    let permStatus = 'denied';
+    try {
+      const res = await Location.requestForegroundPermissionsAsync();
+      permStatus = res.status;
+    } catch {
+      permStatus = 'denied';
+    }
+    if (permStatus !== 'granted') {
+      const msg =
+        'GPS permission unavailable on this browser. Use the Demo Alert Simulator below to test alerts.';
       setStatusText(msg);
       await announceMultimodal({ message: msg, profiles, haptic: 'error' });
       return;
@@ -97,130 +109,193 @@ export function OnboardTrackerScreen() {
     setStage('tracking');
     setStatusText(`Tracking approach to ${targetStop.name}...`);
     await announceMultimodal({
-      message: `On-board alerts active for ${targetStop.name}.`,
+      message: `Live trip alerts active for ${targetStop.name}.`,
       profiles,
       language: t.ttsLocale,
       haptic: 'arrival',
     });
 
-    subscriptionRef.current = await Location.watchPositionAsync(
-      {
-        accuracy: Location.Accuracy.Balanced,
-        timeInterval: 5000,
-        distanceInterval: 25,
-      },
-      (loc) => {
-        if (targetStop.lat === null || targetStop.lon === null) {
-          setStatusText(
-            `${targetStop.name}: GPS coordinates unaudited — complete field audit CSV.`,
+    try {
+      subscriptionRef.current = await Location.watchPositionAsync(
+        {
+          accuracy: Location.Accuracy.Balanced,
+          timeInterval: 5000,
+          distanceInterval: 25,
+        },
+        (loc) => {
+          if (targetStop.lat === null || targetStop.lon === null) {
+            setStatusText(
+              `${targetStop.name}: GPS coordinates unaudited — field audit pending.`,
+            );
+            return;
+          }
+          const dist = Math.round(
+            haversineMeters(
+              loc.coords.latitude,
+              loc.coords.longitude,
+              targetStop.lat,
+              targetStop.lon,
+            ),
           );
-          return;
-        }
-        const dist = Math.round(
-          haversineMeters(
-            loc.coords.latitude,
-            loc.coords.longitude,
-            targetStop.lat,
-            targetStop.lon,
-          ),
-        );
 
-        if (dist <= ALIGHT_RADIUS_METERS && !alightAlertedRef.current) {
-          alightAlertedRef.current = true;
-          void triggerStageAlert('alight_now', dist);
-        } else if (dist <= PREPARE_RADIUS_METERS && !prepareAlertedRef.current) {
-          prepareAlertedRef.current = true;
-          void triggerStageAlert('prepare', dist);
-        } else if (!alightAlertedRef.current) {
-          setStatusText(`${dist} meters from ${targetStop.name}`);
-        }
-      },
-    );
+          if (dist <= ALIGHT_RADIUS_METERS && !alightAlertedRef.current) {
+            alightAlertedRef.current = true;
+            void triggerStageAlert('alight_now', dist);
+          } else if (dist <= PREPARE_RADIUS_METERS && !prepareAlertedRef.current) {
+            prepareAlertedRef.current = true;
+            void triggerStageAlert('prepare', dist);
+          } else if (!alightAlertedRef.current) {
+            setStatusText(`${dist} meters from ${targetStop.name}`);
+          }
+        },
+      );
+    } catch {
+      setTracking(false);
+      setStage('idle');
+      setStatusText(
+        'GPS watcher unavailable on this browser. Use the Demo Alert Simulator below.',
+      );
+    }
   };
 
-  const bannerStyle =
+  const heroColor =
     stage === 'alight_now'
-      ? styles.alightBanner
+      ? '#DC2626'
       : stage === 'prepare'
-        ? styles.prepareBanner
+        ? '#D97706'
         : stage === 'completed'
-          ? styles.completedBanner
-          : styles.statusBox;
+          ? COLORS.success
+          : stage === 'tracking'
+            ? COLORS.primary
+            : '#1E293B';
 
-  const bannerTextStyle =
-    stage === 'prepare' || stage === 'alight_now'
-      ? styles.darkBannerText
-      : styles.statusText;
+  const stageStep =
+    stage === 'completed'
+      ? 3
+      : stage === 'alight_now'
+        ? 2
+        : stage === 'prepare'
+          ? 1
+          : stage === 'tracking'
+            ? 0
+            : -1;
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.heading} accessibilityRole="header">
-        On-Board Next-Stop Alerts
-      </Text>
-      <Text style={styles.caption}>
-        2-stage audio, high-contrast visual, and haptic alerts (400m prepare + 180m
-        alight) with landmark cues.
-      </Text>
+      <View style={[styles.heroCard, { backgroundColor: heroColor }]} accessible accessibilityLiveRegion="assertive">
+        <View style={styles.heroTop}>
+          <Ionicons name="navigate-circle" size={24} color={COLORS.white} />
+          <Text style={styles.heroStageLabel}>
+            {stage === 'idle'
+              ? 'LIVE TRIP TRACKER'
+              : stage === 'tracking'
+                ? 'EN ROUTE'
+                : stage === 'prepare'
+                  ? '400m PREPARE TO ALIGHT'
+                  : stage === 'alight_now'
+                    ? '180m ALIGHT NOW'
+                    : 'ARRIVED'}
+          </Text>
+        </View>
+        <Text style={styles.heroStatus}>{statusText}</Text>
 
-      <View
-        style={bannerStyle}
-        accessible
-        accessibilityLiveRegion="assertive"
-        accessibilityLabel={`Tracker status: ${statusText}`}
-      >
-        <Text style={bannerTextStyle}>{statusText}</Text>
+        <View style={styles.stepperRow}>
+          {['Riding', '400m Prep', '180m Alight', 'Arrived'].map((label, idx) => {
+            const active = stageStep >= idx;
+            return (
+              <View key={label} style={styles.stepItem}>
+                <View style={[styles.stepDot, active && styles.stepDotActive]} />
+                <Text style={styles.stepLabel}>{label}</Text>
+              </View>
+            );
+          })}
+        </View>
       </View>
 
-      <Text style={styles.subheading}>Destination Stop</Text>
-      {cityPack.stops.map((stop) => {
-        const selected = stop.id === targetStop?.id;
-        return (
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <View style={styles.destTitleRow}>
+            <Ionicons name="flag" size={16} color={COLORS.primary} />
+            <Text style={styles.cardTitle}>Destination Stop</Text>
+          </View>
           <Pressable
-            key={stop.id}
-            style={[styles.stopOption, selected && styles.stopSelected]}
-            onPress={() => setSelectedStopId(stop.id)}
-            accessibilityRole="radio"
-            accessibilityState={{ selected }}
-            accessibilityLabel={`Destination ${stop.name}`}
+            style={styles.changeBtn}
+            onPress={() => setPickerOpen((o) => !o)}
+            accessibilityRole="button"
+            accessibilityLabel="Change destination stop"
           >
-            <Text style={selected ? styles.stopSelectedText : styles.stopText}>
-              {stop.name}
+            <Text style={styles.changeBtnText}>
+              {pickerOpen ? 'Done' : 'Change'}
             </Text>
           </Pressable>
-        );
-      })}
+        </View>
+
+        <Text style={styles.stopName}>{targetStop?.name ?? 'No stop selected'}</Text>
+        <Text style={styles.stopCue}>
+          Landmark cue: {targetStop?.accessibility.landmarkAudioCue}
+        </Text>
+
+        {pickerOpen && (
+          <View style={styles.pickerBox}>
+            <TextInput
+              style={styles.searchInput}
+              value={stopSearch}
+              onChangeText={setStopSearch}
+              placeholder="Search stop name..."
+              placeholderTextColor={COLORS.textMuted}
+              accessibilityLabel="Search destination stop"
+            />
+            {cityPack.stops
+              .filter(
+                (s) =>
+                  s.id === targetStop?.id ||
+                  !stopSearch.trim() ||
+                  s.name.toLowerCase().includes(stopSearch.trim().toLowerCase()),
+              )
+              .slice(0, 8)
+              .map((stop) => {
+                const selected = stop.id === targetStop?.id;
+                return (
+                  <Pressable
+                    key={stop.id}
+                    style={[styles.stopOption, selected && styles.stopSelected]}
+                    onPress={() => {
+                      setSelectedStopId(stop.id);
+                      setPickerOpen(false);
+                    }}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                  >
+                    <Text style={selected ? styles.stopSelectedText : styles.stopText}>
+                      {stop.name}
+                    </Text>
+                    {selected && (
+                      <Ionicons name="checkmark" size={16} color={COLORS.white} />
+                    )}
+                  </Pressable>
+                );
+              })}
+          </View>
+        )}
+      </View>
 
       <Pressable
-        style={[styles.actionButton, tracking && styles.stopButton]}
+        style={[styles.primaryBtn, tracking && styles.stopBtn]}
         onPress={() => void toggleTracking()}
         accessibilityRole="button"
         accessibilityLabel={
-          tracking ? 'Stop on-board alerts' : 'Start on-board next-stop alerts'
+          tracking ? 'Stop live trip alerts' : 'Start live trip alerts'
         }
       >
-        <Text style={styles.actionText}>
-          {tracking ? 'Stop Alerts' : 'Start On-Board Alerts'}
+        <Ionicons
+          name={tracking ? 'stop-circle-outline' : 'play-circle-outline'}
+          size={20}
+          color={COLORS.white}
+        />
+        <Text style={styles.primaryBtnText}>
+          {tracking ? 'Stop Live Alerts' : 'Start Live Trip Alerts'}
         </Text>
       </Pressable>
-
-      <View style={styles.demoRow}>
-        <Pressable
-          style={styles.prepareBtn}
-          onPress={() => void triggerStageAlert('prepare', 380)}
-          accessibilityRole="button"
-          accessibilityLabel="Simulate 400m prepare alert"
-        >
-          <Text style={styles.demoBtnText}>Sim 400m Prepare</Text>
-        </Pressable>
-        <Pressable
-          style={styles.alightBtn}
-          onPress={() => void triggerStageAlert('alight_now', 140)}
-          accessibilityRole="button"
-          accessibilityLabel="Simulate 140m alight now alert"
-        >
-          <Text style={styles.demoBtnText}>Sim Alight Now</Text>
-        </Pressable>
-      </View>
 
       <Pressable
         style={styles.completeBtn}
@@ -228,82 +303,155 @@ export function OnboardTrackerScreen() {
         accessibilityRole="button"
         accessibilityLabel="Confirm alighted and complete accessible trip"
       >
-        <Text style={styles.actionText}>Confirm Alighted (Complete Trip)</Text>
+        <Ionicons name="checkmark-done-circle-outline" size={20} color={COLORS.white} />
+        <Text style={styles.primaryBtnText}>Confirm Alighted (Complete Trip)</Text>
       </Pressable>
+
+      <View style={styles.card}>
+        <Text style={styles.simTitle}>Indoor / Demo Alert Simulator</Text>
+        <Text style={styles.simSub}>
+          Preview the 2-stage audio, visual, and haptic arrival alerts without moving.
+        </Text>
+        <View style={styles.simRow}>
+          <Pressable
+            style={styles.prepareBtn}
+            onPress={() => void triggerStageAlert('prepare', 380)}
+            accessibilityRole="button"
+          >
+            <Text style={styles.simBtnText}>Sim 400m Prepare</Text>
+          </Pressable>
+          <Pressable
+            style={styles.alightBtn}
+            onPress={() => void triggerStageAlert('alight_now', 140)}
+            accessibilityRole="button"
+          >
+            <Text style={styles.simBtnText}>Sim 180m Alight</Text>
+          </Pressable>
+        </View>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12 },
-  heading: { fontSize: 22, fontWeight: '700', color: '#0F172A' },
-  subheading: { fontSize: 16, fontWeight: '700', color: '#1E293B' },
-  caption: { fontSize: 14, color: '#475569' },
-  statusBox: {
-    backgroundColor: '#1E293B',
-    padding: 16,
-    borderRadius: 12,
+  container: { padding: SPACE.lg, gap: SPACE.md },
+  heroCard: {
+    borderRadius: RADIUS.lg,
+    padding: SPACE.lg,
+    gap: SPACE.md,
+    ...SHADOW.card,
   },
-  prepareBanner: {
-    backgroundColor: '#FDE047',
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: '#CA8A04',
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  heroStageLabel: {
+    color: COLORS.white,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    fontFamily: FONT.family,
   },
-  alightBanner: {
-    backgroundColor: '#FCA5A5',
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 3,
-    borderColor: '#B91C1C',
-  },
-  completedBanner: {
-    backgroundColor: '#065F46',
-    padding: 16,
-    borderRadius: 12,
-  },
-  statusText: { color: '#F8FAFC', fontSize: 16, fontWeight: '600' },
-  darkBannerText: { color: '#0F172A', fontSize: 16, fontWeight: '700' },
-  stopOption: {
-    padding: 14,
-    borderRadius: 10,
-    backgroundColor: '#E2E8F0',
-  },
-  stopSelected: {
-    backgroundColor: '#0F766E',
-  },
-  stopText: { color: '#0F172A', fontSize: 15, fontWeight: '600' },
-  stopSelectedText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
-  actionButton: {
-    backgroundColor: '#0F766E',
-    paddingVertical: 16,
-    borderRadius: 10,
-    alignItems: 'center',
+  heroStatus: { color: COLORS.white, fontSize: 16, fontWeight: '700', lineHeight: 22, fontFamily: FONT.family },
+  stepperRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     marginTop: 4,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.22)',
   },
-  stopButton: { backgroundColor: '#B91C1C' },
-  demoRow: { flexDirection: 'row', gap: 8 },
+  stepItem: { alignItems: 'center', gap: 4 },
+  stepDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.35)',
+  },
+  stepDotActive: { backgroundColor: COLORS.white },
+  stepLabel: { color: COLORS.white, fontSize: 11, fontWeight: '600' },
+  card: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 14,
+    gap: 8,
+    ...SHADOW.card,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  destTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  cardTitle: { fontSize: 13, fontWeight: '700', color: COLORS.textSecondary },
+  changeBtn: {
+    backgroundColor: COLORS.primaryLight,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.sm,
+  },
+  changeBtnText: { color: COLORS.primaryDark, fontSize: 12, fontWeight: '700' },
+  stopName: { fontSize: 17, fontWeight: '800', color: COLORS.text },
+  stopCue: { fontSize: 13, color: COLORS.textSecondary },
+  pickerBox: { gap: 6, marginTop: 6 },
+  searchInput: {
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 14,
+    color: COLORS.text,
+  },
+  stopOption: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: COLORS.surfaceMuted,
+    padding: 10,
+    borderRadius: RADIUS.sm,
+  },
+  stopSelected: { backgroundColor: COLORS.primary },
+  stopText: { fontSize: 14, color: COLORS.text, fontWeight: '600' },
+  stopSelectedText: { fontSize: 14, color: COLORS.white, fontWeight: '700' },
+  primaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.primary,
+    paddingVertical: 14,
+    borderRadius: RADIUS.md,
+    ...SHADOW.card,
+  },
+  stopBtn: { backgroundColor: COLORS.danger },
+  completeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.accent,
+    paddingVertical: 14,
+    borderRadius: RADIUS.md,
+    ...SHADOW.card,
+  },
+  primaryBtnText: { color: COLORS.white, fontSize: 15, fontWeight: '700' },
+  simTitle: { fontSize: 13, fontWeight: '700', color: COLORS.text },
+  simSub: { fontSize: 12, color: COLORS.textSecondary },
+  simRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
   prepareBtn: {
     flex: 1,
-    backgroundColor: '#CA8A04',
-    paddingVertical: 13,
-    borderRadius: 10,
+    backgroundColor: COLORS.warning,
+    paddingVertical: 11,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
   },
   alightBtn: {
     flex: 1,
-    backgroundColor: '#1D4ED8',
-    paddingVertical: 13,
-    borderRadius: 10,
+    backgroundColor: COLORS.danger,
+    paddingVertical: 11,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
   },
-  demoBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  completeBtn: {
-    backgroundColor: '#047857',
-    paddingVertical: 15,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  actionText: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
+  simBtnText: { color: COLORS.white, fontSize: 13, fontWeight: '700' },
 });

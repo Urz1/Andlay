@@ -1,13 +1,16 @@
 import { CityPackSchema, type CityPack, type SdgImpactMetrics } from './schemas.js';
 import addisCorridorJson from './addisCorridor.json' with { type: 'json' };
+import addisCentralSpineJson from './addisCentralSpine.json' with { type: 'json' };
 
 const addisPiassaCorridor = CityPackSchema.parse(addisCorridorJson);
+const addisCentralSpine = CityPackSchema.parse(addisCentralSpineJson);
 
 /**
- * Primary Addis Ababa corridor pack (non-demo, with per-field provenance and
- * unaudited markers where field evidence is pending) plus synthetic demo packs.
+ * Primary Addis Ababa packs (Central Spine GTFS pilot + Piassa field-audit
+ * template, both non-demo with explicit unaudited markers) plus synthetic demo packs.
  */
 export const SAMPLE_CITY_PACKS: Record<string, CityPack> = {
+  'addis-central-spine': addisCentralSpine,
   'addis-piassa-corridor': addisPiassaCorridor,
   'metro-corridor': {
     city: {

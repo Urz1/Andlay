@@ -1,0 +1,25 @@
+{
+  "id": "kigali-dry-gtfs",
+  "name": "Kigali (DT4A / GoMetro 2019 Pilot)",
+  "country": "Rwanda",
+  "languages": ["en"],
+  "enabledModes": ["bus", "assist_ride", "wav_ride"],
+  "currency": "RWF",
+  "demo": false,
+  "gtfsDir": "/tmp/kigali_inspect/dry",
+  "bounds": {
+    "minLat": -2.1,
+    "maxLat": -1.8,
+    "minLon": 29.9,
+    "maxLon": 30.3
+  },
+  "maxStopToShapeMeters": 500,
+  "simplifyToleranceDeg": 0.00015,
+  "defaultHeadwayMinutes": 15,
+  "defaultFaresByMode": {
+    "bus": 220
+  },
+  "sourceLabel": "DT4A / GoMetro Kigali GTFS (2019 Dry)",
+  "attribution": "DT4A / GoMetro / GFDRR / World Bank (2019 historical dataset; license unverified)",
+  "outJsonPath": "data/packs/kigali-dry-gtfs.json"
+}

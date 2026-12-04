@@ -10,6 +10,7 @@ import {
   SAMPLE_CITY_PACKS,
   TRANSIT_I18N,
   type AccessibilityProfile,
+  type CityConfig,
   type CityPack,
   type EtaEstimate,
   type HazardReport,
@@ -18,10 +19,14 @@ import {
 } from '@inclusive-mobility/shared';
 import {
   fetchCityPackOfflineFirst,
+  fetchCityRegistryOfflineSafe,
   fetchLiveEtasOfflineFirst,
+  getSavedCityId,
+  saveSelectedCityId,
   submitCrowdBeacon,
   submitHazardReport,
 } from '../services/TransitApiClient';
+import type { WakeWordStatus } from '../services/wakeWord';
 
 interface AccessibilityContextValue {
   profiles: AccessibilityProfile[];
@@ -29,8 +34,11 @@ interface AccessibilityContextValue {
   language: SupportedLanguage;
   setLanguage: (lang: SupportedLanguage) => void;
   t: TransitTranslations;
+  availableCities: CityConfig[];
   cityId: string;
   setCityId: (id: string) => void;
+  needsCitySelection: boolean;
+  dismissCitySelection: () => void;
   cityPack: CityPack;
   etas: EtaEstimate[];
   selectedStopId: string | null;
@@ -38,8 +46,20 @@ interface AccessibilityContextValue {
   reportBusBeacon: (routeId: string, minutesAway: number) => Promise<boolean>;
   refreshData: () => Promise<void>;
   dataSource: 'live' | 'offline_cache';
+  loadingCity: boolean;
+  cityLoadError: string | null;
   localHazards: HazardReport[];
   addHazard: (hazard: Omit<HazardReport, 'id' | 'status' | 'createdAtIso'>) => Promise<void>;
+  wakeWordEnabled: boolean;
+  setWakeWordEnabled: (enabled: boolean) => void;
+  wakePhrase: string;
+  setWakePhrase: (phrase: string) => void;
+  wakeStatus: WakeWordStatus;
+  setWakeStatus: (status: WakeWordStatus) => void;
+  isDictating: boolean;
+  setIsDictating: (dictating: boolean) => void;
+  pendingVoiceCommand: string | null;
+  setPendingVoiceCommand: (cmd: string | null) => void;
 }
 
 const AccessibilityContext = createContext<AccessibilityContextValue | null>(null);
@@ -47,26 +67,77 @@ const AccessibilityContext = createContext<AccessibilityContextValue | null>(nul
 export function AccessibilityProvider({ children }: { children: React.ReactNode }) {
   const [profiles, setProfiles] = useState<AccessibilityProfile[]>(['voice_first']);
   const [language, setLanguage] = useState<SupportedLanguage>('en');
-  const [cityId, setCityId] = useState<string>('addis-piassa-corridor');
+  const defaultCityId = Object.keys(SAMPLE_CITY_PACKS)[0] ?? 'addis-central-spine';
+  const [availableCities, setAvailableCities] = useState<CityConfig[]>(() =>
+    Object.values(SAMPLE_CITY_PACKS).map((p) => p.city),
+  );
+  const [cityId, setCityIdState] = useState<string>(defaultCityId);
+  const [needsCitySelection, setNeedsCitySelection] = useState<boolean>(false);
   const [cityPack, setCityPack] = useState<CityPack>(
-    SAMPLE_CITY_PACKS['addis-piassa-corridor'],
+    SAMPLE_CITY_PACKS[defaultCityId],
   );
   const [etas, setEtas] = useState<EtaEstimate[]>([]);
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
   const [dataSource, setDataSource] = useState<'live' | 'offline_cache'>('offline_cache');
+  const [loadingCity, setLoadingCity] = useState<boolean>(false);
+  const [cityLoadError, setCityLoadError] = useState<string | null>(null);
   const [extraHazards, setExtraHazards] = useState<HazardReport[]>([]);
+  const [wakeWordEnabled, setWakeWordEnabled] = useState<boolean>(false);
+  const [wakePhrase, setWakePhrase] = useState<string>('Inclusive');
+  const [wakeStatus, setWakeStatus] = useState<WakeWordStatus>('off');
+  const [isDictating, setIsDictating] = useState<boolean>(false);
+  const [pendingVoiceCommand, setPendingVoiceCommand] = useState<string | null>(null);
+
+  useEffect(() => {
+    void getSavedCityId().then((saved) => {
+      if (saved) {
+        setCityIdState(saved);
+      } else {
+        setNeedsCitySelection(true);
+      }
+    });
+  }, []);
+
+  const setCityId = useCallback((nextCityId: string) => {
+    setCityIdState(nextCityId);
+    setNeedsCitySelection(false);
+    void saveSelectedCityId(nextCityId);
+  }, []);
+
+  const dismissCitySelection = useCallback(() => {
+    setNeedsCitySelection(false);
+    void saveSelectedCityId(cityId);
+  }, [cityId]);
 
   const refreshData = useCallback(async () => {
-    const { pack, source } = await fetchCityPackOfflineFirst(cityId);
-    const liveEtas = await fetchLiveEtasOfflineFirst({ pack, profiles });
-    setCityPack(pack);
-    setEtas(liveEtas);
-    setDataSource(source);
-    setSelectedStopId((prev) =>
-      prev && pack.stops.some((s) => s.id === prev)
-        ? prev
-        : (pack.stops[pack.stops.length - 1]?.id ?? null),
-    );
+    setLoadingCity(true);
+    try {
+      const [registry, packRes] = await Promise.all([
+        fetchCityRegistryOfflineSafe(),
+        fetchCityPackOfflineFirst(cityId),
+      ]);
+      setAvailableCities(registry);
+      if (!packRes.pack) {
+        setCityLoadError(packRes.error ?? `City "${cityId}" is unavailable offline.`);
+        return;
+      }
+      setCityLoadError(null);
+      const { pack, source } = packRes;
+      const liveEtas = await fetchLiveEtasOfflineFirst({ pack, profiles });
+      setCityPack(pack);
+      setEtas(liveEtas);
+      setDataSource(source === 'live' ? 'live' : 'offline_cache');
+      if (source === 'live') {
+        setExtraHazards((prev) => prev.filter((h) => !h.id.startsWith('haz-local-')));
+      }
+      setSelectedStopId((prev) =>
+        prev && pack.stops.some((s) => s.id === prev)
+          ? prev
+          : (pack.stops[pack.stops.length - 1]?.id ?? null),
+      );
+    } finally {
+      setLoadingCity(false);
+    }
   }, [cityId, profiles]);
 
   const reportBusBeacon = useCallback(
@@ -117,6 +188,14 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
     setExtraHazards((prev) => [saved, ...prev]);
   };
 
+  const cityPackWithHazards = useMemo(
+    () => ({
+      ...cityPack,
+      hazards: localHazards,
+    }),
+    [cityPack, localHazards],
+  );
+
   return (
     <AccessibilityContext.Provider
       value={{
@@ -125,17 +204,32 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
         language,
         setLanguage,
         t,
+        availableCities,
         cityId,
         setCityId,
-        cityPack,
+        needsCitySelection,
+        dismissCitySelection,
+        cityPack: cityPackWithHazards,
         etas,
         selectedStopId,
         setSelectedStopId,
         reportBusBeacon,
         refreshData,
         dataSource,
+        loadingCity,
+        cityLoadError,
         localHazards,
         addHazard,
+        wakeWordEnabled,
+        setWakeWordEnabled,
+        wakePhrase,
+        setWakePhrase,
+        wakeStatus,
+        setWakeStatus,
+        isDictating,
+        setIsDictating,
+        pendingVoiceCommand,
+        setPendingVoiceCommand,
       }}
     >
       {children}

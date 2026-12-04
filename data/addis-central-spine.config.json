@@ -1,0 +1,90 @@
+{
+  "id": "addis-central-spine",
+  "name": "Addis Ababa (Central Spine: Piassa–Mexico–Megenagna + LRT)",
+  "country": "Ethiopia",
+  "countryCode": "ET",
+  "timezone": "Africa/Addis_Ababa",
+  "defaultLanguage": "am",
+  "languages": ["am", "om", "ti", "so", "en"],
+  "stopAliases": {
+    "ፒያሳ": "piassa",
+    "ጀሞ": "jemo",
+    "መገናኛ": "megenagna",
+    "ሜክሲኮ": "mexico",
+    "ቦሌ": "bole",
+    "ቃሊቲ": "kality",
+    "የካ": "yeka",
+    "አያት": "ayat"
+  },
+  "demoRoutePresets": [
+    ["Piassa", "Megenagna"],
+    ["Piassa", "Bole"],
+    ["Mexico", "Kality"]
+  ],
+  "enabledModes": ["bus", "brt_lrt", "assist_ride", "wav_ride", "e_bajaj"],
+  "currency": "ETB",
+  "demo": false,
+  "gtfsDir": "/tmp/gtfs_inspect/addismap",
+  "operatorRouteTxtFiles": {
+    "Anbessa": "/tmp/gtfs_inspect/ab_routes.txt",
+    "Sheger": "/tmp/gtfs_inspect/sh_routes.txt"
+  },
+  "allowedOperators": ["Anbessa", "Sheger", "Addis Light Rail"],
+  "lrtOperatorName": "Addis Light Rail",
+  "hubKeywords": ["piassa", "mexico", "megenagna", "megenegna"],
+  "bounds": {
+    "minLat": 8.7,
+    "maxLat": 9.3,
+    "minLon": 38.5,
+    "maxLon": 39.1
+  },
+  "maxStopToShapeMeters": 500,
+  "simplifyToleranceDeg": 0.00015,
+  "maxTransferWalkMeters": 200,
+  "defaultHeadwayMinutes": 15,
+  "defaultFaresByMode": {
+    "bus": 10,
+    "brt_lrt": 6
+  },
+  "fareRules": [
+    {
+      "id": "addis-bus-est",
+      "mode": "bus",
+      "baseFare": 10,
+      "currency": "ETB",
+      "fareSource": "estimated",
+      "concessionEligible": true
+    },
+    {
+      "id": "addis-lrt-est",
+      "mode": "brt_lrt",
+      "operator": "Addis Light Rail",
+      "baseFare": 6,
+      "currency": "ETB",
+      "fareSource": "estimated",
+      "concessionEligible": true
+    }
+  ],
+  "lastMileServices": [
+    {
+      "id": "addis-yeka-community-shuttle",
+      "cityId": "addis-central-spine",
+      "name": "Yeka / Megenagna Peri-Urban Feeder (Simulated DRT)",
+      "serviceType": "community_shuttle",
+      "hubStopIds": [],
+      "coverageAreaName": "Megenagna / Yeka Abado",
+      "centerLat": 9.0205,
+      "centerLon": 38.8015,
+      "radiusMeters": 3500,
+      "fareEstimate": 15,
+      "currency": "ETB",
+      "fareSource": "estimated",
+      "wheelchairAccessible": "unaudited",
+      "bookingMethod": "ussd"
+    }
+  ],
+  "sourceLabel": "AddisMapTransit GTFS (OSM-derived)",
+  "attribution": "ODbL OpenStreetMap contributors / AddisMapTransit.com",
+  "auditCsvPath": "data/addis-corridor-template.csv",
+  "outJsonPath": "packages/shared/src/addisCentralSpine.json"
+}

@@ -8,22 +8,26 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit"
+    "build": "tsc --noEmit",
+    "test": "tsc src/services/packCache.ts src/services/wakeWord.ts src/services/speechQueue.ts --outDir .test-dist --module es2022 --moduleResolution bundler --target es2022 --skipLibCheck --esModuleInterop && echo '{\"type\":\"module\"}' > .test-dist/package.json && node --test src/__tests__/packCache.test.mjs src/__tests__/wakeWord.test.mjs src/__tests__/speechQueue.test.mjs"
   },
   "dependencies": {
     "@expo/metro-runtime": "~5.0.5",
+    "@expo/vector-icons": "^14.1.0",
     "@inclusive-mobility/shared": "workspace:*",
     "@react-native-async-storage/async-storage": "~2.1.2",
     "expo": "~53.0.0",
     "expo-haptics": "~14.1.0",
     "expo-location": "~18.1.0",
     "expo-speech": "~13.1.0",
+    "leaflet": "^1.9.4",
     "react": "19.0.0",
     "react-dom": "19.0.0",
     "react-native": "0.79.2",
     "react-native-web": "^0.20.0"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.23",
     "@types/react": "~19.0.10",
     "typescript": "^5.8.2"
   }

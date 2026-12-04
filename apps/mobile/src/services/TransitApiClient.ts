@@ -2,37 +2,53 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   buildEtaEstimate,
   filterRoutesForProfiles,
+  findNearbyStops,
+  getRoutePatterns,
+  planAccessibleTrip,
   SAMPLE_CITY_PACKS,
   type AccessibilityProfile,
+  type CityConfig,
   type CityPack,
   type EtaEstimate,
   type HazardReport,
+  type JourneyPreference,
+  type NearbyStopResult,
+  type PlannedTrip,
 } from '@inclusive-mobility/shared';
+
+import {
+  fetchCityPackOfflineFirstWithStorage,
+  PACK_LRU_KEY,
+  PACK_STORAGE_PREFIX,
+  readJsonFromStorage,
+  SELECTED_CITY_KEY,
+  writeJsonToStorage,
+} from './packCache';
 
 const API_BASE_URL =
   process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000';
 
-const PACK_STORAGE_PREFIX = 'im_city_pack_v1:';
 const HAZARD_QUEUE_KEY = 'im_queued_hazards_v1';
+
+export async function getSavedCityId(): Promise<string | null> {
+  return readJson<string>(SELECTED_CITY_KEY);
+}
+
+export async function saveSelectedCityId(cityId: string): Promise<void> {
+  await writeJson(SELECTED_CITY_KEY, cityId);
+}
 
 type PendingHazard = Omit<HazardReport, 'id' | 'status' | 'createdAtIso'>;
 
 async function readJson<T>(key: string): Promise<T | null> {
-  try {
-    const raw = await AsyncStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : null;
-  } catch {
-    return null;
-  }
+  return readJsonFromStorage<T>(AsyncStorage, key);
 }
 
 async function writeJson(key: string, value: unknown): Promise<void> {
-  try {
-    await AsyncStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Ignore storage quota errors
-  }
+  await writeJsonToStorage(AsyncStorage, key, value);
 }
+
+export { PACK_LRU_KEY, PACK_STORAGE_PREFIX };
 
 /**
  * Flushes any offline-queued barrier reports once the API is reachable.
@@ -57,40 +73,38 @@ export async function flushQueuedHazards(): Promise<void> {
   await writeJson(HAZARD_QUEUE_KEY, remaining);
 }
 
+export async function fetchCityRegistryOfflineSafe(): Promise<CityConfig[]> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2000);
+    const res = await fetch(`${API_BASE_URL}/v1/cities`, {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      return (await res.json()) as CityConfig[];
+    }
+  } catch {
+    // Offline fallback
+  }
+  return Object.values(SAMPLE_CITY_PACKS).map((p) => p.city);
+}
+
 /**
  * Offline-first API client: attempts live fetch with short timeout,
  * persists packs in AsyncStorage, and falls back to cached/bundled data.
  */
 export async function fetchCityPackOfflineFirst(
   cityId: string,
-): Promise<{ pack: CityPack; source: 'live' | 'offline_cache' }> {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
-    const res = await fetch(`${API_BASE_URL}/v1/cities/${cityId}/pack`, {
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-
-    if (res.ok) {
-      const pack = (await res.json()) as CityPack;
-      await writeJson(`${PACK_STORAGE_PREFIX}${cityId}`, pack);
+): Promise<{ pack: CityPack | null; source: 'live' | 'offline_cache' | 'unavailable'; error?: string }> {
+  return fetchCityPackOfflineFirstWithStorage({
+    cityId,
+    apiBaseUrl: API_BASE_URL,
+    storage: AsyncStorage,
+    onLiveSuccess: () => {
       void flushQueuedHazards();
-      return { pack, source: 'live' };
-    }
-  } catch {
-    // Offline or API unreachable; fall back cleanly
-  }
-
-  const cached = await readJson<CityPack>(`${PACK_STORAGE_PREFIX}${cityId}`);
-  if (cached) {
-    return { pack: cached, source: 'offline_cache' };
-  }
-
-  return {
-    pack: SAMPLE_CITY_PACKS[cityId] ?? SAMPLE_CITY_PACKS['addis-piassa-corridor'],
-    source: 'offline_cache',
-  };
+    },
+  });
 }
 
 export async function fetchLiveEtasOfflineFirst(params: {
@@ -118,9 +132,93 @@ export async function fetchLiveEtasOfflineFirst(params: {
   const stopsById = new Map(pack.stops.map((s) => [s.id, s]));
   const routes = filterRoutesForProfiles(pack.routes, stopsById, profiles);
   const isDemo = Boolean((pack.city as { demo?: boolean }).demo);
-  return routes.map((route) =>
-    buildEtaEstimate({ route, stopId: route.stopIds[0], isDemo }),
-  );
+  return routes.map((route) => {
+    const primaryStopId = getRoutePatterns(route)[0]?.stopIds[0] ?? route.stopIds[0];
+    return buildEtaEstimate({ route, stopId: primaryStopId, isDemo });
+  });
+}
+
+export async function findNearbyStopsOnlineFirst(params: {
+  pack: CityPack;
+  lat: number;
+  lon: number;
+  radiusMeters?: number;
+}): Promise<{ stops: NearbyStopResult[]; source: 'live' | 'offline_cache' }> {
+  const { pack, lat, lon, radiusMeters = 800 } = params;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const res = await fetch(
+      `${API_BASE_URL}/v1/cities/${pack.city.id}/nearby?lat=${lat}&lon=${lon}&radius=${radiusMeters}`,
+      { signal: controller.signal },
+    );
+    clearTimeout(timer);
+    if (res.ok) {
+      const body = (await res.json()) as { stops: NearbyStopResult[] };
+      return { stops: body.stops, source: 'live' };
+    }
+  } catch {
+    // Offline fallback below
+  }
+  return {
+    stops: findNearbyStops(pack, lat, lon, radiusMeters, 5),
+    source: 'offline_cache',
+  };
+}
+
+export async function planTripOnlineFirst(params: {
+  pack: CityPack;
+  profiles: AccessibilityProfile[];
+  originQuery?: string;
+  destinationQuery?: string;
+  preference?: JourneyPreference;
+}): Promise<{ plan: PlannedTrip; source: 'live' | 'offline_cache' }> {
+  const { pack, profiles, originQuery, destinationQuery, preference = 'balanced' } = params;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const res = await fetch(`${API_BASE_URL}/v1/cities/${pack.city.id}/plan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profiles, originQuery, destinationQuery, preference }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const body = (await res.json()) as { plan: PlannedTrip };
+      return { plan: body.plan, source: 'live' };
+    }
+  } catch {
+    // Offline fallback below
+  }
+  return {
+    plan: planAccessibleTrip({ pack, profiles, originQuery, destinationQuery, preference }),
+    source: 'offline_cache',
+  };
+}
+
+export async function queryUssdOfflineSafe(params: {
+  cityId: string;
+  action: 'menu' | 'balance' | 'fare';
+  riderId?: string;
+  tier?: 'student' | 'person_with_disability' | 'caregiver_companion';
+  baseFare?: number;
+  baseFareEtb?: number;
+}): Promise<string> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/v1/ussd`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    if (res.ok) {
+      const body = (await res.json()) as { ussdResponse: string };
+      return body.ussdResponse;
+    }
+  } catch {
+    // Offline fallback
+  }
+  return 'Offline: USSD gateway unreachable. Start API server to test simulated USSD.';
 }
 
 export async function submitCrowdBeacon(params: {

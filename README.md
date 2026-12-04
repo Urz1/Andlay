@@ -9,10 +9,17 @@ Built for the **World Engineering Day Hackathon (Challenge 1: Inclusive Mobility
 - **SDG 5 & SDG 9**: Stop safety ratings, live caregiver trip-sharing/SOS, and closed-loop barrier reporting verified by Organizations of Persons with Disabilities (OPDs).
 
 ## Monorepo Structure
-- `packages/shared` — GTFS + Accessibility Zod schemas, 5 core languages + experimental language registry (`CORE_LANGUAGES`, `SUPPORTED_LANGUAGES`, `TRANSIT_I18N`), multilingual intent parser (`parseTransitIntent`), accessible trip planner (`planAccessibleTrip`), and 3-tier ETA logic (`buildEtaEstimate`).
-- `apps/mobile` — React Native (Expo) mobile & web app with 4 screens (`Voice`, `Routes`, `On-Board`, `Safety`), `AsyncStorage` offline pack/hazard sync, multimodal speech/haptics, and an Expo Config Plugin (`plugins/withAudioFocus.js`) for native Android `AudioManager` ducking.
-- `apps/api` — TypeScript HTTP API serving city packs, live/crowd-beacon/scheduled ETAs, hazard reporting & OPD verification, SDG impact metrics, and USSD webhooks.
-- `apps/admin` — Vite + React OPD Audit & SDG Impact Portal with live stop auditing, hazard resolution, SDG KPIs, and a feature-phone USSD tester.
+- `packages/shared` — City-independent Zod schemas (`CityPack`, `RoutePattern`, `TransferEdge`, `LastMileService`, `FieldProvenance`), `WeakMap` spatial-grid routing engine (`planAccessibleTrip`, `findNearbyStops`), 5 core languages + experimental registry (`TRANSIT_I18N`), multilingual intent parser (`parseTransitIntent`), currency-neutral concession logic (`calculateConcessionFare`), and 3-tier ETA logic (`buildEtaEstimate`).
+- `apps/mobile` — React Native (Expo) mobile & web app with 4 screens (`Voice`, `Routes` with interactive journey planner & SVG corridor map, `On-Board`, `Safety`), `AsyncStorage` ETag-synced offline pack/hazard cache, and multimodal speech/haptics.
+- `apps/api` — TypeScript HTTP API serving dynamic city packs (`data/packs/*.json`), `ETag`/`304` sync, `/nearby` & `/plan` routing, hazard reporting & OPD verification, SDG metrics, simulated vouchers, and USSD webhooks.
+- `apps/admin` — Vite + React OPD Audit & SDG Impact Portal with dynamic city selection, stop/route quality inspection, hazard resolution, and simulated voucher/USSD testing.
+- `scripts/import-gtfs.mjs` — City-independent GTFS + field-audit CSV compiler (`agency.txt`, `fare_attributes.txt`, `calendar.txt`, `shapes.txt` simplification, `wheelchair_boarding`).
+
+## Pilot City Packs & Licenses
+- **Addis Ababa (`addis-central-spine`, `ETB`):** `78` routes (`46` Anbessa, `30` Sheger, `2` LRT), `798` stops (`934 KB`). Source: `AddisMap/AddisMapTransit-gtfs` (OSM-derived, **ODbL** — OpenStreetMap contributors / AddisMapTransit.com). Accessibility: `0` OPD-verified (`unaudited` pending field audit).
+- **Kigali (`kigali-dry-gtfs`, `RWF`):** `55` routes, `2,607` stops (`2.5 MB` in `data/packs/`). Source: DT4A / GoMetro (`mdb-1961`, 2019 historical collection; license unverified for public redistribution).
+- **Helsinki (`helsinki-central`, `EUR`):** `60` central multimodal routes (Metro, Tram, Rail, Bus), `927` stops (`1.1 MB` in `data/packs/`). Source: HSL (`hsl.zip`, **CC BY 4.0**). Includes agency-declared `wheelchair_boarding` (`audited: false` vs OPD audits).
+- **Synthetic Demo Packs (`demo: true`):** `metro-corridor` and `regional-hub` for controlled step-free testing.
 
 ## Quick Start
 ```bash
@@ -29,9 +36,9 @@ pnpm dev:mobile  # Expo Metro (Android / iOS / Web)
 ```
 
 ## Known limitations
-- **Demo transit data only:** Both bundled city packs (`metro-corridor` and `regional-hub`) are marked `demo: true` and use simulated sample stops, routes, and headway estimates (`dataSource: "simulated"`). No live municipal GTFS-RT GPS feed is connected yet, so ETAs are never labelled `"Live"` unless a real agency feed is wired.
-- **Seeded SDG baselines:** Baseline counts in `INITIAL_SDG_METRICS` (such as initial `1,420` accessible trips and `sdg10ActiveUsersByProfile`) are illustrative starting values; only completed trips (`POST /v1/sdg/trips`), OPD stop verification percentage, and reported/resolved hazards (`POST`/`PATCH /v1/hazards`) update dynamically.
-- **Physical device & native build unverified:** The mobile app has been verified in headless Chrome (React Native Web) and exported to Android Hermes / Web bundles, but TalkBack/VoiceOver focus traversal, outdoor GPS geofencing, and `expo prebuild` compilation of `AudioFocusModule.kt` have not yet been tested on a physical Android or iOS device.
-- **Speech & payment integrations:** Voice input currently uses Web Speech API on web and deterministic multilingual keyword matching (`parseTransitIntent`); native offline Amharic/local-language STT is planned. Affordability vouchers use `SimulatedProvider` (**Simulated payments** only; no live Telebirr or bank transfers; Telebirr plugs into `PaymentProvider` in `packages/shared/src/affordability.ts`).
-- **Storage:** `apps/api` persists state to a local JSON file (`data/state.json`) rather than PostgreSQL/PostGIS.
+- **No live agency GPS / GTFS-RT feeds:** `supportsLiveGtfsRt` is `false` across all packs. Addis and Kigali schedules/headways are static or synthetic estimates (`dataSource: "scheduled_estimate"` or `"simulated"`), never labelled `"Live"`.
+- **Accessibility field audits pending:** Addis (`798` stops) and Kigali (`2,607` stops) have `0` GTFS accessibility fields and remain `'unaudited'`. Helsinki imports agency `wheelchair_boarding` declarations (`audited: false`, `opdVerified: false`) until verified on the ground.
+- **Kigali dataset age & licensing:** `kigali-dry-gtfs` is a 2019 historical collection (`67.1%` stops named `"Unknown"`) without an explicit `LICENSE` file in the DT4A repository.
+- **Physical device & native build unverified:** Verified in builds, unit/API tests (`36/36`), and headless browser runs on earlier milestones, but TalkBack/VoiceOver focus traversal, outdoor GPS geofencing, and `expo prebuild` compilation of `AudioFocusModule.kt` have not yet been tested on physical Android/iOS hardware.
+- **Speech, payments & storage:** Voice input uses Web Speech API on web and deterministic keyword matching (`parseTransitIntent`); vouchers use `SimulatedProvider` (**Simulated payments** only; no live Telebirr or bank transfers); `apps/api` persists mutable state to `data/state.json` rather than PostgreSQL/PostGIS.
 

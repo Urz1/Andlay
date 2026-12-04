@@ -1,0 +1,44 @@
+{
+  "id": "helsinki-central",
+  "name": "Helsinki (HSL Central Multimodal Pilot)",
+  "country": "Finland",
+  "languages": ["en"],
+  "enabledModes": ["bus", "brt_lrt", "assist_ride", "wav_ride"],
+  "currency": "EUR",
+  "demo": false,
+  "gtfsDir": "/tmp/hsl_inspect/central",
+  "bounds": {
+    "minLat": 60.05,
+    "maxLat": 60.35,
+    "minLon": 24.5,
+    "maxLon": 25.3
+  },
+  "maxStopToShapeMeters": 500,
+  "simplifyToleranceDeg": 0.00015,
+  "defaultHeadwayMinutes": 10,
+  "defaultFaresByMode": {
+    "bus": 3.1,
+    "brt_lrt": 3.1
+  },
+  "fareRules": [
+    {
+      "id": "hsl-ab-zone-est",
+      "mode": "brt_lrt",
+      "baseFare": 3.1,
+      "currency": "EUR",
+      "fareSource": "estimated",
+      "concessionEligible": true
+    },
+    {
+      "id": "hsl-bus-est",
+      "mode": "bus",
+      "baseFare": 3.1,
+      "currency": "EUR",
+      "fareSource": "estimated",
+      "concessionEligible": true
+    }
+  ],
+  "sourceLabel": "HSL (Helsingin seudun liikenne) GTFS",
+  "attribution": "CC BY 4.0 — Helsingin seudun liikenne (HSL)",
+  "outJsonPath": "data/packs/helsinki-central.json"
+}
