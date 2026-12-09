@@ -1287,7 +1287,7 @@ export function createAppServer(options: AppServerOptions = {}) {
         cityId?: string;
         text?: string;
       };
-      const fallbackId = Object.keys(state.cityRegistry)[0] ?? 'addis-central-spine';
+      const fallbackId = Object.keys(state.cityRegistry)[0] ?? '';
       const pack = getCityPack(state, body.cityId ?? fallbackId);
       if (!pack) {
         sendJson(res, 404, { error: 'City not found' });
@@ -1299,7 +1299,7 @@ export function createAppServer(options: AppServerOptions = {}) {
     }
 
     if (req.method === 'GET' && path === '/v1/rider/events') {
-      const cityId = url.searchParams.get('cityId')?.trim() || 'addis-central-spine';
+      const cityId = url.searchParams.get('cityId')?.trim() || Object.keys(state.cityRegistry)[0] || '';
       const routeId = url.searchParams.get('routeId')?.trim() || undefined;
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -1529,8 +1529,9 @@ export function createAppServer(options: AppServerOptions = {}) {
       const rawAmount = body.amount ?? body.amountEtb;
       const rawCap = body.monthlyCap ?? body.monthlyCapEtb;
       const cityPack = body.cityId ? getCityPack(state, body.cityId) : undefined;
-      const currency = body.currency ?? cityPack?.city.currency ?? 'ETB';
+      const currency = body.currency ?? cityPack?.city.currency ?? (body.amountEtb !== undefined ? 'ETB' : ''); // amountEtb is the legacy ETB-only field
       if (
+        !currency ||
         !body.riderId?.trim() ||
         !tierParsed.success ||
         typeof rawAmount !== 'number' ||
@@ -1789,9 +1790,9 @@ export function createAppServer(options: AppServerOptions = {}) {
         destinationQuery?: string;
         profiles?: AccessibilityProfile[];
       };
-      const fallbackId = Object.keys(state.cityRegistry)[0] ?? 'addis-central-spine';
+      const fallbackId = Object.keys(state.cityRegistry)[0] ?? '';
       const pack = getCityPack(state, body.cityId ?? fallbackId);
-      const cityCurrency = pack?.city.currency ?? 'ETB';
+      const cityCurrency = pack?.city.currency ?? 'USD';
 
       // Stateful 3GPP USSD session flow when sessionId is provided
       if (body.sessionId && pack) {
