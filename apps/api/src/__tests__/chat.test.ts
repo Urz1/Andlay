@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AddressInfo } from 'node:net';
@@ -241,4 +244,56 @@ test('agent tool endpoint lists shared tools, enforces tenant isolation, and rep
       'agent-reported hazard is served to every client through the pack',
     );
   });
+});
+
+test('wheelchair boarding request round trip: request, duplicate guard, driver ack, rider cancel', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'im-boarding-'));
+  const server = createAppServer({ dataFilePath: path.join(tmpDir, 'state.json'), adminJwtSecret: 'boarding-test-secret-key' });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const call = async (method: string, p: string, body?: unknown) => {
+    const res = await fetch(`${base}${p}`, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  try {
+    const cityId = 'addis-piassa-corridor';
+    const payload = { cityId, stopId: 's1', stopName: 'Piassa', driverId: 'DEMO-ADDIS-01' };
+    assert.equal((await call('POST', '/v1/drivers/boarding-request', { ...payload, cityId: 'nowhere' })).status, 404);
+    assert.equal((await call('POST', '/v1/drivers/boarding-request', payload)).status, 404, 'bus must be online');
+
+    await call('POST', '/v1/drivers/position', {
+      driverId: 'DEMO-ADDIS-01', cityId, routeId: 'sheger-piassa-yeka-abado', routeCode: 'SH-YA', lat: 9.03, lon: 38.75,
+    });
+    const created = await call('POST', '/v1/drivers/boarding-request', payload);
+    assert.equal(created.status, 201);
+    assert.equal(created.body.request.status, 'pending');
+    const id = created.body.request.id as string;
+    const again = await call('POST', '/v1/drivers/boarding-request', payload);
+    assert.equal(again.body.duplicate, true);
+    assert.equal(again.body.request.id, id);
+
+    assert.equal((await call('POST', `/v1/drivers/boarding-requests/${id}/ack`, { driverId: 'DEMO-ADDIS-01', pin: '0000' })).status, 401);
+    assert.equal((await call('POST', `/v1/drivers/boarding-requests/${id}/ack`, { driverId: 'DEMO-PDX-01', pin: '1234' })).status, 403);
+    const ack = await call('POST', `/v1/drivers/boarding-requests/${id}/ack`, { driverId: 'DEMO-ADDIS-01', pin: '1234' });
+    assert.equal(ack.status, 200);
+    assert.equal(ack.body.request.status, 'acknowledged');
+    assert.equal((await call('GET', `/v1/drivers/boarding-requests/${id}`)).body.request.acknowledgedBy, 'DEMO-ADDIS-01');
+
+    assert.equal((await call('POST', `/v1/drivers/boarding-requests/${id}/cancel`, { cancelToken: 'guess' })).status, 403);
+    const second = await call('POST', '/v1/drivers/boarding-request', { ...payload, stopId: 's2' });
+    const cancelled = await call('POST', `/v1/drivers/boarding-requests/${second.body.request.id}/cancel`, {
+      cancelToken: second.body.cancelToken,
+    });
+    assert.equal(cancelled.body.request.status, 'cancelled');
+    const list = await call('GET', `/v1/drivers/boarding-requests?cityId=${cityId}`);
+    assert.deepEqual(list.body.requests.map((r: any) => r.id), [id]);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

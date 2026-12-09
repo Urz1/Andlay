@@ -493,6 +493,12 @@ export interface DriverBoardingRequest {
   profiles: AccessibilityProfile[];
   note?: string;
   createdAtIso: string;
+  /** Lifecycle: the rider sees 'acknowledged' once the driver has confirmed. */
+  status?: 'pending' | 'acknowledged' | 'cancelled';
+  acknowledgedAtIso?: string;
+  acknowledgedBy?: string;
+  /** Returned only to the rider who created the request, so only they can cancel it. */
+  cancelToken?: string;
 }
 
 export const RegisteredDriverSchema = z.object({

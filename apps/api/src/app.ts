@@ -199,6 +199,7 @@ export function createAppServer(options: AppServerOptions = {}) {
   >();
   const processedOutboxKeys = new Set<string>();
   const driverBoardingRequests: DriverBoardingRequest[] = [];
+  const boardingCancelTokens = new Map<string, string>();
   const sseClients = new Map<ServerResponse, AdminAuthClaims>();
   const riderSseClients = new Map<ServerResponse, { cityId: string; routeId?: string }>();
   const recentAdminEvents: Array<{
@@ -242,7 +243,8 @@ export function createAppServer(options: AppServerOptions = {}) {
       | 'driver_offline'
       | 'corridor_hazard'
       | 'proactive_reroute'
-      | 'missed_bus_recovery';
+      | 'missed_bus_recovery'
+      | 'boarding_ack';
     cityId: string;
     routeId?: string;
     data: unknown;
@@ -254,7 +256,8 @@ export function createAppServer(options: AppServerOptions = {}) {
       | 'driver_offline'
       | 'corridor_hazard'
       | 'proactive_reroute'
-      | 'missed_bus_recovery',
+      | 'missed_bus_recovery'
+      | 'boarding_ack',
     cityId: string,
     data: unknown,
     routeId?: string,
@@ -2600,23 +2603,52 @@ export function createAppServer(options: AppServerOptions = {}) {
         sendJson(res, 400, { error: 'cityId, stopId, and stopName are required.' });
         return;
       }
+      if (!getCityPack(state, body.cityId)) {
+        sendJson(res, 404, { error: 'Unknown cityId.' });
+        return;
+      }
+      const targetDriver = body.driverId?.trim().toLowerCase();
+      if (targetDriver) {
+        const live = [...liveDrivers.values()].find(
+          (d) => d.driverId.toLowerCase() === targetDriver && d.cityId === body.cityId,
+        );
+        if (!live) {
+          sendJson(res, 404, { error: 'That bus is not online in this city.' });
+          return;
+        }
+      }
+      // A rider tapping twice must not spam the driver: reuse the open request.
+      const open = driverBoardingRequests.find(
+        (r) =>
+          r.status !== 'cancelled' &&
+          r.cityId === body.cityId &&
+          r.stopId === body.stopId &&
+          (r.driverId ?? '') === (body.driverId ?? '') &&
+          Date.now() - Date.parse(r.createdAtIso) < 2 * 60_000,
+      );
+      if (open) {
+        sendJson(res, 200, { request: open, duplicate: true });
+        return;
+      }
       const entry: DriverBoardingRequest = {
         id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         cityId: body.cityId,
         driverId: body.driverId,
         routeId: body.routeId,
         stopId: body.stopId,
-        stopName: body.stopName,
+        stopName: body.stopName.slice(0, 120),
         profiles: Array.isArray(body.profiles) && body.profiles.length > 0 ? body.profiles : ['step_free'],
-        note: body.note,
+        note: body.note?.slice(0, 200),
         createdAtIso: new Date().toISOString(),
+        status: 'pending',
       };
       driverBoardingRequests.unshift(entry);
       if (driverBoardingRequests.length > 40) {
         driverBoardingRequests.length = 40;
       }
+      boardingCancelTokens.set(entry.id, crypto.randomUUID());
       emitAdminEvent('boarding_request', entry);
-      sendJson(res, 201, { request: entry });
+      sendJson(res, 201, { request: entry, cancelToken: boardingCancelTokens.get(entry.id) });
       return;
     }
 
@@ -2625,6 +2657,7 @@ export function createAppServer(options: AppServerOptions = {}) {
       const driverId = url.searchParams.get('driverId')?.trim().toLowerCase() || '';
       const cutoffMs = Date.now() - 15 * 60_000;
       const items = driverBoardingRequests.filter((r) => {
+        if (r.status === 'cancelled') return false;
         if (Date.parse(r.createdAtIso) < cutoffMs) return false;
         if (cityId && r.cityId !== cityId) return false;
         if (driverId && r.driverId && r.driverId.toLowerCase() !== driverId) return false;
@@ -2632,6 +2665,60 @@ export function createAppServer(options: AppServerOptions = {}) {
       });
       sendJson(res, 200, { requests: items });
       return;
+    }
+
+    const boardingMatch = path.match(/^\/v1\/drivers\/boarding-requests\/([^/]+)(?:\/(ack|cancel))?$/);
+    if (boardingMatch) {
+      const reqId = decodeURIComponent(boardingMatch[1]);
+      const action = boardingMatch[2];
+      const entry = driverBoardingRequests.find((r) => r.id === reqId);
+      if (!entry) {
+        sendJson(res, 404, { error: 'Boarding request not found or expired.' });
+        return;
+      }
+      if (req.method === 'GET' && !action) {
+        sendJson(res, 200, { request: entry });
+        return;
+      }
+      if (req.method === 'POST' && action === 'ack') {
+        const body = (await readJsonBody(req)) as { driverId?: string; pin?: string };
+        const idNorm = (body.driverId ?? '').trim().toLowerCase();
+        const driver = state.registeredDrivers.find(
+          (d) => d.driverId.toLowerCase() === idNorm && d.pin === (body.pin ?? '').trim() && d.active,
+        );
+        if (!driver) {
+          sendJson(res, 401, { error: 'Invalid Driver ID or PIN.' });
+          return;
+        }
+        if (driver.cityId !== entry.cityId || (entry.driverId && entry.driverId.toLowerCase() !== idNorm)) {
+          sendJson(res, 403, { error: 'This request is not addressed to your bus.' });
+          return;
+        }
+        if (entry.status === 'cancelled') {
+          sendJson(res, 409, { error: 'The rider cancelled this request.' });
+          return;
+        }
+        if (entry.status !== 'acknowledged') {
+          entry.status = 'acknowledged';
+          entry.acknowledgedAtIso = new Date().toISOString();
+          entry.acknowledgedBy = driver.driverId;
+          emitAdminEvent('boarding_request', entry);
+          pushRiderEvent('boarding_ack', entry.cityId, entry, entry.routeId);
+        }
+        sendJson(res, 200, { request: entry });
+        return;
+      }
+      if (req.method === 'POST' && action === 'cancel') {
+        const body = (await readJsonBody(req)) as { cancelToken?: string };
+        if (!body.cancelToken || body.cancelToken !== boardingCancelTokens.get(entry.id)) {
+          sendJson(res, 403, { error: 'Invalid cancel token.' });
+          return;
+        }
+        entry.status = 'cancelled';
+        emitAdminEvent('boarding_request', entry);
+        sendJson(res, 200, { request: entry });
+        return;
+      }
     }
 
     const driversMatch = path.match(/^\/v1\/cities\/([^/]+)\/drivers$/);

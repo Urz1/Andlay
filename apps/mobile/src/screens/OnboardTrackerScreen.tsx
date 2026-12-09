@@ -15,6 +15,7 @@ import {
   fetchLiveDrivers,
   recordCompletedAccessibleTrip,
   sendDriverBoardingRequest,
+  fetchBoardingRequestStatus,
   subscribeRiderApproachStream,
 } from '../services/TransitApiClient';
 import { COLORS, FONT, RADIUS, SHADOW, SPACE } from '../theme/tokens';
@@ -678,9 +679,24 @@ export function OnboardTrackerScreen() {
                   }).then((req) => {
                     setRampRequestStatus(
                       req
-                        ? `Ramp request sent to Bus ${trackedDriver.marker.routeCode} for ${targetStop.name}.`
+                        ? `Ramp request sent to Bus ${trackedDriver.marker.routeCode} for ${targetStop.name}. Waiting for the driver to confirm.`
                         : 'Could not reach driver — show boarding card at the door.',
                     );
+                    if (!req) return;
+                    // Poll until the driver acknowledges, so the rider knows they were seen.
+                    let tries = 0;
+                    const timer = setInterval(() => {
+                      tries += 1;
+                      void fetchBoardingRequestStatus(req.id).then((latest) => {
+                        if (latest?.status === 'acknowledged') {
+                          clearInterval(timer);
+                          setRampRequestStatus(
+                            `Driver of Bus ${trackedDriver.marker.routeCode} has confirmed they will stop with the ramp.`,
+                          );
+                        }
+                      });
+                      if (tries >= 45) clearInterval(timer);
+                    }, 4000);
                   });
                 }}
                 accessibilityRole="button"

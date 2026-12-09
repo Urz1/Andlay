@@ -407,8 +407,9 @@ export async function sendDriverBoardingRequest(params: {
       body: JSON.stringify(params),
     });
     if (res.ok) {
-      const body = (await res.json()) as { request?: DriverBoardingRequest };
-      return body.request ?? null;
+      const body = (await res.json()) as { request?: DriverBoardingRequest; cancelToken?: string };
+      if (!body.request) return null;
+      return body.cancelToken ? { ...body.request, cancelToken: body.cancelToken } : body.request;
     }
   } catch {
     // Offline or API unreachable
@@ -808,4 +809,46 @@ export async function searchAndResolveGlobalCity(
     country: resolved.country,
     pack: resolved.pack,
   };
+}
+
+/** Rider polls this to learn whether the driver has acknowledged the boarding request. */
+export async function fetchBoardingRequestStatus(id: string): Promise<DriverBoardingRequest | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/v1/drivers/boarding-requests/${encodeURIComponent(id)}`);
+    if (res.ok) return ((await res.json()) as { request?: DriverBoardingRequest }).request ?? null;
+  } catch {
+    // Offline or API unreachable
+  }
+  return null;
+}
+
+export async function cancelBoardingRequest(id: string, cancelToken: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/v1/drivers/boarding-requests/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cancelToken }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function acknowledgeBoardingRequest(
+  id: string,
+  driverId: string,
+  pin: string,
+): Promise<DriverBoardingRequest | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/v1/drivers/boarding-requests/${encodeURIComponent(id)}/ack`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ driverId, pin }),
+    });
+    if (res.ok) return ((await res.json()) as { request?: DriverBoardingRequest }).request ?? null;
+  } catch {
+    // Offline or API unreachable
+  }
+  return null;
 }

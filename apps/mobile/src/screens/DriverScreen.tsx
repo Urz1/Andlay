@@ -22,6 +22,7 @@ import { JourneyMapCard } from '../components/JourneyMapCard';
 import { useAccessibility } from '../context/AccessibilityContext';
 import {
   fetchDriverBoardingRequests,
+  acknowledgeBoardingRequest,
   loginBusDriver,
   postDriverPosition,
 } from '../services/TransitApiClient';
@@ -811,6 +812,25 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
                   {req.note ? ` · ${req.note}` : ''}
                 </Text>
               </View>
+              {req.status === 'acknowledged' ? (
+                <Text style={styles.requestMeta}>Acknowledged</Text>
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Acknowledge boarding request at ${req.stopName}`}
+                  onPress={() => {
+                    void acknowledgeBoardingRequest(req.id, signedDriver!.driverId, pinInput.trim()).then(
+                      (updated) => {
+                        if (updated) {
+                          setBoardingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+                        }
+                      },
+                    );
+                  }}
+                >
+                  <Text style={[styles.requestStop, { color: '#166534' }]}>I see you · Acknowledge</Text>
+                </Pressable>
+              )}
             </View>
           ))}
         </View>
