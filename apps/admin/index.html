@@ -3,8 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="data:," />
-    <title>Inclusive Mobility — OPD Audit & SDG Dashboard</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Inclusive Mobility — Admin Command Center</title>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        background: #F7F6F2;
+        color: #121417;
+        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        overflow-x: clip;
+      }
+      :focus-visible {
+        outline: 2px solid #B8291A;
+        outline-offset: 2px;
+        scroll-margin-top: 96px;
+        scroll-margin-bottom: 96px;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          animation-duration: 0.01ms !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>

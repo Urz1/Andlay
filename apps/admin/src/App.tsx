@@ -1,17 +1,118 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  INITIAL_SDG_METRICS,
-  SAMPLE_CITY_PACKS,
-  type CityConfig,
-  type CityPack,
-  type EligibilityTier,
-  type EtaEstimate,
-  type HazardReport,
-  type SdgImpactMetrics,
-  type TransitStop,
-  type Voucher,
-  type VoucherLedgerEntry,
+  Accessibility,
+  ArrowDownUp,
+  Building2,
+  Bus,
+  CheckCircle2,
+  ExternalLink,
+  Globe2,
+  Inbox,
+  LayoutDashboard,
+  LogOut,
+  MapPin,
+  Menu,
+  Monitor,
+  RefreshCw,
+  Route,
+  Search,
+  ShieldCheck,
+  Ticket,
+  Volume2,
+  type LucideIcon,
+} from 'lucide-react';
+import type {
+  CityConfig,
+  CityPack,
+  CountryInclusivityOverview,
+  DriverBoardingRequest,
+  EligibilityTier,
+  EtaEstimate,
+  GovernanceRole,
+  HazardReport,
+  LiveBusMarker,
+  RegionInclusivityOverview,
+  RegisteredDriver,
+  SdgImpactMetrics,
+  TransitStop,
+  Voucher,
+  VoucherLedgerEntry,
 } from '@inclusive-mobility/shared';
+
+const INITIAL_SDG_METRICS_FALLBACK: SdgImpactMetrics = {
+  sdg11VerifiedAccessibleStopsPct: 0,
+  sdg11AccessibleTripsCompleted: 0,
+  sdg10ActiveUsersByProfile: {
+    voice_first: 0,
+    visual_haptic: 0,
+    step_free: 0,
+    cognitive: 0,
+    simplified: 0,
+  },
+  sdg4StudentVoucherTrips: 0,
+  sdg5SafetyRatedStopsPct: 0,
+  sdg9HazardsReported: 0,
+  sdg9HazardsResolved: 0,
+};
+
+function computeSseReconnectDelayMs(attempt: number): number {
+  return Math.min(30_000, 1000 * Math.pow(2, Math.min(attempt, 5)));
+}
+
+import './admin.css';
+import {
+  applyOptimisticHazardUpdate,
+  buildUssdSessionRequest,
+  resolveHazardMutationFailure,
+} from './commandCenterHelpers';
+
+type AdminSection =
+  | 'global'
+  | 'regions'
+  | 'overview'
+  | 'fleet'
+  | 'stops'
+  | 'routes'
+  | 'subsidies'
+  | 'system';
+
+interface AuthSessionUser {
+  userId: string;
+  name: string;
+  organization: string;
+  role: GovernanceRole;
+  allowedCountryCodes: string[];
+  allowedCityIds: string[];
+}
+
+interface CountryPlaceCandidate {
+  cityId: string;
+  name: string;
+  regionOrState: string;
+  countryCode: string;
+  lat: number;
+  lon: number;
+}
+
+interface RegionalOperatorRow {
+  userId: string;
+  name: string;
+  organization: string;
+  role: GovernanceRole;
+  allowedCityIds: string[];
+  pin: string;
+  active: boolean;
+}
+
+interface TenantTelemetrySummaryItem {
+  cityId: string;
+  spanCount: number;
+  p95LatencyMs: number;
+  offlineFallbackRatePct: number;
+  activeProfiles: Record<string, number>;
+  sseHealthy: boolean;
+  piiIncluded: false;
+}
 
 interface VoucherDashboardState {
   vouchers: Voucher[];
@@ -28,20 +129,166 @@ const API_BASE =
   (import.meta as unknown as { env?: { VITE_API_URL?: string } }).env
     ?.VITE_API_URL ?? 'http://localhost:4000';
 
+const SESSION_STORAGE_KEY = 'im_admin_session_v1';
+
+const SECTION_META: Record<
+  AdminSection,
+  { title: string; subtitle: string; Icon: LucideIcon; roles: GovernanceRole[] }
+> = {
+  global: {
+    title: 'Global Country Oversight',
+    subtitle: 'UN / Global accessibility benchmarking & country registration',
+    Icon: Globe2,
+    roles: ['super_admin'],
+  },
+  regions: {
+    title: 'Country Regions & Policy',
+    subtitle: 'Register cities, states & regional operators; compare inclusivity',
+    Icon: Building2,
+    roles: ['super_admin', 'country_admin'],
+  },
+  overview: {
+    title: 'City Overview & SDG',
+    subtitle: 'Citywide accessibility readiness, network coverage & UN SDG metrics',
+    Icon: LayoutDashboard,
+    roles: ['super_admin', 'country_admin', 'city_operator', 'opd_auditor'],
+  },
+  fleet: {
+    title: 'Live Fleet & Dispatch',
+    subtitle: 'Real-time bus telemetry, rider ramp requests & driver provisioning',
+    Icon: Bus,
+    roles: ['super_admin', 'country_admin', 'city_operator'],
+  },
+  stops: {
+    title: 'Stops & OPD Audits',
+    subtitle: 'Verify curb ramps, tactile paving, and wheelchair boarding per stop',
+    Icon: MapPin,
+    roles: ['super_admin', 'country_admin', 'city_operator', 'opd_auditor'],
+  },
+  routes: {
+    title: 'Routes & Hazards',
+    subtitle: 'Corridor schedules, vehicle accessibility & rider-reported barriers',
+    Icon: Route,
+    roles: ['super_admin', 'country_admin', 'city_operator', 'opd_auditor'],
+  },
+  subsidies: {
+    title: 'Subsidies & *889# USSD',
+    subtitle: 'Simulated concession voucher ledger & feature-phone USSD tester',
+    Icon: Ticket,
+    roles: ['super_admin', 'country_admin', 'city_operator'],
+  },
+  system: {
+    title: 'System SLA & Security',
+    subtitle: 'Multi-tenant OpenLIT / OpenTelemetry SLA & session credentials',
+    Icon: ShieldCheck,
+    roles: ['super_admin', 'country_admin'],
+  },
+};
+
+function defaultSectionForRole(role: GovernanceRole): AdminSection {
+  if (role === 'super_admin') return 'global';
+  if (role === 'country_admin') return 'regions';
+  return 'overview';
+}
+
 export function App() {
-  const defaultCityId = Object.keys(SAMPLE_CITY_PACKS)[0] ?? 'addis-central-spine';
-  const [availableCities, setAvailableCities] = useState<CityConfig[]>(() =>
-    Object.values(SAMPLE_CITY_PACKS).map((p) => p.city),
-  );
+  const [sessionToken, setSessionToken] = useState<string | null>(() => {
+    try {
+      const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
+      if (!raw) return null;
+      return (JSON.parse(raw) as { token?: string }).token ?? null;
+    } catch {
+      return null;
+    }
+  });
+  const [sessionUser, setSessionUser] = useState<AuthSessionUser | null>(() => {
+    try {
+      const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
+      if (!raw) return null;
+      return (JSON.parse(raw) as { user?: AuthSessionUser }).user ?? null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [loginUserId, setLoginUserId] = useState('UN-SUPER-01');
+  const [loginPin, setLoginPin] = useState('9999');
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  const defaultCityId = 'addis-central-spine';
+  const initialCityConfig: CityConfig = {
+    id: defaultCityId,
+    name: 'Addis Ababa (Central Spine)',
+    country: 'Ethiopia',
+    countryCode: 'ET',
+    languages: ['en', 'am'],
+    enabledModes: ['bus', 'brt_lrt'],
+    currency: 'ETB',
+    distanceUnit: 'km',
+    supportsLiveGtfsRt: true,
+  };
+  const [availableCities, setAvailableCities] = useState<CityConfig[]>([initialCityConfig]);
   const [cityId, setCityId] = useState<string>(defaultCityId);
-  const [pack, setPack] = useState<CityPack>(
-    SAMPLE_CITY_PACKS[defaultCityId],
+  const [pack, setPack] = useState<CityPack>({
+    city: initialCityConfig,
+    stops: [],
+    routes: [],
+    hazards: [],
+    generatedAtIso: new Date().toISOString(),
+  });
+  const [activeSection, setActiveSection] = useState<AdminSection>(() =>
+    sessionUser ? defaultSectionForRole(sessionUser.role) : 'overview',
   );
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+
+  // Governance data states
+  const [countriesOverview, setCountriesOverview] = useState<CountryInclusivityOverview[]>([]);
+  const [selectedCountryCode, setSelectedCountryCode] = useState<string>('ET');
+  const [regionsOverview, setRegionsOverview] = useState<RegionInclusivityOverview[]>([]);
+  const [regionalOperators, setRegionalOperators] = useState<RegionalOperatorRow[]>([]);
+  const [placeSearchQuery, setPlaceSearchQuery] = useState<string>('');
+  const [placeCandidates, setPlaceCandidates] = useState<CountryPlaceCandidate[]>([]);
+
+  // Country registration form (Super Admin)
+  const [newCountryCode, setNewCountryCode] = useState('');
+  const [newCountryName, setNewCountryName] = useState('');
+  const [newCountryAuthority, setNewCountryAuthority] = useState('');
+  const [newCountryCurrency, setNewCountryCurrency] = useState('USD');
+  const [newCountryUnit, setNewCountryUnit] = useState<'km' | 'miles'>('km');
+  const [newCountryAdminId, setNewCountryAdminId] = useState('');
+  const [newCountryAdminPin, setNewCountryAdminPin] = useState('4321');
+  const [countryFormFeedback, setCountryFormFeedback] = useState<string | null>(null);
+
+  // Region / City registration form (Country Admin)
+  const [newRegionCityId, setNewRegionCityId] = useState('');
+  const [newRegionCityName, setNewRegionCityName] = useState('');
+  const [newRegionLat, setNewRegionLat] = useState('9.03');
+  const [newRegionLon, setNewRegionLon] = useState('38.75');
+  const [newRegionOpName, setNewRegionOpName] = useState('');
+  const [newRegionOpRole, setNewRegionOpRole] = useState<'city_operator' | 'opd_auditor'>('city_operator');
+  const [newRegionOpPin, setNewRegionOpPin] = useState('4321');
+  const [regionFormFeedback, setRegionFormFeedback] = useState<string | null>(null);
+
   const [stopSearch, setStopSearch] = useState<string>('');
   const [etas, setEtas] = useState<EtaEstimate[]>([]);
-  const [metrics, setMetrics] = useState<SdgImpactMetrics>(INITIAL_SDG_METRICS);
+  const [metrics, setMetrics] = useState<SdgImpactMetrics>(INITIAL_SDG_METRICS_FALLBACK);
   const [apiConnected, setApiConnected] = useState<boolean>(false);
+  const [sseStatus, setSseStatus] = useState<'connected' | 'reconnecting' | 'offline'>('offline');
+  const [liveDrivers, setLiveDrivers] = useState<LiveBusMarker[]>([]);
+  const [boardingRequests, setBoardingRequests] = useState<DriverBoardingRequest[]>([]);
+
   const [ussdOutput, setUssdOutput] = useState<string | null>(null);
+  const [ussdSessionId, setUssdSessionId] = useState<string>(() => `sim-${Date.now()}`);
+  const [ussdInput, setUssdInput] = useState<string>('');
+  const [ussdMeta, setUssdMeta] = useState<{
+    encoding?: string;
+    pageIndex?: number;
+    totalPages?: number;
+    step?: string;
+  } | null>(null);
+  const [telemetrySummary, setTelemetrySummary] = useState<TenantTelemetrySummaryItem[]>([]);
+  const [hazardConflictNotice, setHazardConflictNotice] = useState<string | null>(null);
   const [voucherState, setVoucherState] = useState<VoucherDashboardState>({
     vouchers: [],
     ledger: [],
@@ -56,66 +303,500 @@ export function App() {
   const [tierInput, setTierInput] = useState<EligibilityTier>('person_with_disability');
   const [amountInput, setAmountInput] = useState('200');
   const [adminToken, setAdminToken] = useState('');
-  const adminHeaders = (): Record<string, string> => ({
-    'Content-Type': 'application/json',
-    ...(adminToken.trim() ? { 'x-admin-token': adminToken.trim() } : {}),
-  });
+  const [registeredDrivers, setRegisteredDrivers] = useState<RegisteredDriver[]>([]);
+  const [driverNameInput, setDriverNameInput] = useState('');
+  const [driverPhoneInput, setDriverPhoneInput] = useState('');
+  const [driverPlateInput, setDriverPlateInput] = useState('');
+  const [driverRouteInput, setDriverRouteInput] = useState('');
+  const [driverPinInput, setDriverPinInput] = useState('1234');
+  const [driverFeedback, setDriverFeedback] = useState<string | null>(null);
 
-  const testUssd = async () => {
+  const authHeaders = useCallback(
+    (includeJson = true): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      if (includeJson) headers['Content-Type'] = 'application/json';
+      if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+      else if (adminToken.trim()) headers['x-admin-token'] = adminToken.trim();
+      return headers;
+    },
+    [sessionToken, adminToken],
+  );
+
+  const handleLoginSubmit = async (overrideId?: string, overridePin?: string) => {
+    const uid = (overrideId ?? loginUserId).trim();
+    const pin = (overridePin ?? loginPin).trim();
+    if (!uid || !pin) {
+      setLoginError('Enter both User ID and PIN.');
+      return;
+    }
+    setLoggingIn(true);
+    setLoginError(null);
+    try {
+      const res = await fetch(`${API_BASE}/v1/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: uid, pin }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setLoginError(err.error ?? 'Authentication failed.');
+        setLoggingIn(false);
+        return;
+      }
+      const body = (await res.json()) as { token: string; user: AuthSessionUser };
+      sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(body));
+      setSessionToken(body.token);
+      setSessionUser(body.user);
+      setActiveSection(defaultSectionForRole(body.user.role));
+      if (body.user.allowedCountryCodes[0]) {
+        setSelectedCountryCode(body.user.allowedCountryCodes[0]);
+      }
+      if (body.user.allowedCityIds[0]) {
+        setCityId(body.user.allowedCityIds[0]);
+      } else {
+        setCityId(body.user.role === 'super_admin' ? defaultCityId : '');
+      }
+    } catch {
+      setLoginError('Cannot reach Inclusive Mobility API.');
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const handleSignOut = () => {
+    sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    setSessionToken(null);
+    setSessionUser(null);
+    setCityId('');
+    setAvailableCities([]);
+    setLiveDrivers([]);
+    setBoardingRequests([]);
+    setCountriesOverview([]);
+    setRegionsOverview([]);
+    setRegionalOperators([]);
+  };
+
+  const effectiveCountryCode =
+    sessionUser?.role === 'country_admin'
+      ? (sessionUser.allowedCountryCodes[0] ?? 'ET')
+      : selectedCountryCode;
+
+  const loadGovernanceData = useCallback(async () => {
+    if (!sessionUser || !sessionToken) return;
+    const hdrs = authHeaders(false);
+    try {
+      if (sessionUser.role === 'super_admin' || sessionUser.role === 'country_admin') {
+        const [countriesRes, regionsRes, placesRes] = await Promise.all([
+          fetch(`${API_BASE}/v1/admin/governance/countries`, { headers: hdrs }),
+          fetch(
+            `${API_BASE}/v1/admin/governance/regions?countryCode=${encodeURIComponent(effectiveCountryCode)}`,
+            { headers: hdrs },
+          ),
+          fetch(
+            `${API_BASE}/v1/admin/governance/country-places?countryCode=${encodeURIComponent(effectiveCountryCode)}&q=${encodeURIComponent(placeSearchQuery)}`,
+            { headers: hdrs },
+          ),
+        ]);
+        if (countriesRes.ok) {
+          const body = (await countriesRes.json()) as { countries: CountryInclusivityOverview[] };
+          setCountriesOverview(body.countries);
+        }
+        if (regionsRes.ok) {
+          const body = (await regionsRes.json()) as {
+            regions: RegionInclusivityOverview[];
+            operators: RegionalOperatorRow[];
+          };
+          setRegionsOverview(body.regions);
+          setRegionalOperators(body.operators);
+        }
+        if (placesRes.ok) {
+          const body = (await placesRes.json()) as { places: CountryPlaceCandidate[] };
+          setPlaceCandidates(body.places);
+        }
+      }
+    } catch {
+      // ignore governance fetch error when offline
+    }
+  }, [sessionUser, sessionToken, effectiveCountryCode, placeSearchQuery, authHeaders]);
+
+  const loadData = useCallback(
+    async (selectedCityId: string) => {
+      if (!sessionUser || !sessionToken) return;
+      const hdrs = authHeaders(false);
+      try {
+        const [citiesRes, sdgRes, voucherRes, telemetryRes] = await Promise.all([
+          fetch(`${API_BASE}/v1/cities`, { headers: hdrs }),
+          fetch(`${API_BASE}/v1/sdg/metrics`),
+          fetch(`${API_BASE}/v1/vouchers`),
+          fetch(`${API_BASE}/v1/admin/telemetry/summary`, { headers: hdrs }),
+        ]);
+
+        let activeCid = selectedCityId;
+        if (citiesRes.ok) {
+          const scopedCities = (await citiesRes.json()) as CityConfig[];
+          setAvailableCities(scopedCities);
+          if (scopedCities.length === 0) {
+            activeCid = '';
+            setCityId('');
+          } else if (!scopedCities.some((c) => c.id === activeCid)) {
+            activeCid = scopedCities[0].id;
+            setCityId(activeCid);
+          }
+        }
+
+        if (!activeCid) {
+          if (sdgRes.ok) {
+            setMetrics((await sdgRes.json()) as SdgImpactMetrics);
+          }
+          if (voucherRes.ok) {
+            setVoucherState((await voucherRes.json()) as VoucherDashboardState);
+          }
+          if (telemetryRes.ok) {
+            const summaryBody = (await telemetryRes.json()) as {
+              tenants: TenantTelemetrySummaryItem[];
+            };
+            setTelemetrySummary(summaryBody.tenants);
+          }
+          setApiConnected(true);
+          return;
+        }
+
+        const [packRes, etaRes, driversRes, liveDrvRes, reqRes] = await Promise.all([
+          fetch(`${API_BASE}/v1/cities/${activeCid}/pack`),
+          fetch(`${API_BASE}/v1/cities/${activeCid}/eta`),
+          fetch(`${API_BASE}/v1/admin/drivers?cityId=${encodeURIComponent(activeCid)}`, {
+            headers: hdrs,
+          }),
+          fetch(`${API_BASE}/v1/cities/${encodeURIComponent(activeCid)}/drivers`),
+          fetch(`${API_BASE}/v1/drivers/boarding-requests?cityId=${encodeURIComponent(activeCid)}`),
+        ]);
+
+        if (packRes.ok && sdgRes.ok) {
+          const loadedPack = (await packRes.json()) as CityPack;
+          setPack(loadedPack);
+          setDriverRouteInput((prev) =>
+            prev && loadedPack.routes.some((r) => r.id === prev)
+              ? prev
+              : (loadedPack.routes[0]?.id ?? ''),
+          );
+          setMetrics((await sdgRes.json()) as SdgImpactMetrics);
+          if (etaRes.ok) {
+            const etaBody = (await etaRes.json()) as { etas: EtaEstimate[] };
+            setEtas(etaBody.etas);
+          }
+          if (voucherRes.ok) {
+            setVoucherState((await voucherRes.json()) as VoucherDashboardState);
+          }
+          if (driversRes.ok) {
+            const drvBody = (await driversRes.json()) as { drivers?: RegisteredDriver[] };
+            setRegisteredDrivers(drvBody.drivers ?? []);
+          }
+          if (liveDrvRes.ok) {
+            const liveBody = (await liveDrvRes.json()) as { drivers?: LiveBusMarker[] };
+            setLiveDrivers(liveBody.drivers ?? []);
+          }
+          if (reqRes.ok) {
+            const reqBody = (await reqRes.json()) as { requests?: DriverBoardingRequest[] };
+            setBoardingRequests(reqBody.requests ?? []);
+          }
+          if (telemetryRes.ok) {
+            const telBody = (await telemetryRes.json()) as {
+              tenants?: TenantTelemetrySummaryItem[];
+            };
+            setTelemetrySummary(telBody.tenants ?? []);
+          }
+          setApiConnected(true);
+          return;
+        }
+      } catch {
+        // Fallback when offline
+      }
+      try {
+        const { SAMPLE_CITY_PACKS } = await import('@inclusive-mobility/shared');
+        const fallback = SAMPLE_CITY_PACKS[selectedCityId] ?? SAMPLE_CITY_PACKS['addis-piassa-corridor'];
+        if (fallback) setPack(fallback);
+      } catch {
+        // ignore offline fallback load error
+      }
+      setApiConnected(false);
+    },
+    [sessionUser, sessionToken, authHeaders],
+  );
+
+  useEffect(() => {
+    if (!sessionUser || !sessionToken) return;
+    void loadData(cityId);
+    void loadGovernanceData();
+  }, [sessionUser, sessionToken, cityId, loadData, loadGovernanceData]);
+
+  // Live SSE feed scoped to caller's JWT
+  useEffect(() => {
+    if (!sessionUser || !sessionToken) return;
+    let active = true;
+    let attempt = 0;
+    let lastEventId = '';
+    let controller: AbortController | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const connectSse = async () => {
+      if (!active) return;
+      controller = new AbortController();
+      try {
+        const res = await fetch(`${API_BASE}/v1/admin/events`, {
+          headers: {
+            ...authHeaders(false),
+            ...(lastEventId ? { 'Last-Event-ID': lastEventId } : {}),
+          },
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) throw new Error(`SSE HTTP ${res.status}`);
+        attempt = 0;
+        if (active) setSseStatus('connected');
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (active) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() ?? '';
+
+          for (const frame of frames) {
+            let evtId = '';
+            let evtName = 'message';
+            let evtData = '';
+            for (const line of frame.split('\n')) {
+              if (line.startsWith('id:')) evtId = line.slice(3).trim();
+              else if (line.startsWith('event:')) evtName = line.slice(6).trim();
+              else if (line.startsWith('data:')) evtData = line.slice(5).trim();
+            }
+            if (evtId) lastEventId = evtId;
+            if (!evtData) continue;
+            try {
+              if (evtName === 'hazard_created' || evtName === 'hazard_updated') {
+                const parsed = JSON.parse(evtData) as HazardReport;
+                setPack((prev) => {
+                  if (parsed.cityId !== prev.city.id) return prev;
+                  const exists = prev.hazards.some((h) => h.id === parsed.id);
+                  const nextHazards = exists
+                    ? prev.hazards.map((h) => (h.id === parsed.id ? parsed : h))
+                    : [parsed, ...prev.hazards];
+                  return { ...prev, hazards: nextHazards };
+                });
+              } else if (evtName === 'driver_position') {
+                const marker = JSON.parse(evtData) as LiveBusMarker;
+                setLiveDrivers((prev) => [
+                  marker,
+                  ...prev.filter((d) => d.driverId !== marker.driverId),
+                ]);
+              } else if (evtName === 'driver_offline') {
+                const off = JSON.parse(evtData) as { driverId: string };
+                setLiveDrivers((prev) => prev.filter((d) => d.driverId !== off.driverId));
+              } else if (evtName === 'boarding_request') {
+                const reqItem = JSON.parse(evtData) as DriverBoardingRequest;
+                setBoardingRequests((prev) =>
+                  [reqItem, ...prev.filter((r) => r.id !== reqItem.id)].slice(0, 25),
+                );
+              }
+            } catch {
+              // ignore malformed SSE frame
+            }
+          }
+        }
+      } catch {
+        // retry
+      }
+      if (!active) return;
+      setSseStatus('reconnecting');
+      const delayMs = computeSseReconnectDelayMs(attempt++);
+      retryTimer = setTimeout(() => void connectSse(), delayMs);
+    };
+
+    void connectSse();
+    return () => {
+      active = false;
+      controller?.abort();
+      if (retryTimer) clearTimeout(retryTimer);
+    };
+  }, [sessionUser, sessionToken, authHeaders]);
+
+  const registerCountry = async () => {
+    if (!newCountryCode.trim() || !newCountryName.trim() || !newCountryAuthority.trim()) {
+      setCountryFormFeedback('Country code, name, and authority are required.');
+      return;
+    }
+    const res = await fetch(`${API_BASE}/v1/admin/governance/countries`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        countryCode: newCountryCode.trim().toUpperCase(),
+        countryName: newCountryName.trim(),
+        authorityName: newCountryAuthority.trim(),
+        currency: newCountryCurrency.trim().toUpperCase() || 'USD',
+        distanceUnit: newCountryUnit,
+        adminUserId: newCountryAdminId.trim() || undefined,
+        adminPin: newCountryAdminPin.trim() || '4321',
+      }),
+    });
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      adminUser?: { userId: string; pin: string };
+    };
+    if (!res.ok) {
+      setCountryFormFeedback(body.error ?? 'Failed to register country.');
+      return;
+    }
+    setCountryFormFeedback(
+      `Registered ${newCountryName.trim()} (${newCountryCode.trim().toUpperCase()}) · Country Admin: ${body.adminUser?.userId} (PIN ${body.adminUser?.pin})`,
+    );
+    setNewCountryCode('');
+    setNewCountryName('');
+    setNewCountryAuthority('');
+    setNewCountryAdminId('');
+    await loadGovernanceData();
+  };
+
+  const toggleCountryStatus = async (code: string, nextStatus: 'active' | 'suspended') => {
+    await fetch(`${API_BASE}/v1/admin/governance/countries/${encodeURIComponent(code)}`, {
+      method: 'PATCH',
+      headers: authHeaders(),
+      body: JSON.stringify({ status: nextStatus }),
+    });
+    await loadGovernanceData();
+  };
+
+  const registerRegionAndOperator = async () => {
+    if (!newRegionCityName.trim()) {
+      setRegionFormFeedback('Select or enter a City / State / Region name.');
+      return;
+    }
+    const res = await fetch(`${API_BASE}/v1/admin/governance/regions`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        countryCode: effectiveCountryCode,
+        cityId: newRegionCityId.trim() || undefined,
+        cityName: newRegionCityName.trim(),
+        lat: Number.parseFloat(newRegionLat) || 9.03,
+        lon: Number.parseFloat(newRegionLon) || 38.75,
+        operatorName: newRegionOpName.trim() || undefined,
+        operatorRole: newRegionOpRole,
+        operatorPin: newRegionOpPin.trim() || '4321',
+      }),
+    });
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      city?: CityConfig;
+      operator?: { userId: string; pin: string; role: string };
+    };
+    if (!res.ok) {
+      setRegionFormFeedback(body.error ?? 'Failed to register region.');
+      return;
+    }
+    setRegionFormFeedback(
+      `Provisioned ${body.city?.name} (${body.city?.id}) · Operator: ${body.operator?.userId} (${body.operator?.role}, PIN ${body.operator?.pin})`,
+    );
+    setNewRegionCityId('');
+    setNewRegionCityName('');
+    setNewRegionOpName('');
+    await loadGovernanceData();
+    await loadData(body.city?.id ?? cityId);
+  };
+
+  const toggleRegionOperator = async (userId: string, active: boolean) => {
+    await fetch(`${API_BASE}/v1/admin/governance/operators/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      headers: authHeaders(),
+      body: JSON.stringify({ active }),
+    });
+    await loadGovernanceData();
+  };
+
+  const registerDriver = async () => {
+    if (!driverNameInput.trim()) {
+      setDriverFeedback('Please enter the bus driver full name.');
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/v1/admin/drivers`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          name: driverNameInput.trim(),
+          phone: driverPhoneInput.trim() || undefined,
+          vehiclePlate: driverPlateInput.trim() || undefined,
+          cityId,
+          assignedRouteId: driverRouteInput || pack.routes[0]?.id,
+          pin: driverPinInput.trim() || '1234',
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setDriverFeedback(err.error ?? 'Failed to register driver');
+        return;
+      }
+      const created = (await res.json()) as { driver: RegisteredDriver };
+      setDriverFeedback(
+        `Registered ${created.driver.name} (${created.driver.driverId}) · PIN: ${created.driver.pin}`,
+      );
+      setDriverNameInput('');
+      setDriverPhoneInput('');
+      setDriverPlateInput('');
+      await loadData(cityId);
+    } catch {
+      setDriverFeedback('Offline: could not register driver');
+    }
+  };
+
+  const toggleDriverActive = async (driverId: string, active: boolean) => {
+    await fetch(`${API_BASE}/v1/admin/drivers/${encodeURIComponent(driverId)}`, {
+      method: 'PATCH',
+      headers: authHeaders(),
+      body: JSON.stringify({ active }),
+    });
+    await loadData(cityId);
+  };
+
+  const sendUssdCommand = async (overrideInput?: string, resetSession = false) => {
+    const activeSid = resetSession ? `sim-${Date.now()}` : ussdSessionId;
+    if (resetSession) setUssdSessionId(activeSid);
+    const inputToSend = overrideInput !== undefined ? overrideInput : ussdInput;
     try {
       const res = await fetch(`${API_BASE}/v1/ussd`, {
         method: 'POST',
-        headers: adminHeaders(),
-        body: JSON.stringify({ cityId }),
+        headers: authHeaders(),
+        body: JSON.stringify(
+          buildUssdSessionRequest({
+            cityId,
+            sessionId: activeSid,
+            input: inputToSend,
+          }),
+        ),
       });
       if (res.ok) {
-        const body = (await res.json()) as { ussdResponse: string };
+        const body = (await res.json()) as {
+          ussdResponse: string;
+          encoding?: string;
+          pageIndex?: number;
+          totalPages?: number;
+          step?: string;
+        };
         setUssdOutput(body.ussdResponse);
+        setUssdMeta({
+          encoding: body.encoding,
+          pageIndex: body.pageIndex,
+          totalPages: body.totalPages,
+          step: body.step,
+        });
+        if (overrideInput === undefined) setUssdInput('');
       }
     } catch {
       setUssdOutput('Offline: USSD service unavailable');
     }
   };
-
-  const loadData = useCallback(async (selectedCityId: string) => {
-    try {
-      const [citiesRes, packRes, sdgRes, etaRes, voucherRes] = await Promise.all([
-        fetch(`${API_BASE}/v1/cities`),
-        fetch(`${API_BASE}/v1/cities/${selectedCityId}/pack`),
-        fetch(`${API_BASE}/v1/sdg/metrics`),
-        fetch(`${API_BASE}/v1/cities/${selectedCityId}/eta`),
-        fetch(`${API_BASE}/v1/vouchers`),
-      ]);
-      if (citiesRes.ok) {
-        setAvailableCities((await citiesRes.json()) as CityConfig[]);
-      }
-      if (packRes.ok && sdgRes.ok) {
-        setPack((await packRes.json()) as CityPack);
-        setMetrics((await sdgRes.json()) as SdgImpactMetrics);
-        if (etaRes.ok) {
-          const etaBody = (await etaRes.json()) as { etas: EtaEstimate[] };
-          setEtas(etaBody.etas);
-        }
-        if (voucherRes.ok) {
-          setVoucherState((await voucherRes.json()) as VoucherDashboardState);
-        }
-        setApiConnected(true);
-        return;
-      }
-    } catch {
-      // Fallback to bundled sample pack when API is offline
-    }
-    setPack(
-      SAMPLE_CITY_PACKS[selectedCityId] ??
-        SAMPLE_CITY_PACKS['addis-piassa-corridor'],
-    );
-    setEtas([]);
-    setApiConnected(false);
-  }, []);
-
-  useEffect(() => {
-    void loadData(cityId);
-  }, [cityId, loadData]);
 
   const cycleWheelchairBoarding = async (
     stopId: string,
@@ -129,33 +810,21 @@ export function App() {
           : current === 'partial'
             ? 'none'
             : 'full';
-    try {
-      const res = await fetch(`${API_BASE}/v1/cities/${cityId}/stops/${stopId}`, {
-        method: 'PATCH',
-        headers: adminHeaders(),
-        body: JSON.stringify({ wheelchairBoarding: next, opdVerified: true }),
-      });
-      if (res.ok) {
-        await loadData(cityId);
-      }
-    } catch {
-      // Offline mode
-    }
+    const res = await fetch(`${API_BASE}/v1/cities/${cityId}/stops/${stopId}`, {
+      method: 'PATCH',
+      headers: authHeaders(),
+      body: JSON.stringify({ wheelchairBoarding: next, opdVerified: true }),
+    });
+    if (res.ok) await loadData(cityId);
   };
 
   const toggleCurbRamp = async (stopId: string, current: boolean) => {
-    try {
-      const res = await fetch(`${API_BASE}/v1/cities/${cityId}/stops/${stopId}`, {
-        method: 'PATCH',
-        headers: adminHeaders(),
-        body: JSON.stringify({ curbRampSlopeOk: !current, opdVerified: true }),
-      });
-      if (res.ok) {
-        await loadData(cityId);
-      }
-    } catch {
-      // Offline mode
-    }
+    const res = await fetch(`${API_BASE}/v1/cities/${cityId}/stops/${stopId}`, {
+      method: 'PATCH',
+      headers: authHeaders(),
+      body: JSON.stringify({ curbRampSlopeOk: !current, opdVerified: true }),
+    });
+    if (res.ok) await loadData(cityId);
   };
 
   const cycleTactilePaving = async (
@@ -168,18 +837,12 @@ export function App() {
         : current === 'degraded'
           ? 'absent'
           : 'intact';
-    try {
-      const res = await fetch(`${API_BASE}/v1/cities/${cityId}/stops/${stopId}`, {
-        method: 'PATCH',
-        headers: adminHeaders(),
-        body: JSON.stringify({ tactilePavingStatus: next, opdVerified: true }),
-      });
-      if (res.ok) {
-        await loadData(cityId);
-      }
-    } catch {
-      // Offline mode
-    }
+    const res = await fetch(`${API_BASE}/v1/cities/${cityId}/stops/${stopId}`, {
+      method: 'PATCH',
+      headers: authHeaders(),
+      body: JSON.stringify({ tactilePavingStatus: next, opdVerified: true }),
+    });
+    if (res.ok) await loadData(cityId);
   };
 
   const updateHazardStatus = async (
@@ -188,27 +851,31 @@ export function App() {
   ) => {
     const previousPack = pack;
     if (previousPack) {
-      setPack({
-        ...previousPack,
-        hazards: previousPack.hazards.map((h) =>
-          h.id === hazardId ? { ...h, status } : h,
-        ),
-      });
+      setPack(applyOptimisticHazardUpdate(previousPack, hazardId, status));
     }
     try {
       const res = await fetch(`${API_BASE}/v1/hazards/${hazardId}`, {
         method: 'PATCH',
-        headers: adminHeaders(),
+        headers: authHeaders(),
         body: JSON.stringify({ status }),
       });
       if (res.ok) {
+        setHazardConflictNotice(null);
         await loadData(cityId);
       } else if (previousPack) {
-        setPack(previousPack);
+        const rolledBack = resolveHazardMutationFailure({
+          previousPack,
+          hazardId,
+          httpStatus: res.status,
+        });
+        setPack(rolledBack.pack);
+        setHazardConflictNotice(rolledBack.conflictNotice);
       }
     } catch {
       if (previousPack) {
-        setPack(previousPack);
+        const rolledBack = resolveHazardMutationFailure({ previousPack, hazardId });
+        setPack(rolledBack.pack);
+        setHazardConflictNotice(rolledBack.conflictNotice);
       }
     }
   };
@@ -216,484 +883,1556 @@ export function App() {
   const issueVoucher = async () => {
     const amountEtb = Number(amountInput);
     if (!riderIdInput.trim() || !Number.isFinite(amountEtb) || amountEtb <= 0) return;
-    try {
-      const res = await fetch(`${API_BASE}/v1/vouchers/issue`, {
-        method: 'POST',
-        headers: adminHeaders(),
-        body: JSON.stringify({
-          cityId,
-          riderId: riderIdInput.trim(),
-          tier: tierInput,
-          currency: pack.city.currency,
-          amount: amountEtb,
-          amountEtb,
-        }),
-      });
-      if (res.ok) {
-        await loadData(cityId);
-      }
-    } catch {
-      // Offline mode
-    }
+    const res = await fetch(`${API_BASE}/v1/vouchers/issue`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        cityId,
+        riderId: riderIdInput.trim(),
+        tier: tierInput,
+        currency: pack.city.currency,
+        amount: amountEtb,
+        amountEtb,
+      }),
+    });
+    if (res.ok) await loadData(cityId);
   };
 
   const redeemSampleTrip = async (riderId: string) => {
     const sampleFare = pack.routes[0]?.fareEstimateLocal ?? 0;
-    try {
-      const res = await fetch(`${API_BASE}/v1/vouchers/redeem`, {
-        method: 'POST',
-        headers: adminHeaders(),
-        body: JSON.stringify({ riderId, baseFare: sampleFare, baseFareEtb: sampleFare }),
-      });
-      if (res.ok) {
-        await loadData(cityId);
-      }
-    } catch {
-      // Offline mode
-    }
+    const res = await fetch(`${API_BASE}/v1/vouchers/redeem`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ riderId, baseFare: sampleFare, baseFareEtb: sampleFare }),
+    });
+    if (res.ok) await loadData(cityId);
   };
 
+  const cityLiveDrivers = useMemo(
+    () => liveDrivers.filter((d) => d.cityId === cityId),
+    [liveDrivers, cityId],
+  );
+  const cityBoardingRequests = useMemo(
+    () => boardingRequests.filter((r) => r.cityId === cityId),
+    [boardingRequests, cityId],
+  );
+
+  // Login Gate when unauthenticated
+  if (!sessionUser || !sessionToken) {
+    return (
+      <div className="login-shell">
+        <div className="login-card">
+          <div className="login-header">
+            <img src="/favicon.svg" alt="Inclusive Mobility" width={40} height={40} />
+            <div>
+              <h1 className="login-title">Inclusive Mobility Governance</h1>
+              <div className="login-sub">
+                3-Tier Role-Based Access · Global, Country &amp; Regional Operations
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <label htmlFor="gov-uid" style={{ fontSize: 12, fontWeight: 700 }}>
+              Governance User ID
+            </label>
+            <input
+              id="gov-uid"
+              className="input-field"
+              value={loginUserId}
+              onChange={(e) => setLoginUserId(e.target.value)}
+              placeholder="e.g. UN-SUPER-01, ET-ADMIN-01, ADDIS-OP-01"
+            />
+            <label htmlFor="gov-pin" style={{ fontSize: 12, fontWeight: 700 }}>
+              PIN
+            </label>
+            <input
+              id="gov-pin"
+              type="password"
+              className="input-field"
+              value={loginPin}
+              onChange={(e) => setLoginPin(e.target.value)}
+              placeholder="Enter PIN"
+            />
+            {loginError && (
+              <div className="badge red" style={{ padding: '8px 10px', borderRadius: 6 }}>
+                {loginError}
+              </div>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={loggingIn}
+              onClick={() => void handleLoginSubmit()}
+            >
+              {loggingIn ? 'Signing in...' : 'Sign In to Governance Portal'}
+            </button>
+          </div>
+
+          <div className="demo-roles-box">
+            <div className="kpi-label">Demo Governance Accounts (Click to Sign In)</div>
+            <div className="demo-role-grid">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setLoginUserId('UN-SUPER-01');
+                  setLoginPin('9999');
+                  void handleLoginSubmit('UN-SUPER-01', '9999');
+                }}
+              >
+                Global Super Admin (UN)
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setLoginUserId('ET-ADMIN-01');
+                  setLoginPin('4321');
+                  void handleLoginSubmit('ET-ADMIN-01', '4321');
+                }}
+              >
+                Ethiopia Country Admin
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setLoginUserId('US-ADMIN-01');
+                  setLoginPin('4321');
+                  void handleLoginSubmit('US-ADMIN-01', '4321');
+                }}
+              >
+                USA Country Admin
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setLoginUserId('ADDIS-OP-01');
+                  setLoginPin('4321');
+                  void handleLoginSubmit('ADDIS-OP-01', '4321');
+                }}
+              >
+                Addis City Operator
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const visibleSections = (Object.keys(SECTION_META) as AdminSection[]).filter((key) =>
+    SECTION_META[key].roles.includes(sessionUser.role),
+  );
+  const etaByRoute = new Map(etas.map((e) => [e.routeId, e]));
+  const totalStops = pack.stops.length || 1;
+  const verifiedStopsCount = pack.stops.filter((s) => s.accessibility.opdVerified).length;
+  const auditedStopPct = Math.round((verifiedStopsCount / totalStops) * 100);
+  const geoLocatedStopsCount = pack.stops.filter(
+    (s) => s.lat !== null && s.lon !== null,
+  ).length;
+  const patternCount = pack.routes.reduce(
+    (sum, r) => sum + (r.patterns?.length || 1),
+    0,
+  );
+  const filteredStops = pack.stops
+    .filter(
+      (s) =>
+        !stopSearch.trim() ||
+        s.name.toLowerCase().includes(stopSearch.trim().toLowerCase()),
+    )
+    .slice(0, 25);
+
+  const activeSectionInfo = SECTION_META[activeSection];
+  const sampleStopName = pack.stops[0]?.name.split('(')[0].trim() || 'Central';
+  const showCitySelector =
+    sessionUser.role === 'super_admin' ||
+    (sessionUser.role === 'country_admin' && availableCities.length > 0);
+
   return (
-    <main style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif', maxWidth: 1020, margin: '0 auto', padding: 24, color: '#111827' }}>
-      <h1>Inclusive Mobility — OPD Audit &amp; SDG Impact Portal</h1>
-      {pack.city.demo && (
-        <div
-          role="alert"
-          style={{
-            background: '#fef3c7',
-            border: '1px solid #f59e0b',
-            color: '#92400e',
-            padding: '10px 14px',
-            borderRadius: 8,
-            fontWeight: 700,
-            marginBottom: 16,
-          }}
-        >
-          Demo data active — {pack.city.name} uses simulated sample routes, stops, and ETAs.
-        </div>
-      )}
-      <p>
-        Multi-city GTFS + Accessibility management aligned with UN SDGs 4, 5, 8, 9, 10, and 11.{' '}
-        <strong>({apiConnected ? 'Live API Connected' : 'Offline Sample Mode'})</strong>
-      </p>
-      {pack.serviceValidity &&
-        (pack.serviceValidity.status === 'historical' || pack.serviceValidity.status === 'partial') && (
-          <div
-            role="alert"
-            style={{
-              background: '#FEE2E2',
-              border: '1px solid #DC2626',
-              color: '#991B1B',
-              padding: '10px 14px',
-              borderRadius: 8,
-              fontWeight: 700,
-              marginBottom: 16,
-            }}
-          >
-            Historical GTFS Service Calendar ({pack.serviceValidity.status}) — valid{' '}
-            {pack.serviceValidity.earliestStartDate ?? '?'} to {pack.serviceValidity.latestEndDate ?? '?'}; do
-            not present as current live schedules.
+    <div className="admin-shell">
+      <aside className={`admin-sidebar${sidebarCollapsed ? ' collapsed' : ''}`}>
+        <div className="sidebar-brand">
+          <div className="brand-mark">
+            <img src="/favicon.svg" alt="Inclusive Mobility" width={34} height={34} />
           </div>
-        )}
-      {pack.city.attribution && (
-        <p style={{ fontSize: 12, color: '#475569', marginTop: -8 }}>
-          Data attribution: {pack.city.attribution} · Currency: <strong>{pack.city.currency}</strong> · Pack:{' '}
-          <code>{pack.city.packVersion ?? pack.generatedAtIso}</code>
-          {pack.sourceProvenance ? ` · Source: ${pack.sourceProvenance.source}` : ''}
-        </p>
-      )}
+          {!sidebarCollapsed && (
+            <div>
+              <div className="brand-title">Inclusive Mobility</div>
+              <div className="brand-sub">{sessionUser.organization}</div>
+            </div>
+          )}
+        </div>
 
-      <section aria-label="Network Data Quality and Coverage" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 16 }}>
-        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, background: '#f8fafc' }}>
-          <strong>Operators / Agencies</strong>
-          <div>
-            {Array.from(
-              new Set(
-                (pack.agencies && pack.agencies.length > 0
-                  ? pack.agencies.map((a) => a.name)
-                  : pack.routes.map((r) => r.operator)),
-              ),
-            ).join(', ') || 'None'}
-          </div>
-          <div style={{ fontSize: 12, color: '#475569' }}>
-            Calendar: {pack.serviceValidity?.status ?? 'unknown'}
-          </div>
-        </div>
-        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, background: '#f8fafc' }}>
-          <strong>Stops &amp; Coordinates</strong>
-          <div>
-            {pack.stops.filter((s) => s.lat !== null && s.lon !== null).length} / {pack.stops.length} geo-located
-          </div>
-          <div style={{ fontSize: 12, color: '#475569' }}>
-            {pack.stops.filter((s) => s.accessibility.opdVerified).length} OPD-verified
-          </div>
-        </div>
-        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, background: '#f8fafc' }}>
-          <strong>Routes &amp; Patterns</strong>
-          <div>{pack.routes.length} routes</div>
-          <div style={{ fontSize: 12, color: '#475569' }}>
-            {pack.routes.reduce((sum, r) => sum + (r.patterns?.length ?? 1), 0)} directional patterns
-          </div>
-        </div>
-        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, background: '#f8fafc' }}>
-          <strong>Transfer Candidates</strong>
-          <div>{pack.transfers?.length ?? 0} links</div>
-          <div style={{ fontSize: 12, color: '#475569' }}>Walking transfers marked unaudited</div>
-        </div>
-        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, background: '#f8fafc' }}>
-          <strong>Last-Mile / Underserved</strong>
-          <div>{pack.lastMileServices?.length ?? 0} feeder service(s)</div>
-          <div style={{ fontSize: 12, color: '#475569' }}>
-            {(pack.lastMileServices ?? []).map((s) => s.coverageAreaName).join(', ') || 'None configured'}
-          </div>
-        </div>
-      </section>
+        {visibleSections.map((key) => {
+          const item = SECTION_META[key];
+          const IconComponent = item.Icon;
+          const active = activeSection === key;
+          const badge =
+            key === 'global'
+              ? String(countriesOverview.length)
+              : key === 'regions'
+                ? String(regionsOverview.length)
+                : key === 'fleet'
+                  ? cityLiveDrivers.length > 0
+                    ? `${cityLiveDrivers.length} live`
+                    : String(registeredDrivers.length)
+                  : key === 'stops'
+                    ? String(pack.stops.length)
+                    : key === 'routes'
+                      ? String(pack.hazards.length)
+                      : null;
+          return (
+            <button
+              key={key}
+              type="button"
+              className={`nav-item${active ? ' active' : ''}`}
+              onClick={() => setActiveSection(key)}
+              title={item.title}
+            >
+              <IconComponent size={17} strokeWidth={2} aria-hidden="true" />
+              {!sidebarCollapsed && <span>{item.title}</span>}
+              {!sidebarCollapsed && badge !== null && (
+                <span
+                  className={`nav-badge${
+                    key === 'fleet' && cityLiveDrivers.length > 0 ? ' live' : ''
+                  }`}
+                >
+                  {badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </aside>
 
-      <section aria-label="SDG Impact Summary" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 24 }}>
-        <div style={{ padding: 14, border: '1px solid #cbd5e1', borderRadius: 8 }}>
-          <strong>SDG 11.2 Accessible Stops</strong>
-          <div>{metrics.sdg11VerifiedAccessibleStopsPct}% verified</div>
-        </div>
-        <div style={{ padding: 14, border: '1px solid #cbd5e1', borderRadius: 8 }}>
-          <strong>SDG 11 Accessible Trips</strong>
-          <div>{metrics.sdg11AccessibleTripsCompleted.toLocaleString()}</div>
-        </div>
-        <div style={{ padding: 14, border: '1px solid #cbd5e1', borderRadius: 8 }}>
-          <strong>SDG 4 Student Vouchers</strong>
-          <div>{metrics.sdg4StudentVoucherTrips.toLocaleString()} trips</div>
-        </div>
-        <div style={{ padding: 14, border: '1px solid #cbd5e1', borderRadius: 8 }}>
-          <strong>SDG 9 Hazards Resolved</strong>
-          <div>
-            {metrics.sdg9HazardsResolved} / {metrics.sdg9HazardsReported}
+      <div className="admin-main">
+        <header className="admin-topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="menu-toggle-btn"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              aria-label="Toggle navigation menu"
+              title="Toggle menu"
+            >
+              <Menu size={18} strokeWidth={2} aria-hidden="true" />
+            </button>
+            <div>
+              <h1 className="topbar-title">{activeSectionInfo.title}</h1>
+              <div className="topbar-sub">
+                {sessionUser.userId} ({sessionUser.role.replace(/_/g, ' ')}) ·{' '}
+                {pack.city.name} ({pack.city.currency})
+              </div>
+            </div>
           </div>
-        </div>
-        <div style={{ padding: 14, border: '1px solid #cbd5e1', borderRadius: 8 }}>
-          <strong>SDG 5 Safety-Rated Stops</strong>
-          <div>{metrics.sdg5SafetyRatedStopsPct}% rated</div>
-        </div>
-        <div style={{ padding: 14, border: '1px solid #cbd5e1', borderRadius: 8 }}>
-          <strong>SDG 10 Active Profiles</strong>
-          <div style={{ fontSize: 13 }}>
-            Voice: {metrics.sdg10ActiveUsersByProfile.voice_first} · Visual:{' '}
-            {metrics.sdg10ActiveUsersByProfile.visual_haptic} · Step-Free:{' '}
-            {metrics.sdg10ActiveUsersByProfile.step_free}
+
+          <div className="topbar-right">
+            {showCitySelector ? (
+              <select
+                aria-label="Jurisdiction City Selector"
+                className="city-select"
+                value={cityId}
+                onChange={(e) => setCityId(e.target.value)}
+              >
+                {availableCities.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.countryCode ?? c.country})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="badge blue">
+                Locked: {pack.city.name} ({pack.city.countryCode ?? pack.city.country})
+              </span>
+            )}
+
+            <span className={`status-pill ${apiConnected ? 'ok' : 'warn'}`}>
+              <span className="status-dot" aria-hidden="true" />
+              {apiConnected ? 'Live API' : 'Offline'} · SSE: {sseStatus}
+            </span>
+
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                void loadData(cityId);
+                void loadGovernanceData();
+              }}
+            >
+              <RefreshCw size={14} strokeWidth={2} aria-hidden="true" />
+              Refresh
+            </button>
+
+            <button type="button" className="btn" onClick={handleSignOut}>
+              <LogOut size={14} strokeWidth={2} aria-hidden="true" />
+              Sign Out
+            </button>
           </div>
-        </div>
-      </section>
+        </header>
 
-      <label htmlFor="city-select" style={{ fontWeight: 600 }}>
-        Select City Pack:{' '}
-      </label>
-      <select
-        id="city-select"
-        value={cityId}
-        onChange={(e) => setCityId(e.target.value)}
-        style={{ padding: 6, marginBottom: 16, marginRight: 12 }}
-      >
-        {availableCities.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name} ({c.country} · {c.currency})
-          </option>
-        ))}
-      </select>
-      <button
-        type="button"
-        onClick={() => void loadData(cityId)}
-        style={{ padding: '6px 12px', marginRight: 8 }}
-      >
-        Refresh Live Data
-      </button>
-      <label htmlFor="admin-token-input" style={{ fontSize: 13, marginLeft: 8, marginRight: 6 }}>
-        Admin Token:
-      </label>
-      <input
-        id="admin-token-input"
-        type="password"
-        value={adminToken}
-        onChange={(e) => setAdminToken(e.target.value)}
-        placeholder="Optional IM_ADMIN_TOKEN"
-        style={{ padding: '5px 8px', width: 170, marginRight: 8 }}
-      />
-      <button
-        type="button"
-        disabled={!apiConnected}
-        onClick={() => void testUssd()}
-        style={{ padding: '6px 12px' }}
-      >
-        Test Feature-Phone USSD
-      </button>
-      {ussdOutput && (
-        <pre
-          style={{
-            background: '#0f172a',
-            color: '#f8fafc',
-            padding: 12,
-            borderRadius: 8,
-            marginBottom: 16,
-          }}
-        >
-          {ussdOutput}
-        </pre>
-      )}
-
-      <h2>Audited Transit Stops ({pack.stops.length})</h2>
-      <div style={{ marginBottom: 12, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-        <input
-          aria-label="Filter stops by name"
-          value={stopSearch}
-          onChange={(e) => setStopSearch(e.target.value)}
-          placeholder="Search stops by name..."
-          style={{ padding: '6px 10px', minWidth: 280 }}
-        />
-        <span style={{ fontSize: 13, color: '#475569' }}>
-          Showing up to 25 matching stops
-        </span>
-      </div>
-      <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', marginBottom: 24 }}>
-        <thead>
-          <tr style={{ borderBottom: '2px solid #0f172a' }}>
-            <th style={{ padding: 8 }}>Stop</th>
-            <th style={{ padding: 8 }}>Wheelchair</th>
-            <th style={{ padding: 8 }}>Curb Ramp</th>
-            <th style={{ padding: 8 }}>Tactile Paving</th>
-            <th style={{ padding: 8 }}>Safety</th>
-            <th style={{ padding: 8 }}>Provenance &amp; Audited</th>
-            <th style={{ padding: 8 }}>OPD Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {pack.stops
-            .filter((s) =>
-              !stopSearch.trim() ||
-              s.name.toLowerCase().includes(stopSearch.trim().toLowerCase()),
-            )
-            .slice(0, 25)
-            .map((stop) => {
-            const prov = stop.accessibility.provenance?.wheelchairBoarding ??
-              stop.accessibility.provenance?.coordinates;
-            const isAudited = Boolean(prov?.audited ?? stop.accessibility.opdVerified);
-            const curbText =
-              stop.accessibility.curbRampSlopeOk === 'unaudited'
-                ? 'unaudited'
-                : stop.accessibility.curbRampSlopeOk
-                  ? 'OK'
-                  : 'Needs Fix';
-            return (
-              <tr key={stop.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                <td style={{ padding: 8 }}>{stop.name}</td>
-                <td style={{ padding: 8 }}>{stop.accessibility.wheelchairBoarding}</td>
-                <td style={{ padding: 8 }}>{curbText}</td>
-                <td style={{ padding: 8 }}>{stop.accessibility.tactilePavingStatus}</td>
-                <td style={{ padding: 8 }}>
-                  {stop.accessibility.safetyRating === 'unaudited'
-                    ? 'unaudited'
-                    : `${stop.accessibility.safetyRating} / 5`}
-                </td>
-                <td style={{ padding: 8, fontSize: 12 }}>
-                  <strong>{isAudited ? 'Audited' : 'Unaudited'}</strong>
-                  <div>
-                    {prov
-                      ? `${prov.source} (${prov.date}, ${prov.confidence})`
-                      : `${stop.dataSource ?? 'unknown'}`}
+        <main className="admin-content">
+          {activeSection === 'global' && sessionUser.role === 'super_admin' && (
+            <>
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2 className="panel-title">Global Inclusivity Oversight (UN / Multi-Country)</h2>
+                  <span className="badge green">
+                    {countriesOverview.length} Registered Nations
+                  </span>
+                </div>
+                <div className="kpi-grid">
+                  <div className="kpi-card">
+                    <div className="kpi-label">Registered Countries</div>
+                    <div className="kpi-value">{countriesOverview.length}</div>
                   </div>
-                </td>
-                <td style={{ padding: 8 }}>
+                  <div className="kpi-card">
+                    <div className="kpi-label">Total Cities / Regions</div>
+                    <div className="kpi-value">
+                      {countriesOverview.reduce((s, c) => s + c.registeredCityCount, 0)}
+                    </div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-label">Total Mapped Stops</div>
+                    <div className="kpi-value">
+                      {countriesOverview.reduce((s, c) => s + c.totalStops, 0).toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-label">Avg Inclusivity Score</div>
+                    <div className="kpi-value">
+                      {countriesOverview.length > 0
+                        ? Math.round(
+                            countriesOverview.reduce((s, c) => s + c.inclusivityScore, 0) /
+                              countriesOverview.length,
+                          )
+                        : 0}
+                      /100
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2 className="panel-title">Country Inclusivity Infrastructure Benchmark</h2>
+                  <span className="badge blue">Policy &amp; Funding Decision View</span>
+                </div>
+                <div className="chart-list">
+                  {countriesOverview.map((cnt) => (
+                    <div key={cnt.countryCode} className="chart-row">
+                      <div className="chart-row-head">
+                        <span>
+                          <strong>{cnt.countryName}</strong> ({cnt.countryCode}) ·{' '}
+                          {cnt.registeredCityCount} region(s) · {cnt.totalStops} stops ·{' '}
+                          {cnt.verifiedStopsPct}% OPD verified
+                        </span>
+                        <span className="badge green">{cnt.inclusivityScore} / 100</span>
+                      </div>
+                      <div className="chart-bar-track">
+                        <div
+                          className="chart-bar-fill"
+                          style={{ width: `${Math.max(4, cnt.inclusivityScore)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2 className="panel-title">Register Country &amp; National Authority</h2>
+                </div>
+                <div className="form-row" style={{ marginBottom: 12 }}>
+                  <input
+                    aria-label="Country Code"
+                    className="input-field"
+                    value={newCountryCode}
+                    onChange={(e) => setNewCountryCode(e.target.value)}
+                    placeholder="Code (KE)"
+                    style={{ width: 95 }}
+                  />
+                  <input
+                    aria-label="Country Name"
+                    className="input-field"
+                    value={newCountryName}
+                    onChange={(e) => setNewCountryName(e.target.value)}
+                    placeholder="Country Name (Kenya)"
+                  />
+                  <input
+                    aria-label="National Authority"
+                    className="input-field"
+                    value={newCountryAuthority}
+                    onChange={(e) => setNewCountryAuthority(e.target.value)}
+                    placeholder="National Transport Authority"
+                    style={{ minWidth: 220 }}
+                  />
+                  <input
+                    aria-label="Currency"
+                    className="input-field"
+                    value={newCountryCurrency}
+                    onChange={(e) => setNewCountryCurrency(e.target.value)}
+                    placeholder="Currency (KES)"
+                    style={{ width: 100 }}
+                  />
+                  <select
+                    aria-label="Distance Unit"
+                    className="input-field"
+                    value={newCountryUnit}
+                    onChange={(e) => setNewCountryUnit(e.target.value as 'km' | 'miles')}
+                  >
+                    <option value="km">km</option>
+                    <option value="miles">miles</option>
+                  </select>
+                  <input
+                    aria-label="National Admin ID"
+                    className="input-field"
+                    value={newCountryAdminId}
+                    onChange={(e) => setNewCountryAdminId(e.target.value)}
+                    placeholder="Admin ID (KE-ADMIN-01)"
+                    style={{ width: 170 }}
+                  />
+                  <input
+                    aria-label="National Admin PIN"
+                    className="input-field"
+                    value={newCountryAdminPin}
+                    onChange={(e) => setNewCountryAdminPin(e.target.value)}
+                    placeholder="PIN"
+                    style={{ width: 80 }}
+                  />
                   <button
                     type="button"
-                    disabled={!apiConnected}
-                    onClick={() =>
-                      void toggleCurbRamp(
-                        stop.id,
-                        stop.accessibility.curbRampSlopeOk === true,
-                      )
-                    }
-                    style={{ marginRight: 6 }}
+                    className="btn btn-primary"
+                    onClick={() => void registerCountry()}
                   >
-                    Toggle Curb Ramp
+                    Register Country
+                  </button>
+                </div>
+                {countryFormFeedback && (
+                  <div className="badge green" style={{ padding: '8px 12px', borderRadius: 6, marginBottom: 12 }}>
+                    {countryFormFeedback}
+                  </div>
+                )}
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Country</th>
+                        <th>Authority</th>
+                        <th>Cities</th>
+                        <th>Stops (Verified %)</th>
+                        <th>Hazards Resolved</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {countriesOverview.map((cnt) => (
+                        <tr key={cnt.countryCode}>
+                          <td>
+                            <strong>{cnt.countryName}</strong> ({cnt.countryCode})
+                          </td>
+                          <td>{cnt.authorityName}</td>
+                          <td>{cnt.registeredCityCount}</td>
+                          <td>
+                            {cnt.totalStops.toLocaleString()} ({cnt.verifiedStopsPct}%)
+                          </td>
+                          <td>{cnt.hazardsResolvedPct}%</td>
+                          <td>
+                            <span className={`badge ${cnt.status === 'active' ? 'green' : 'red'}`}>
+                              {cnt.status}
+                            </span>
+                          </td>
+                          <td className="form-row">
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() => {
+                                setSelectedCountryCode(cnt.countryCode);
+                                setActiveSection('regions');
+                              }}
+                            >
+                              Inspect Regions
+                            </button>
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() =>
+                                void toggleCountryStatus(
+                                  cnt.countryCode,
+                                  cnt.status === 'active' ? 'suspended' : 'active',
+                                )
+                              }
+                            >
+                              {cnt.status === 'active' ? 'Suspend' : 'Activate'}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          )}
+
+          {activeSection === 'regions' &&
+            (sessionUser.role === 'super_admin' || sessionUser.role === 'country_admin') && (
+              <>
+                <section className="panel-card">
+                  <div className="panel-header">
+                    <h2 className="panel-title">
+                      Cross-Region Inclusivity Comparison ({effectiveCountryCode})
+                    </h2>
+                    <span className="badge blue">
+                      {regionsOverview.length} Registered Cities / States / Regions
+                    </span>
+                  </div>
+                  {regionsOverview.length === 0 ? (
+                    <div className="empty-state">
+                      <Inbox size={16} aria-hidden="true" />
+                      <span>
+                        No cities or states registered yet in {effectiveCountryCode}. Search and
+                        register your first region below.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="chart-list">
+                      {regionsOverview.map((reg) => (
+                        <div key={reg.cityId} className="chart-row">
+                          <div className="chart-row-head">
+                            <span>
+                              <strong>{reg.cityName}</strong> · {reg.totalStops} stops ·{' '}
+                              {reg.verifiedStopsPct}% OPD verified · {reg.registeredDriversCount}{' '}
+                              drivers · {reg.openHazardsCount} open hazard(s)
+                            </span>
+                            <span className="badge green">{reg.verifiedStopsPct}% Verified</span>
+                          </div>
+                          <div className="chart-bar-track">
+                            <div
+                              className="chart-bar-fill"
+                              style={{ width: `${Math.max(4, reg.verifiedStopsPct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="panel-card">
+                  <div className="panel-header">
+                    <h2 className="panel-title">
+                      Register City / State / Region &amp; Operator ({effectiveCountryCode} Only)
+                    </h2>
+                  </div>
+                  <div style={{ marginBottom: 12 }}>
+                    <div className="form-row">
+                      <Search size={16} aria-hidden="true" />
+                      <input
+                        aria-label="Search states or cities within country"
+                        className="input-field"
+                        value={placeSearchQuery}
+                        onChange={(e) => setPlaceSearchQuery(e.target.value)}
+                        placeholder={`Search cities or states inside ${effectiveCountryCode} only...`}
+                        style={{ flex: 1, minWidth: 260 }}
+                      />
+                    </div>
+                    {placeCandidates.length > 0 && (
+                      <div className="place-results">
+                        {placeCandidates.map((p) => (
+                          <button
+                            key={p.cityId}
+                            type="button"
+                            className={`place-chip${newRegionCityId === p.cityId ? ' selected' : ''}`}
+                            onClick={() => {
+                              setNewRegionCityId(p.cityId);
+                              setNewRegionCityName(`${p.name}, ${p.regionOrState}`);
+                              setNewRegionLat(String(p.lat));
+                              setNewRegionLon(String(p.lon));
+                            }}
+                          >
+                            <MapPin size={12} aria-hidden="true" />
+                            {p.name} ({p.regionOrState})
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="form-row" style={{ marginBottom: 12 }}>
+                    <input
+                      aria-label="Region City Name"
+                      className="input-field"
+                      value={newRegionCityName}
+                      onChange={(e) => setNewRegionCityName(e.target.value)}
+                      placeholder="City / State / Region Name"
+                      style={{ minWidth: 220 }}
+                    />
+                    <input
+                      aria-label="Operator Name"
+                      className="input-field"
+                      value={newRegionOpName}
+                      onChange={(e) => setNewRegionOpName(e.target.value)}
+                      placeholder="Operator Name"
+                    />
+                    <select
+                      aria-label="Operator Role"
+                      className="input-field"
+                      value={newRegionOpRole}
+                      onChange={(e) =>
+                        setNewRegionOpRole(e.target.value as 'city_operator' | 'opd_auditor')
+                      }
+                    >
+                      <option value="city_operator">City Operator</option>
+                      <option value="opd_auditor">OPD Auditor</option>
+                    </select>
+                    <input
+                      aria-label="Operator PIN"
+                      className="input-field"
+                      value={newRegionOpPin}
+                      onChange={(e) => setNewRegionOpPin(e.target.value)}
+                      placeholder="PIN"
+                      style={{ width: 80 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => void registerRegionAndOperator()}
+                    >
+                      Register City &amp; Operator
+                    </button>
+                  </div>
+                  {regionFormFeedback && (
+                    <div
+                      className="badge green"
+                      style={{ padding: '8px 12px', borderRadius: 6, marginBottom: 12 }}
+                    >
+                      {regionFormFeedback}
+                    </div>
+                  )}
+
+                  {regionsOverview.length > 0 && (
+                    <div className="table-wrap" style={{ marginBottom: 16 }}>
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>City / Region</th>
+                            <th>Stops (OPD Verified)</th>
+                            <th>Routes</th>
+                            <th>Drivers</th>
+                            <th>Operators</th>
+                            <th>Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {regionsOverview.map((reg) => (
+                            <tr key={reg.cityId}>
+                              <td>
+                                <strong>{reg.cityName}</strong>
+                                <br />
+                                <span style={{ fontSize: 11, color: '#64748b' }}>
+                                  {reg.cityId}
+                                </span>
+                              </td>
+                              <td>
+                                {reg.totalStops} ({reg.verifiedStopsPct}%)
+                              </td>
+                              <td>{reg.totalRoutes}</td>
+                              <td>{reg.registeredDriversCount}</td>
+                              <td>{reg.operatorCount}</td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  onClick={() => {
+                                    setCityId(reg.cityId);
+                                    setActiveSection('overview');
+                                  }}
+                                >
+                                  Inspect City
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {regionalOperators.length > 0 && (
+                    <div className="table-wrap">
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Operator ID</th>
+                            <th>Name</th>
+                            <th>Role</th>
+                            <th>Jurisdiction Cities</th>
+                            <th>PIN</th>
+                            <th>Status</th>
+                            <th>Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {regionalOperators.map((op) => (
+                            <tr key={op.userId}>
+                              <td><strong>{op.userId}</strong></td>
+                              <td>{op.name}</td>
+                              <td>{op.role}</td>
+                              <td>{op.allowedCityIds.join(', ')}</td>
+                              <td><code>{op.pin}</code></td>
+                              <td>
+                                <span className={`badge ${op.active ? 'green' : 'red'}`}>
+                                  {op.active ? 'Active' : 'Suspended'}
+                                </span>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  onClick={() => void toggleRegionOperator(op.userId, !op.active)}
+                                >
+                                  {op.active ? 'Suspend' : 'Activate'}
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              </>
+            )}
+
+          {activeSection === 'overview' && (
+            <>
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2 className="panel-title">
+                    Network Coverage &amp; Data Quality ({pack.city.name})
+                  </h2>
+                  <span className="badge blue">
+                    Source: {pack.city.attribution ?? pack.sourceProvenance?.source ?? 'GTFS'}
+                  </span>
+                </div>
+                <div className="kpi-grid">
+                  <div className="kpi-card">
+                    <div className="kpi-label">Operators / Agencies</div>
+                    <div className="kpi-value">{pack.agencies?.[0]?.name ?? 'Transit Agency'}</div>
+                    <div className="kpi-sub">Calendar: active</div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-label">Stops &amp; Coordinates</div>
+                    <div className="kpi-value">
+                      {geoLocatedStopsCount} / {pack.stops.length}
+                    </div>
+                    <div className="kpi-sub">{verifiedStopsCount} OPD-verified</div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-label">Routes &amp; Patterns</div>
+                    <div className="kpi-value">{pack.routes.length} routes</div>
+                    <div className="kpi-sub">{patternCount} directional patterns</div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-label">Live Drivers Online</div>
+                    <div className="kpi-value">{cityLiveDrivers.length}</div>
+                    <div className="kpi-sub">{registeredDrivers.length} registered in city</div>
+                  </div>
+                </div>
+              </section>
+
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2 className="panel-title">UN SDG Impact Summary</h2>
+                  <span className="badge green">City-Scoped + Network Metrics</span>
+                </div>
+                <div className="kpi-grid">
+                  <div className="kpi-card">
+                    <div className="kpi-label">SDG 11.2 Accessible Stops</div>
+                    <div className="kpi-value">{auditedStopPct}% verified</div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-label">SDG 11 Accessible Trips</div>
+                    <div className="kpi-value">
+                      {(metrics.sdg11AccessibleTripsCompleted ?? 0).toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-label">SDG 4 Student Vouchers</div>
+                    <div className="kpi-value">{metrics.sdg4StudentVoucherTrips ?? 0} trips</div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-label">SDG 9 Hazards Resolved</div>
+                    <div className="kpi-value">
+                      {metrics.sdg9HazardsResolved ?? 0} / {metrics.sdg9HazardsReported ?? 0}
+                    </div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-label">SDG 10 Active Profiles</div>
+                    <div className="kpi-value" style={{ fontSize: 15 }}>
+                      Voice {metrics.sdg10ActiveUsersByProfile?.voice_first ?? 0} · Visual{' '}
+                      {metrics.sdg10ActiveUsersByProfile?.visual_haptic ?? 0} · Step-Free{' '}
+                      {metrics.sdg10ActiveUsersByProfile?.step_free ?? 0}
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </>
+          )}
+
+          {activeSection === 'fleet' && (
+            <>
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2 className="panel-title">Live Active Buses ({cityLiveDrivers.length})</h2>
+                  <span className={`badge ${cityLiveDrivers.length > 0 ? 'green' : ''}`}>
+                    {cityLiveDrivers.length > 0 ? 'Streaming Live SSE' : 'Waiting for Drivers'}
+                  </span>
+                </div>
+                {cityLiveDrivers.length === 0 ? (
+                  <div className="empty-state">
+                    <Inbox size={16} aria-hidden="true" />
+                    <span>
+                      No drivers are currently broadcasting in {pack.city.name}. Launch any
+                      registered driver&apos;s phone console below to stream live GPS &amp;
+                      accessibility capabilities.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Driver</th>
+                          <th>Route</th>
+                          <th>Speed / Heading</th>
+                          <th>Driver-Reported Accessibility</th>
+                          <th>Last GPS</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cityLiveDrivers.map((drv) => (
+                          <tr key={drv.driverId}>
+                            <td><strong>{drv.driverId}</strong></td>
+                            <td>
+                              <span className="badge blue">{drv.routeCode}</span>{' '}
+                              {drv.headsign ?? ''}
+                            </td>
+                            <td>
+                              {Math.round(drv.speedKmh)} km/h · {Math.round(drv.headingDeg)}°
+                            </td>
+                            <td>
+                              {drv.accessibility?.wheelchairRamp && (
+                                <span className="badge green">
+                                  <Accessibility size={12} aria-hidden="true" />
+                                  Ramp
+                                </span>
+                              )}{' '}
+                              {drv.accessibility?.lowFloor && (
+                                <span className="badge blue">
+                                  <ArrowDownUp size={12} aria-hidden="true" />
+                                  Low-Floor
+                                </span>
+                              )}{' '}
+                              {drv.accessibility?.audioAnnouncements && (
+                                <span className="badge">
+                                  <Volume2 size={12} aria-hidden="true" />
+                                  Audio
+                                </span>
+                              )}{' '}
+                              {drv.accessibility?.visualDisplay && (
+                                <span className="badge">
+                                  <Monitor size={12} aria-hidden="true" />
+                                  Visual
+                                </span>
+                              )}
+                            </td>
+                            <td>{new Date(drv.updatedAtIso).toLocaleTimeString()}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2 className="panel-title">
+                    Incoming Rider Boarding Requests ({cityBoardingRequests.length})
+                  </h2>
+                </div>
+                {cityBoardingRequests.length === 0 ? (
+                  <div className="empty-state">
+                    <Inbox size={16} aria-hidden="true" />
+                    <span>No active ramp or boarding assistance requests in {pack.city.name}.</span>
+                  </div>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Stop</th>
+                          <th>Driver</th>
+                          <th>Profiles</th>
+                          <th>Note</th>
+                          <th>Time</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cityBoardingRequests.map((req) => (
+                          <tr key={req.id}>
+                            <td><strong>{req.stopName}</strong></td>
+                            <td>{req.driverId ?? 'Nearest Bus'}</td>
+                            <td>{req.profiles.join(', ')}</td>
+                            <td>{req.note ?? '—'}</td>
+                            <td>{new Date(req.createdAtIso).toLocaleTimeString()}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2 className="panel-title">
+                    Bus Driver Registry ({registeredDrivers.length} in {pack.city.name})
+                  </h2>
+                </div>
+                <div className="form-row" style={{ marginBottom: 14 }}>
+                  <input
+                    aria-label="Driver Name"
+                    className="input-field"
+                    value={driverNameInput}
+                    onChange={(e) => setDriverNameInput(e.target.value)}
+                    placeholder="Driver Full Name"
+                  />
+                  <input
+                    aria-label="Driver Phone"
+                    className="input-field"
+                    value={driverPhoneInput}
+                    onChange={(e) => setDriverPhoneInput(e.target.value)}
+                    placeholder="Phone (optional)"
+                    style={{ width: 140 }}
+                  />
+                  <input
+                    aria-label="Vehicle Plate"
+                    className="input-field"
+                    value={driverPlateInput}
+                    onChange={(e) => setDriverPlateInput(e.target.value)}
+                    placeholder="Plate (AA-4512)"
+                    style={{ width: 130 }}
+                  />
+                  <select
+                    aria-label="Assigned Route"
+                    className="input-field"
+                    value={driverRouteInput}
+                    onChange={(e) => setDriverRouteInput(e.target.value)}
+                  >
+                    {pack.routes.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.code} — {r.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    aria-label="Driver PIN"
+                    className="input-field"
+                    value={driverPinInput}
+                    onChange={(e) => setDriverPinInput(e.target.value)}
+                    placeholder="PIN"
+                    style={{ width: 80 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={!apiConnected}
+                    onClick={() => void registerDriver()}
+                  >
+                    Register Bus Driver
+                  </button>
+                </div>
+                {driverFeedback && (
+                  <div
+                    className="badge green"
+                    style={{ padding: '8px 12px', borderRadius: 6, marginBottom: 12 }}
+                  >
+                    {driverFeedback}
+                  </div>
+                )}
+                {registeredDrivers.length === 0 ? (
+                  <div className="empty-state">
+                    <Inbox size={16} aria-hidden="true" />
+                    <span>No drivers registered for {pack.city.name} yet.</span>
+                  </div>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Driver ID</th>
+                          <th>Name</th>
+                          <th>Plate</th>
+                          <th>Assigned Route</th>
+                          <th>PIN</th>
+                          <th>Status</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {registeredDrivers.map((drv) => {
+                          const routeObj = pack.routes.find((r) => r.id === drv.assignedRouteId);
+                          const driverPortalUrl = `http://localhost:8081/?mode=driver&driverId=${encodeURIComponent(drv.driverId)}`;
+                          return (
+                            <tr key={drv.driverId}>
+                              <td><strong>{drv.driverId}</strong></td>
+                              <td>{drv.name}</td>
+                              <td>{drv.vehiclePlate ?? '—'}</td>
+                              <td>
+                                {routeObj
+                                  ? `${routeObj.code} · ${routeObj.name}`
+                                  : (drv.assignedRouteId ?? 'Unassigned')}
+                              </td>
+                              <td><code>{drv.pin}</code></td>
+                              <td>
+                                <span className={`badge ${drv.active ? 'green' : 'red'}`}>
+                                  {drv.active ? 'Active' : 'Suspended'}
+                                </span>
+                              </td>
+                              <td style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  onClick={() => void toggleDriverActive(drv.driverId, !drv.active)}
+                                >
+                                  {drv.active ? 'Suspend' : 'Activate'}
+                                </button>
+                                <a
+                                  href={driverPortalUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="link-action"
+                                >
+                                  Open Driver Phone
+                                  <ExternalLink size={12} aria-hidden="true" />
+                                </a>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+
+          {activeSection === 'stops' && (
+            <section className="panel-card">
+              <div className="panel-header">
+                <h2 className="panel-title">
+                  Audited Transit Stops ({pack.stops.length} in {pack.city.name})
+                </h2>
+                <input
+                  aria-label="Filter stops"
+                  className="input-field"
+                  value={stopSearch}
+                  onChange={(e) => setStopSearch(e.target.value)}
+                  placeholder="Search stops by name..."
+                  style={{ width: 260 }}
+                />
+              </div>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Stop</th>
+                      <th>Wheelchair</th>
+                      <th>Curb Ramp</th>
+                      <th>Tactile Paving</th>
+                      <th>Safety</th>
+                      <th>Provenance</th>
+                      <th>OPD Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredStops.map((stop) => (
+                      <tr key={stop.id}>
+                        <td>
+                          <strong>{stop.name}</strong>
+                          <br />
+                          <span style={{ fontSize: 11, color: '#64748b' }}>
+                            {stop.lat !== null && stop.lon !== null
+                              ? `${stop.lat.toFixed(4)}, ${stop.lon.toFixed(4)}`
+                              : 'GPS unmapped'}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={`badge ${
+                              stop.accessibility.wheelchairBoarding === 'full'
+                                ? 'green'
+                                : stop.accessibility.wheelchairBoarding === 'unaudited'
+                                  ? 'amber'
+                                  : ''
+                            }`}
+                          >
+                            {stop.accessibility.wheelchairBoarding}
+                          </span>
+                        </td>
+                        <td>
+                          {stop.accessibility.curbRampSlopeOk ? 'Pass (<=8%)' : 'No / Unaudited'}
+                        </td>
+                        <td>{stop.accessibility.tactilePavingStatus}</td>
+                        <td>
+                          {stop.accessibility.safetyRating === 'unaudited'
+                            ? 'Unaudited'
+                            : `${stop.accessibility.safetyRating}/5`}
+                        </td>
+                        <td style={{ fontSize: 12, color: '#475569' }}>
+                          {stop.accessibility.opdVerified ? 'OPD-verified' : 'Unaudited'}
+                        </td>
+                        <td>
+                          <div className="form-row">
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() =>
+                                void toggleCurbRamp(
+                                  stop.id,
+                                  stop.accessibility.curbRampSlopeOk === true,
+                                )
+                              }
+                            >
+                              Toggle Ramp
+                            </button>
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() =>
+                                void cycleTactilePaving(
+                                  stop.id,
+                                  stop.accessibility.tactilePavingStatus,
+                                )
+                              }
+                            >
+                              Cycle Tactile
+                            </button>
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() =>
+                                void cycleWheelchairBoarding(
+                                  stop.id,
+                                  stop.accessibility.wheelchairBoarding,
+                                )
+                              }
+                            >
+                              Cycle Wheelchair
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {activeSection === 'routes' && (
+            <>
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2 className="panel-title">
+                    Reported Accessibility Hazards ({pack.hazards.length})
+                  </h2>
+                </div>
+                {hazardConflictNotice && (
+                  <div role="alert" className="badge amber" style={{ padding: 10, marginBottom: 12 }}>
+                    {hazardConflictNotice}
+                  </div>
+                )}
+                {pack.hazards.length === 0 ? (
+                  <div className="empty-state">
+                    <CheckCircle2 size={16} aria-hidden="true" />
+                    <span>No active accessibility hazards reported in {pack.city.name}.</span>
+                  </div>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Category</th>
+                          <th>Description</th>
+                          <th>Status</th>
+                          <th>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pack.hazards.map((h) => (
+                          <tr key={h.id}>
+                            <td><strong>{h.category.replace(/_/g, ' ')}</strong></td>
+                            <td>{h.description}</td>
+                            <td>
+                              <span className={`badge ${h.status === 'resolved' ? 'green' : 'amber'}`}>
+                                {h.status}
+                              </span>
+                            </td>
+                            <td>
+                              <div className="form-row">
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  onClick={() => void updateHazardStatus(h.id, 'opd_verified')}
+                                >
+                                  Verify
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-primary"
+                                  onClick={() => void updateHazardStatus(h.id, 'resolved')}
+                                >
+                                  Resolve
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2 className="panel-title">Transit Routes &amp; Live ETAs ({pack.routes.length})</h2>
+                </div>
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Code</th>
+                        <th>Route</th>
+                        <th>Mode</th>
+                        <th>Directions</th>
+                        <th>Floor</th>
+                        <th>Audio Alerts</th>
+                        <th>Live ETA</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pack.routes.slice(0, 40).map((route) => {
+                        const eta = etaByRoute.get(route.id);
+                        return (
+                          <tr key={route.id}>
+                            <td><strong>{route.code}</strong></td>
+                            <td>{route.name}</td>
+                            <td>{route.mode}</td>
+                            <td>{route.patterns?.length || 1} dir</td>
+                            <td>{route.vehicleAccessibility.floorType}</td>
+                            <td>
+                              {route.vehicleAccessibility.audioStopAnnouncements ? 'Yes' : 'No'}
+                            </td>
+                            <td>
+                              {eta
+                                ? `${eta.minutesAway} min (${eta.dataSource})`
+                                : 'Scheduled'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          )}
+
+          {activeSection === 'subsidies' && (
+            <>
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2 className="panel-title">
+                    Simulated Payments &amp; Voucher Ledger ({pack.city.currency})
+                  </h2>
+                  <span className="badge amber">SimulatedProvider</span>
+                </div>
+                <div className="kpi-grid" style={{ marginBottom: 14 }}>
+                  <div className="kpi-card">
+                    <div className="kpi-label">Subsidy Cost / Trip</div>
+                    <div className="kpi-value">
+                      {voucherState.metrics.subsidyCostPerTripEtb} {pack.city.currency}
+                    </div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-label">Subsidy Cost / Rider / Mo</div>
+                    <div className="kpi-value">
+                      {voucherState.metrics.subsidyCostPerRiderPerMonthEtb} {pack.city.currency}
+                    </div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-label">Total Redeemed Trips</div>
+                    <div className="kpi-value">{voucherState.metrics.totalRedeemedTrips}</div>
+                  </div>
+                </div>
+                <div className="form-row" style={{ marginBottom: 12 }}>
+                  <input
+                    aria-label="Voucher Rider ID"
+                    className="input-field"
+                    value={riderIdInput}
+                    onChange={(e) => setRiderIdInput(e.target.value)}
+                    placeholder="Rider ID"
+                  />
+                  <select
+                    aria-label="Eligibility Tier"
+                    className="input-field"
+                    value={tierInput}
+                    onChange={(e) => setTierInput(e.target.value as EligibilityTier)}
+                  >
+                    <option value="person_with_disability">person_with_disability (75%)</option>
+                    <option value="elderly">elderly (50%)</option>
+                    <option value="student">student (50%)</option>
+                    <option value="general">general (0%)</option>
+                  </select>
+                  <input
+                    aria-label="Voucher Amount"
+                    className="input-field"
+                    value={amountInput}
+                    onChange={(e) => setAmountInput(e.target.value)}
+                    style={{ width: 90 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => void issueVoucher()}
+                  >
+                    Issue Simulated Voucher
+                  </button>
+                </div>
+                {voucherState.vouchers.length > 0 && (
+                  <div className="table-wrap" style={{ marginBottom: 12 }}>
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Rider</th>
+                          <th>Tier</th>
+                          <th>Balance</th>
+                          <th>Monthly Cap</th>
+                          <th>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {voucherState.vouchers.map((v) => (
+                          <tr key={v.id}>
+                            <td>{v.riderId}</td>
+                            <td>{v.tier}</td>
+                            <td>{v.balanceEtb} {pack.city.currency}</td>
+                            <td>{v.subsidyUsedThisMonthEtb} / {v.monthlyCapEtb}</td>
+                            <td>
+                              <button
+                                type="button"
+                                className="btn"
+                                onClick={() => void redeemSampleTrip(v.riderId)}
+                              >
+                                Simulate Trip Redemption
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {voucherState.ledger.length === 0 ? (
+                  <div className="empty-state">
+                    <Inbox size={16} aria-hidden="true" />
+                    <span>No voucher ledger entries recorded yet.</span>
+                  </div>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Type</th>
+                          <th>Rider</th>
+                          <th>Subsidy</th>
+                          <th>Net</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {voucherState.ledger.map((l) => (
+                          <tr key={l.id}>
+                            <td>{l.type}</td>
+                            <td>{l.riderId}</td>
+                            <td>{l.subsidyEtb} {pack.city.currency}</td>
+                            <td>{l.riderPaidEtb} {pack.city.currency}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2 className="panel-title">
+                    Interactive 3GPP USSD Simulator ({pack.city.name})
+                  </h2>
+                  <span className="badge blue">
+                    {ussdMeta
+                      ? `${ussdMeta.encoding ?? 'GSM-7'} · Page ${(ussdMeta.pageIndex ?? 0) + 1}/${ussdMeta.totalPages ?? 1} · ${ussdMeta.step ?? ''}`
+                      : 'GSM-7 / UCS-2'}
+                  </span>
+                </div>
+                <pre
+                  style={{
+                    background: 'var(--bg-canvas)',
+                    border: '1px solid var(--border-hairline)',
+                    padding: 14,
+                    borderRadius: 'var(--radius-sm)',
+                    whiteSpace: 'pre-wrap',
+                    minHeight: 72,
+                    color: 'var(--ink-primary)',
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: 13,
+                    margin: '0 0 12px',
+                  }}
+                >
+                  {ussdOutput ?? `Click "Dial *889#" to test ${pack.city.name} USSD menus.`}
+                </pre>
+                <div className="form-row">
+                  <input
+                    aria-label="USSD reply input"
+                    className="input-field"
+                    value={ussdInput}
+                    onChange={(e) => setUssdInput(e.target.value)}
+                    placeholder={`Enter 1/2/3 or stop (e.g. ${sampleStopName})`}
+                    style={{ flex: 1, minWidth: 200 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => void sendUssdCommand(undefined, false)}
+                  >
+                    Send
                   </button>
                   <button
                     type="button"
-                    disabled={!apiConnected}
-                    onClick={() =>
-                      void cycleTactilePaving(stop.id, stop.accessibility.tactilePavingStatus)
-                    }
-                    style={{ marginRight: 6 }}
+                    className="btn"
+                    onClick={() => void sendUssdCommand('', true)}
                   >
-                    Cycle Tactile
+                    Dial *889# (USSD)
                   </button>
                   <button
                     type="button"
-                    disabled={!apiConnected}
-                    onClick={() =>
-                      void cycleWheelchairBoarding(stop.id, stop.accessibility.wheelchairBoarding)
-                    }
+                    className="btn"
+                    onClick={() => void sendUssdCommand('1', false)}
                   >
-                    Cycle Wheelchair
+                    1: Route
                   </button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void sendUssdCommand('9', false)}
+                  >
+                    9: Next Page
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void sendUssdCommand('0', true)}
+                  >
+                    Reset
+                  </button>
+                </div>
+              </section>
+            </>
+          )}
 
-      <h2>Transit Routes &amp; Live ETAs ({pack.routes.length})</h2>
-      <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', marginBottom: 24 }}>
-        <thead>
-          <tr style={{ borderBottom: '2px solid #0f172a' }}>
-            <th style={{ padding: 8 }}>Code</th>
-            <th style={{ padding: 8 }}>Route</th>
-            <th style={{ padding: 8 }}>Mode</th>
-            <th style={{ padding: 8 }}>Directions</th>
-            <th style={{ padding: 8 }}>Floor</th>
-            <th style={{ padding: 8 }}>Audio Alerts</th>
-            <th style={{ padding: 8 }}>Live ETA</th>
-          </tr>
-        </thead>
-        <tbody>
-          {pack.routes.slice(0, 25).map((route) => {
-            const eta = etas.find((e) => e.routeId === route.id);
-            return (
-              <tr key={route.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                <td style={{ padding: 8, fontWeight: 700 }}>{route.code}</td>
-                <td style={{ padding: 8 }}>{route.name}</td>
-                <td style={{ padding: 8 }}>{route.mode}</td>
-                <td style={{ padding: 8 }}>{route.patterns?.length ?? 1}</td>
-                <td style={{ padding: 8 }}>{route.vehicleAccessibility.floorType}</td>
-                <td style={{ padding: 8 }}>
-                  {route.vehicleAccessibility.audioStopAnnouncements ? 'Yes' : 'App-assisted'}
-                </td>
-                <td style={{ padding: 8 }}>
-                  {eta ? `${eta.minutesAway} min (${eta.confidence})` : `${route.headwayMinutes}m headway`}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+          {activeSection === 'system' && (
+            <>
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2 className="panel-title">Admin Security &amp; Session Scope</h2>
+                </div>
+                <div className="form-row">
+                  <label htmlFor="admin-token-input" style={{ fontSize: 13, fontWeight: 700 }}>
+                    Override Token (Optional):
+                  </label>
+                  <input
+                    id="admin-token-input"
+                    type="password"
+                    className="input-field"
+                    value={adminToken}
+                    onChange={(e) => setAdminToken(e.target.value)}
+                    placeholder="Optional IM_ADMIN_TOKEN"
+                    style={{ width: 240 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => void loadData(cityId)}
+                  >
+                    Verify &amp; Refresh Live Data
+                  </button>
+                </div>
+                <p className="mono-label" style={{ marginTop: 12, marginBottom: 0 }}>
+                  Signed in as <strong>{sessionUser.userId}</strong> ({sessionUser.role}) · WCAG
+                  touch target standard: 48dp · Zero PII on telemetry spans.
+                </p>
+              </section>
 
-      <h2>Reported Accessibility Hazards ({pack.hazards.length})</h2>
-      {pack.hazards.map((hazard) => (
-        <div key={hazard.id} style={{ padding: 12, border: '1px solid #e2e8f0', borderRadius: 8, marginBottom: 8 }}>
-          <strong>{hazard.category.replace('_', ' ')}</strong> — {hazard.status}
-          <p style={{ margin: '4px 0 8px' }}>{hazard.description}</p>
-          <button
-            type="button"
-            disabled={!apiConnected}
-            onClick={() => void updateHazardStatus(hazard.id, 'opd_verified')}
-            style={{ marginRight: 8 }}
-          >
-            Verify (OPD)
-          </button>
-          <button
-            type="button"
-            disabled={!apiConnected}
-            onClick={() => void updateHazardStatus(hazard.id, 'resolved')}
-          >
-            Mark Resolved
-          </button>
-        </div>
-      ))}
-
-      <h2>Simulated Payments &amp; Voucher Ledger (Simulated payments)</h2>
-      <p style={{ fontSize: 13, color: '#475569' }}>
-        <strong>Simulated payments:</strong> Uses <code>SimulatedProvider</code> only (no live Telebirr or bank transfers). Concession rates and monthly caps are ASSUMPTION values.
-      </p>
-
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8 }}>
-          <strong>Subsidy Cost / Trip</strong>
-          <div>{voucherState.metrics.subsidyCostPerTripEtb} {pack.city.currency}</div>
-        </div>
-        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8 }}>
-          <strong>Subsidy Cost / Rider / Month</strong>
-          <div>{voucherState.metrics.subsidyCostPerRiderPerMonthEtb} {pack.city.currency}</div>
-        </div>
-        <div style={{ padding: 12, border: '1px solid #cbd5e1', borderRadius: 8 }}>
-          <strong>Total Redeemed Trips</strong>
-          <div>{voucherState.metrics.totalRedeemedTrips}</div>
-        </div>
+              {telemetrySummary.length > 0 && (
+                <section className="panel-card">
+                  <div className="panel-header">
+                    <h2 className="panel-title">
+                      Multi-Tenant OpenLIT / OpenTelemetry SLA (Zero PII)
+                    </h2>
+                  </div>
+                  <div className="kpi-grid">
+                    {telemetrySummary.map((tenant) => (
+                      <div key={tenant.cityId} className="kpi-card">
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <strong style={{ fontSize: 13 }}>{tenant.cityId}</strong>
+                          <span className={`badge ${tenant.sseHealthy ? 'green' : 'amber'}`}>
+                            {tenant.sseHealthy ? 'SSE HEALTHY' : 'DEGRADED'}
+                          </span>
+                        </div>
+                        <div className="kpi-sub" style={{ marginTop: 6 }}>
+                          p95 Latency: <strong>{tenant.p95LatencyMs} ms</strong> ({tenant.spanCount}{' '}
+                          spans)
+                        </div>
+                        <div className="kpi-sub">
+                          &lt;50ms Fallback Rate: <strong>{tenant.offlineFallbackRatePct}%</strong>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+        </main>
       </div>
-
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
-        <input
-          aria-label="Rider ID"
-          value={riderIdInput}
-          onChange={(e) => setRiderIdInput(e.target.value)}
-          placeholder="Rider ID"
-          style={{ padding: 6 }}
-        />
-        <select
-          aria-label="Eligibility Tier"
-          value={tierInput}
-          onChange={(e) => setTierInput(e.target.value as EligibilityTier)}
-          style={{ padding: 6 }}
-        >
-          <option value="person_with_disability">person_with_disability (75% ASSUMPTION)</option>
-          <option value="student">student (50% ASSUMPTION)</option>
-          <option value="caregiver_companion">caregiver_companion (100% ASSUMPTION)</option>
-        </select>
-        <input
-          aria-label={`Voucher Amount ${pack.city.currency}`}
-          value={amountInput}
-          onChange={(e) => setAmountInput(e.target.value)}
-          placeholder={pack.city.currency}
-          style={{ padding: 6, width: 90 }}
-        />
-        <button
-          type="button"
-          disabled={!apiConnected}
-          onClick={() => void issueVoucher()}
-          style={{ padding: '6px 12px' }}
-        >
-          Issue Simulated Voucher
-        </button>
-      </div>
-
-      {voucherState.vouchers.length > 0 && (
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', marginBottom: 16 }}>
-          <thead>
-            <tr style={{ borderBottom: '2px solid #0f172a' }}>
-              <th style={{ padding: 8 }}>Rider</th>
-              <th style={{ padding: 8 }}>Tier</th>
-              <th style={{ padding: 8 }}>Balance</th>
-              <th style={{ padding: 8 }}>Monthly Cap Used</th>
-              <th style={{ padding: 8 }}>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {voucherState.vouchers.map((v) => (
-              <tr key={v.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                <td style={{ padding: 8 }}>{v.riderId}</td>
-                <td style={{ padding: 8 }}>{v.tier}</td>
-                <td style={{ padding: 8 }}>{v.balanceEtb} {v.currency ?? pack.city.currency}</td>
-                <td style={{ padding: 8 }}>
-                  {v.subsidyUsedThisMonthEtb} / {v.monthlyCapEtb} {v.currency ?? pack.city.currency}
-                </td>
-                <td style={{ padding: 8 }}>
-                  <button
-                    type="button"
-                    disabled={!apiConnected}
-                    onClick={() => void redeemSampleTrip(v.riderId)}
-                  >
-                    Simulate 10 {v.currency ?? pack.city.currency} Trip
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-
-      <h3>Ledger Entries ({voucherState.ledger.length})</h3>
-      {voucherState.ledger.slice(0, 10).map((entry) => (
-        <div key={entry.id} style={{ fontSize: 13, padding: '6px 0', borderBottom: '1px solid #f1f5f9' }}>
-          [{entry.type}] {entry.riderId} ({entry.tier}) · Amount: {entry.amountEtb} {entry.currency ?? pack.city.currency} ·
-          Subsidy: {entry.subsidyEtb} {entry.currency ?? pack.city.currency} · Rider paid: {entry.riderPaidEtb} {entry.currency ?? pack.city.currency} ·{' '}
-          <em>{entry.provider}</em>
-        </div>
-      ))}
-    </main>
+    </div>
   );
 }
+
+export default App;

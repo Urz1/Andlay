@@ -7,14 +7,21 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc --noEmit",
+    "test": "tsc src/commandCenterHelpers.ts --outDir .test-dist --module es2022 --moduleResolution bundler --target es2022 --skipLibCheck --esModuleInterop && echo '{\"type\":\"module\"}' > .test-dist/package.json && node --test src/__tests__/adminCommandCenter.test.mjs",
+    "test:visual": "playwright test",
+    "test:visual:update": "playwright test --update-snapshots",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
     "@inclusive-mobility/shared": "workspace:*",
+    "lucide-react": "^1.89.0",
     "react": "19.0.0",
     "react-dom": "19.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/react": "~19.0.10",
     "@types/react-dom": "~19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
