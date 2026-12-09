@@ -437,7 +437,17 @@ export async function fetchDriverBoardingRequests(
 export interface AssistantChatResponse {
   reply: string;
   source: 'ollama' | 'deterministic_fallback';
+  /** Present when the server answered without the model (e.g. 'budget_exceeded', 'skip_llm'). */
+  fallbackReason?: string;
   model?: string;
+  toolNames?: string[];
+  /** Structured answer: spokenSummary is empty for the deaf/hard-of-hearing profile. */
+  agent?: {
+    spokenSummary: string;
+    visualCard: { title: string; subtitle: string; routeCode?: string; accessibilityStatus?: string };
+    cognitiveSteps?: Array<{ stepNumber: number; title: string; instruction: string }>;
+    activeAlerts: string[];
+  };
   plan?: PlannedTrip | null;
   approachingBuses?: ApproachingBusNotice[];
   liveBuses?: LiveBusMarker[];
@@ -450,6 +460,8 @@ export async function askAssistantOnlineFirst(params: {
   language: string;
   lat?: number;
   lon?: number;
+  /** Ephemeral conversation id (no personal data) so follow-ups like "repeat" keep context. */
+  sessionId?: string;
 }): Promise<AssistantChatResponse | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 16_000);

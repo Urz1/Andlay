@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SAMPLE_CITY_PACKS } from '@inclusive-mobility/shared';
-import { isAgentFallbackSignal, OllamaPool } from '../agent/ollamaPool.js';
-import { DEFAULT_AGENT_BUDGET_MS, runOllamaAssistantChat } from '../assistant.js';
+import { OllamaPool } from '../agent/ollamaPool.js';
+import { EXECUTOR_BUDGET_MS, runOpenClawAgentLoop } from '../agent/executor.js';
 
 test('OllamaPool fails over from 503/OOM primary node to secondary node and enforces circuit breaker + cooldown', async () => {
   let primaryCalls = 0;
@@ -75,8 +75,8 @@ test('OllamaPool fails over from 503/OOM primary node to secondary node and enfo
   assert.equal(recovered[0].healthy, true);
 });
 
-test('runOllamaAssistantChat enforces 16s default budget and returns AgentFallbackSignal on timeout', async () => {
-  assert.equal(DEFAULT_AGENT_BUDGET_MS, 16_000);
+test('agent loop enforces the 16s default budget and answers deterministically when Ollama stalls', async () => {
+  assert.equal(EXECUTOR_BUDGET_MS, 16_000);
 
   const stalledFetch = ((_input: string | URL | Request, init?: RequestInit) =>
     new Promise<Response>((_resolve, reject) => {
@@ -90,20 +90,23 @@ test('runOllamaAssistantChat enforces 16s default budget and returns AgentFallba
     fetchImpl: stalledFetch,
   });
 
-  const outcome = await runOllamaAssistantChat({
+  const outcome = await runOpenClawAgentLoop({
     pack: SAMPLE_CITY_PACKS['addis-central-spine'],
-    etas: [],
-    liveDrivers: new Map(),
     message: 'Take me to Megenagna',
     profiles: ['voice_first'],
     language: 'en',
+    toolCtx: {
+      getCityPack: (id) => SAMPLE_CITY_PACKS[id],
+      liveDrivers: new Map(),
+      hazardStore: [],
+      outboxQueue: [],
+    },
     pool,
     budgetMs: 40,
   });
 
-  assert.equal(isAgentFallbackSignal(outcome), true);
-  if (isAgentFallbackSignal(outcome)) {
-    assert.equal(outcome.reason, 'budget_exceeded');
-    assert.ok(outcome.elapsedMs >= 30);
-  }
+  assert.equal(outcome.response.fallbackTriggered, true);
+  assert.equal(outcome.fallbackReason, 'budget_exceeded');
+  assert.ok(outcome.response.spokenSummary.length > 0, 'rider still gets an answer');
+  assert.ok(outcome.response.latencyMs >= 30);
 });

@@ -11,6 +11,7 @@ import {
   filterRoutesForProfiles,
   findNearbyStops,
   getRoutePatterns,
+  findApproachingBusesForStop,
   GovernanceCountrySchema,
   GovernanceRoleSchema,
   HazardReportSchema,
@@ -39,7 +40,6 @@ import {
   type RegisteredDriver,
   type RegisteredVehicle,
 } from '@inclusive-mobility/shared';
-import { runOllamaAssistantChat } from './assistant.js';
 import {
   canPerformAdminAction,
   isCityAllowedForClaims,
@@ -59,7 +59,14 @@ import {
   searchPlacesWithinCountry,
 } from './governance.js';
 import { AutonomousAgentWatcher } from './agent/autonomousWatcher.js';
-import { isAgentFallbackSignal, type OllamaPool } from './agent/ollamaPool.js';
+import { runOpenClawAgentLoop } from './agent/executor.js';
+import type { OllamaPool } from './agent/ollamaPool.js';
+import {
+  AGENT_TOOL_DEFINITIONS,
+  computeLiveBusesForRider,
+  executeOpenClawTool,
+  type ToolExecutionContext,
+} from './agent/tools/index.js';
 import { sanitizeAgentInput } from './agent/sanitizer.js';
 import { CentralPolicyStore } from './policyStore.js';
 import { getCityPack, loadApiState, saveApiState } from './store.js';
@@ -83,6 +90,8 @@ export interface AppServerOptions {
   policyManifestPath?: string;
   ussdSessionTtlMs?: number;
   watcherPool?: OllamaPool;
+  /** Ollama pool for the rider assistant (tests inject a mock; defaults to env-configured nodes). */
+  assistantPool?: OllamaPool;
 }
 
 function sendJson(
@@ -315,6 +324,25 @@ export function createAppServer(options: AppServerOptions = {}) {
     void autonomousWatcher.onCorridorHazard(hazard);
   };
   const paymentProvider = new SimulatedProvider();
+  const agentOutboxQueue: ToolExecutionContext['outboxQueue'] = [];
+  const buildAgentToolCtx = (extra: Partial<ToolExecutionContext> = {}): ToolExecutionContext => ({
+    getCityPack: (cid) => getCityPack(state, cid),
+    liveDrivers,
+    hazardStore,
+    outboxQueue: agentOutboxQueue,
+    sharedBeacons: sharedTripBeacons,
+    onHazardReported: (hazard) => {
+      persist();
+      emitAdminEvent('hazard_created', hazard);
+      emitRiderHazardEvent(hazard);
+    },
+    ...extra,
+  });
+  const buildEtasForPack = (pack: NonNullable<ReturnType<typeof getCityPack>>) =>
+    pack.routes.map((route) => {
+      const stopId = getRoutePatterns(route)[0]?.stopIds[0] ?? route.stopIds[0];
+      return buildEtaEstimate({ route, stopId, isDemo: Boolean(pack.city.demo) });
+    });
   const crowdBeaconStore = new Map<
     string,
     { minutesAway: number; updatedAtMs: number }
@@ -2010,9 +2038,67 @@ export function createAppServer(options: AppServerOptions = {}) {
       return;
     }
 
+    if (req.method === 'GET' && path === '/v1/agent/tools') {
+      sendJson(res, 200, { tools: AGENT_TOOL_DEFINITIONS });
+      return;
+    }
+
+    const agentToolMatch = path.match(/^\/v1\/agent\/tools\/([a-z_]+)$/);
+    if (req.method === 'POST' && agentToolMatch) {
+      const body = (await readJsonBody(req).catch(() => ({}))) as {
+        cityId?: string;
+        args?: Record<string, unknown>;
+        lat?: number;
+        lon?: number;
+        profiles?: AccessibilityProfile[];
+      };
+      const toolName = agentToolMatch[1];
+      const cityId = body.cityId?.trim();
+      if (!cityId) {
+        sendJson(res, 400, {
+          ok: false,
+          tool: toolName,
+          error: 'validation_error',
+          message: 'cityId is required',
+        });
+        return;
+      }
+      const pack = getCityPack(state, cityId);
+      if (!pack) {
+        sendJson(res, 404, {
+          ok: false,
+          tool: toolName,
+          error: 'not_found',
+          message: `CityPack "${cityId}" not found`,
+        });
+        return;
+      }
+      const hasGps = typeof body.lat === 'number' && typeof body.lon === 'number';
+      const result = executeOpenClawTool(
+        toolName,
+        { ...(body.args ?? {}) },
+        buildAgentToolCtx({
+          tenantCityId: cityId,
+          defaultProfile: body.profiles?.[0] ?? 'voice_first',
+          etasByCity: new Map([[cityId, buildEtasForPack(pack)]]),
+          ...(hasGps ? { rider: { lat: body.lat!, lon: body.lon! } } : {}),
+        }),
+      );
+      const status = result.ok
+        ? 200
+        : result.error === 'not_found'
+          ? 404
+          : result.error === 'tenant_isolation_violation'
+            ? 403
+            : result.error === 'unknown_tool'
+              ? 404
+              : 400;
+      sendJson(res, status, result);
+      return;
+    }
+
     if (req.method === 'POST' && path === '/v1/assistant/chat') {
       const reqStartMs = Date.now();
-      const traceCtx = createTraceContext();
       const body = (await readJsonBody(req)) as {
         cityId?: string;
         message?: string;
@@ -2020,9 +2106,14 @@ export function createAppServer(options: AppServerOptions = {}) {
         language?: string;
         lat?: number;
         lon?: number;
+        sessionId?: string;
         skipLlm?: boolean;
       };
-      const cityId = body.cityId?.trim() || 'addis-central-spine';
+      const cityId = body.cityId?.trim();
+      if (!cityId) {
+        sendJson(res, 400, { error: 'cityId is required' });
+        return;
+      }
       const pack = getCityPack(state, cityId);
       if (!pack) {
         sendJson(res, 404, { error: 'CityPack not found' });
@@ -2033,74 +2124,71 @@ export function createAppServer(options: AppServerOptions = {}) {
         sendJson(res, 400, { error: 'message is required' });
         return;
       }
-      const {
-        sanitizedText: message,
-        piiRedacted,
-        injectionStripped,
-      } = sanitizeAgentInput(rawMessage);
+      const { sanitizedText: message, piiRedacted, injectionStripped } = sanitizeAgentInput(rawMessage);
       const profiles: AccessibilityProfile[] =
-        Array.isArray(body.profiles) && body.profiles.length > 0
-          ? body.profiles
-          : ['voice_first'];
-      const etas = pack.routes.map((route) => {
-        const stopId = getRoutePatterns(route)[0]?.stopIds[0] ?? route.stopIds[0];
-        return buildEtaEstimate({ route, stopId, isDemo: Boolean(pack.city.demo) });
-      });
+        Array.isArray(body.profiles) && body.profiles.length > 0 ? body.profiles : ['voice_first'];
+      const language = body.language ?? 'en';
+      const hasGps =
+        typeof body.lat === 'number' &&
+        Number.isFinite(body.lat) &&
+        typeof body.lon === 'number' &&
+        Number.isFinite(body.lon);
+      const etas = buildEtasForPack(pack);
 
-      const llmResult = body.skipLlm
-        ? null
-        : await runOllamaAssistantChat({
-            pack,
-            etas,
-            liveDrivers,
-            message,
-            profiles,
-            language: body.language ?? 'en',
-            lat: body.lat,
-            lon: body.lon,
-            traceContext: traceCtx,
-          });
-
-      if (llmResult && !isAgentFallbackSignal(llmResult)) {
-        const reqEndMs = Date.now();
-        recordTelemetrySpan({
-          traceId: traceCtx.traceId,
-          spanId: traceCtx.rootSpanId,
-          name: 'assistant.chat',
-          startTimeMs: reqStartMs,
-          endTimeMs: reqEndMs,
-          durationMs: reqEndMs - reqStartMs,
-          status: 'OK',
-          attributes: {
-            'tenant.city_id': cityId,
-            'accessibility_profile': profiles[0] ?? 'voice_first',
-            'accessibility.profiles': profiles.join(','),
-            'routine_stage': llmResult.plan ? 'route_assessed' : 'intent_parsed',
-            'llm.model': llmResult.model,
-            'agent.source': 'ollama',
-            'agent.tool_turns': llmResult.toolTurns ?? 1,
-            'fallback_triggered': false,
-            'input.pii_redacted': piiRedacted,
-            'input.injection_stripped': injectionStripped,
-          },
-        });
-        sendJson(res, 200, { ...llmResult, traceId: traceCtx.traceId });
-        return;
-      }
-
-      const fallbackSignal = isAgentFallbackSignal(llmResult) ? llmResult : null;
-
-      const parsed = parseTransitIntent(message, pack.city.stopAliases);
-      const plan = planAccessibleTrip({
+      // One path for every client: the OpenClaw executor with the shared tool registry.
+      // It falls back to a deterministic answer if Ollama is slow, down, or skipped.
+      const run = await runOpenClawAgentLoop({
         pack,
+        message,
         profiles,
-        originQuery: parsed.originQuery,
-        destinationQuery: parsed.destinationQuery,
+        language,
+        sessionId: body.sessionId?.trim() || undefined,
+        skipLlm: body.skipLlm,
+        pool: options.assistantPool,
+        toolCtx: buildAgentToolCtx({
+          tenantCityId: cityId,
+          defaultProfile: profiles[0],
+          etasByCity: new Map([[cityId, etas]]),
+          ...(hasGps ? { rider: { lat: body.lat!, lon: body.lon! } } : {}),
+        }),
       });
+      const agent = run.response;
+      const usedFallback = agent.fallbackTriggered;
+
+      // Map-friendly extras for the mobile app, derived from what the agent actually asked for.
+      const routeCall = run.toolTrace.find((t) => t.tool === 'find_accessible_routes');
+      const parsedIntent = parseTransitIntent(message, pack.city.stopAliases);
+      const originQuery =
+        typeof routeCall?.args.originQuery === 'string'
+          ? routeCall.args.originQuery
+          : parsedIntent.originQuery;
+      const destinationQuery =
+        typeof routeCall?.args.destinationQuery === 'string'
+          ? routeCall.args.destinationQuery
+          : parsedIntent.destinationQuery;
+      const plan = planAccessibleTrip({ pack, profiles, originQuery, destinationQuery });
+      const refStop = plan.stops.find((s) => s.lat !== null && s.lon !== null);
+      const liveBuses = computeLiveBusesForRider(
+        liveDrivers,
+        cityId,
+        hasGps ? body.lat : refStop?.lat ?? undefined,
+        hasGps ? body.lon : refStop?.lon ?? undefined,
+      );
+      const approachingBuses = findApproachingBusesForStop({
+        pack,
+        originStopId: plan.stops[0]?.id,
+        originQuery,
+        destinationQuery,
+        etas,
+        profiles,
+        limit: 4,
+      });
+
+      const traceId = createTraceContext().traceId;
       const reqEndMs = Date.now();
       recordTelemetrySpan({
-        traceId: traceCtx.traceId,
-        spanId: traceCtx.rootSpanId,
+        traceId,
+        spanId: `${traceId.slice(0, 12)}-chat`,
         name: 'assistant.chat',
         startTimeMs: reqStartMs,
         endTimeMs: reqEndMs,
@@ -2110,22 +2198,30 @@ export function createAppServer(options: AppServerOptions = {}) {
           'tenant.city_id': cityId,
           'accessibility_profile': profiles[0] ?? 'voice_first',
           'accessibility.profiles': profiles.join(','),
-          'routine_stage': plan.route ? 'route_assessed' : 'fallback_guidance',
-          'llm.model': 'deterministic_fallback',
-          'agent.source': 'deterministic_fallback',
-          'agent.tool_turns': 0,
-          'fallback_triggered': true,
-          'fallback_reason': fallbackSignal?.reason ?? 'skip_llm',
+          'routine_stage': plan.route ? 'route_assessed' : 'intent_parsed',
+          'agent.source': usedFallback ? 'deterministic_fallback' : 'ollama',
+          'agent.tool_turns': run.turnsUsed,
+          'agent.tools_called': agent.toolCallsExecuted.join(','),
+          'fallback_triggered': usedFallback,
+          'fallback_reason': run.fallbackReason,
           'input.pii_redacted': piiRedacted,
           'input.injection_stripped': injectionStripped,
         },
       });
+
       sendJson(res, 200, {
-        source: 'deterministic_fallback',
-        fallbackReason: fallbackSignal?.reason ?? 'skip_llm',
-        reply: plan.guidanceSteps.join(' '),
+        // Backwards-compatible fields used by the mobile client.
+        reply: agent.spokenSummary || `${agent.visualCard.title}. ${agent.visualCard.subtitle}`,
+        source: usedFallback ? 'deterministic_fallback' : 'ollama',
+        ...(usedFallback ? { fallbackReason: run.fallbackReason } : {}),
+        toolTurns: run.turnsUsed,
+        toolNames: agent.toolCallsExecuted,
         plan,
-        traceId: traceCtx.traceId,
+        approachingBuses: approachingBuses.length > 0 ? approachingBuses : undefined,
+        liveBuses: liveBuses.length > 0 ? liveBuses : undefined,
+        // Full structured answer: spoken text (empty for deaf profile), card, steps, alerts.
+        agent,
+        traceId,
       });
       return;
     }

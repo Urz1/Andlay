@@ -15,6 +15,7 @@ import { defaultSessionStore, type EphemeralSessionStore } from './sessionStore.
 import { createTraceContext, recordTelemetrySpan } from '../telemetry.js';
 import {
   executeOpenClawTool,
+  toOllamaToolSchemas,
   type ToolExecutionContext,
   type ToolExecutionResult,
 } from './tools/index.js';
@@ -24,92 +25,7 @@ export type AgentLoopState = 'PLAN' | 'TOOL_CALL' | 'OBSERVE' | 'SYNTHESIZE' | '
 export const MAX_AGENT_TURNS = 3;
 export const EXECUTOR_BUDGET_MS = 16_000;
 
-export const EXECUTOR_TOOL_SCHEMAS = [
-  {
-    type: 'function',
-    function: {
-      name: 'find_accessible_routes',
-      description: 'Plan an accessible route respecting step-free (<8% grade) and direct-only constraints.',
-      parameters: {
-        type: 'object',
-        properties: {
-          cityId: { type: 'string' },
-          originStopId: { type: 'string' },
-          destinationQuery: { type: 'string' },
-          accessibilityProfile: { type: 'string' },
-        },
-        required: ['cityId', 'destinationQuery', 'accessibilityProfile'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'get_approaching_fleet',
-      description: 'Get approaching bus count, low-floor verified count, and nearest bus distance/ETA.',
-      parameters: {
-        type: 'object',
-        properties: {
-          cityId: { type: 'string' },
-          routeIds: { type: 'array', items: { type: 'string' } },
-          stopId: { type: 'string' },
-          accessibilityProfile: { type: 'string' },
-        },
-        required: ['cityId', 'stopId', 'accessibilityProfile'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'report_corridor_hazard',
-      description: 'Queue a barrier hazard into the offline outbox and flag it in local routing state.',
-      parameters: {
-        type: 'object',
-        properties: {
-          cityId: { type: 'string' },
-          stopId: { type: 'string' },
-          hazardType: { type: 'string' },
-          severity: { type: 'string' },
-        },
-        required: ['cityId', 'stopId', 'hazardType'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'trigger_caregiver_beacon',
-      description: 'Generate a time-bounded, PII-free caregiver share token.',
-      parameters: {
-        type: 'object',
-        properties: {
-          cityId: { type: 'string' },
-          routeId: { type: 'string' },
-          currentStopId: { type: 'string' },
-          etaMinutes: { type: 'number' },
-        },
-        required: ['cityId', 'routeId', 'currentStopId', 'etaMinutes'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'resolve_ussd_query',
-      description: 'Resolve a 3GPP UCS2-paginated USSD route and fleet query.',
-      parameters: {
-        type: 'object',
-        properties: {
-          cityId: { type: 'string' },
-          destinationQuery: { type: 'string' },
-          page: { type: 'number' },
-        },
-        required: ['cityId', 'destinationQuery'],
-      },
-    },
-  },
-];
+export const EXECUTOR_TOOL_SCHEMAS = toOllamaToolSchemas();
 
 function stableStringify(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
@@ -290,11 +206,21 @@ function synthesizeFromObservations(params: {
   });
 }
 
+export interface ExecutorToolTrace {
+  tool: string;
+  args: Record<string, unknown>;
+  result: ToolExecutionResult;
+}
+
 export interface ExecutorRunResult {
   response: AgentActionResponse;
   stateHistory: AgentLoopState[];
   turnsUsed: number;
   dedupShortCircuited: boolean;
+  /** Why the deterministic path answered instead of the model ('none' when the model answered). */
+  fallbackReason: string;
+  /** Tools the model called, in order, with their arguments and results. */
+  toolTrace: ExecutorToolTrace[];
 }
 
 export async function runOpenClawAgentLoop(params: {
@@ -307,11 +233,14 @@ export async function runOpenClawAgentLoop(params: {
   budgetMs?: number;
   sessionId?: string;
   sessionStore?: EphemeralSessionStore;
+  /** Skip the model entirely and answer deterministically (offline / low-power mode). */
+  skipLlm?: boolean;
 }): Promise<ExecutorRunResult> {
   const { pack, message, profiles, language } = params;
   const toolCtx: ToolExecutionContext = {
     ...params.toolCtx,
     tenantCityId: params.toolCtx.tenantCityId ?? pack.city.id,
+    defaultProfile: params.toolCtx.defaultProfile ?? profiles[0] ?? 'voice_first',
   };
   const pool = params.pool ?? defaultOllamaPool;
   const budgetMs = params.budgetMs ?? EXECUTOR_BUDGET_MS;
@@ -323,6 +252,7 @@ export async function runOpenClawAgentLoop(params: {
   const stateHistory: AgentLoopState[] = [];
   const toolCallsExecuted: string[] = [];
   const observations: ToolExecutionResult[] = [];
+  const toolTrace: ExecutorToolTrace[] = [];
   const seenToolKeys = new Set<string>();
   let turnsUsed = 0;
   let dedupShortCircuited = false;
@@ -389,7 +319,31 @@ export async function runOpenClawAgentLoop(params: {
     return clean;
   };
 
+  const done = (response: AgentActionResponse): ExecutorRunResult => ({
+    response: finalize(response),
+    stateHistory,
+    turnsUsed,
+    dedupShortCircuited,
+    fallbackReason,
+    toolTrace,
+  });
+
   try {
+    if (params.skipLlm) {
+      fallbackReason = 'skip_llm';
+      stateHistory.push('FALLBACK');
+      return done(
+        buildDeterministicFallback({
+          pack,
+          message,
+          profiles,
+          toolCtx,
+          toolCallsExecuted,
+          startedAtMs,
+        }),
+      );
+    }
+
     for (let turn = 0; turn < MAX_AGENT_TURNS; turn += 1) {
       turnsUsed = turn + 1;
       stateHistory.push('PLAN');
@@ -451,7 +405,7 @@ export async function runOpenClawAgentLoop(params: {
                 startedAtMs,
                 alertNote: turnRes.fallback.detail,
               });
-        return { response: finalize(response), stateHistory, turnsUsed, dedupShortCircuited };
+        return done(response);
       }
 
       const replyMsg = turnRes.message;
@@ -469,7 +423,7 @@ export async function runOpenClawAgentLoop(params: {
           startedAtMs,
           fallbackTriggered: false,
         });
-        return { response: finalize(response), stateHistory, turnsUsed, dedupShortCircuited };
+        return done(response);
       }
 
       for (const tc of toolCalls) {
@@ -489,7 +443,7 @@ export async function runOpenClawAgentLoop(params: {
             startedAtMs,
             fallbackTriggered: false,
           });
-          return { response: finalize(response), stateHistory, turnsUsed, dedupShortCircuited };
+          return done(response);
         }
         seenToolKeys.add(dedupKey);
 
@@ -498,6 +452,7 @@ export async function runOpenClawAgentLoop(params: {
         const result = executeOpenClawTool(fnName, normalizedArgs, toolCtx);
         const toolEndMs = Date.now();
         toolCallsExecuted.push(fnName);
+        toolTrace.push({ tool: fnName, args: normalizedArgs, result });
 
         recordTelemetrySpan({
           traceId: traceCtx.traceId,
@@ -541,10 +496,11 @@ export async function runOpenClawAgentLoop(params: {
         startedAtMs,
         fallbackTriggered: false,
       });
-      return { response: finalize(response), stateHistory, turnsUsed, dedupShortCircuited };
+      return done(response);
     }
 
     stateHistory.push('FALLBACK');
+    fallbackReason = 'max_turns_without_answer';
     const response = buildDeterministicFallback({
       pack,
       message,
@@ -553,7 +509,7 @@ export async function runOpenClawAgentLoop(params: {
       toolCallsExecuted,
       startedAtMs,
     });
-    return { response: finalize(response), stateHistory, turnsUsed, dedupShortCircuited };
+    return done(response);
   } finally {
     clearTimeout(budgetTimer);
   }

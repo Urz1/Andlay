@@ -9,23 +9,22 @@ Use this skill when the user asks to plan an accessible bus/LRT trip, find which
 
 ## Available MCP Tools
 
-When the `inclusive-mobility` MCP server (`apps/api/dist/mcp.js`) is connected, call these tools directly:
+These are the same tools the in-app Ollama agent uses (one shared registry, `AGENT_TOOL_DEFINITIONS`). Every call needs a `cityId` from `list_cities`; pass the rider's `lat`/`lon` when you have a GPS fix and `profiles` (`voice_first`, `visual_haptic`, `step_free`, `cognitive`, `simplified`) so results fit the rider. Results are `{ ok: true, data }` or `{ ok: false, error, message }`; read the message and correct yourself.
 
-1. `list_cities` — Discover supported transit cities (`addis-central-spine`, `kigali`, `nairobi`, etc.) with currency and stop/route counts.
-2. `plan_accessible_trip` — Plan a trip with `cityId`, `originQuery`, `destinationQuery`, `profiles` (`voice_first`, `visual_haptic`, `step_free`, `simplified`), and `preference` (`balanced`, `accessibility`, `safety`, `affordability`, `less_walk`, `fastest`).
-3. `get_live_approaching_buses` — Check live driver GPS positions (`cityId`, `lat`, `lon`, optional `routeCode`), sorted with `headingTowardRider: true` first, returning exact `distanceMeters` and `etaMinutes`.
-4. `find_nearby_stops` — Find stops within `radiusMeters` of `(lat, lon)` with wheelchair boarding status.
-5. `report_accessibility_hazard` — Submit a barrier (`broken_ramp`, `degraded_tactile`, `missing_lighting`, `dangerous_crossing`, `missing_sidewalk`, `unsafe_transfer`, `overcrowding`, `driver_refusal`) for OPD verification.
+1. `list_cities` — Discover supported cities with country, currency and stop/route counts.
+2. `find_accessible_routes` — `destinationQuery` (+ optional `originQuery`). Returns route code, fare, accessibility status and guidance steps.
+3. `get_approaching_fleet` — Live buses heading to the rider: `approachingCount`, `nearestBus` (`distanceFormatted`, `etaMinutes`, `stepFree`, `accessibilitySource` of `verified` / `operator_declared` / `driver_declared`). With the `step_free` profile, buses without a ramp or low floor are excluded.
+4. `find_nearby_stops` — Closest stops with wheelchair-boarding audit status.
+5. `report_corridor_hazard` — `stopId` + `hazardType` (`broken_ramp`, `degraded_tactile`, `missing_lighting`, `dangerous_crossing`, `missing_sidewalk`, `unsafe_transfer`, `overcrowding`, `driver_refusal`).
+6. `trigger_caregiver_beacon` — One-hour, personal-data-free trip share link.
+7. `resolve_ussd_query` — Short paginated text answer for feature phones.
 
 ## Guided Rider Workflow (for Blind / Visually Impaired Users)
 
-1. Confirm or infer `cityId` via `list_cities` (default `addis-central-spine` or user's city).
-2. Call `plan_accessible_trip` with `profiles: ["voice_first"]` (add `"step_free"` if wheelchair/step-free access is requested) to get the exact boarding stop, route code(s), and destination path.
-3. Using the origin stop coordinates `(lat, lon)` and planned route code(s), call `get_live_approaching_buses` to filter for buses with `headingTowardRider === true` that match the user's route.
-4. Give a concise, spoken-friendly answer:
-   - Which bus route to board and its destination headsign
-   - Exact distance in meters and live ETA in minutes
-   - Any transfer or unaudited-stop safety warnings
+1. Pick the `cityId` from `list_cities` (or the rider's city).
+2. Call `find_accessible_routes` with the spoken destination (add the `step_free` profile for wheelchair users).
+3. Call `get_approaching_fleet` with the rider's GPS to see which live bus is heading toward them.
+4. Give a concise, spoken-friendly answer: which bus, exact distance and ETA, whether it is verified step-free, and any unaudited-stop warning. Never invent numbers; use only tool results.
 
 ## Setup in OpenClaw
 

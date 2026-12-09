@@ -6,6 +6,7 @@ import readline from 'node:readline';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createAppServer } from '../app.js';
+import { AGENT_TOOL_DEFINITIONS } from '../agent/tools/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MCP_SCRIPT = path.resolve(__dirname, '../mcp.js');
@@ -16,7 +17,7 @@ test('OpenClaw MCP stdio server lists tools and executes list_cities, plan_acces
   const { port } = server.address() as AddressInfo;
   const apiUrl = `http://127.0.0.1:${port}`;
 
-  // Register a driver and broadcast a live position so get_live_approaching_buses has live data
+  // Register a driver and broadcast a live position so get_approaching_fleet has live data (driver-declared ramp)
   const regRes = await fetch(`${apiUrl}/v1/admin/drivers`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -45,6 +46,7 @@ test('OpenClaw MCP stdio server lists tools and executes list_cities, plan_acces
       headingDeg: 0,
       speedKmh: 24,
       isOnline: true,
+      accessibility: { wheelchairRamp: true, lowFloor: true },
     }),
   });
 
@@ -81,11 +83,20 @@ test('OpenClaw MCP stdio server lists tools and executes list_cities, plan_acces
     const listRes = await rpc(2, 'tools/list');
     const tools = (listRes.result as { tools: Array<{ name: string }> }).tools;
     const toolNames = tools.map((t) => t.name);
-    assert.ok(toolNames.includes('list_cities'));
-    assert.ok(toolNames.includes('plan_accessible_trip'));
-    assert.ok(toolNames.includes('get_live_approaching_buses'));
-    assert.ok(toolNames.includes('find_nearby_stops'));
-    assert.ok(toolNames.includes('report_accessibility_hazard'));
+    for (const expected of [
+      'list_cities',
+      'find_accessible_routes',
+      'get_approaching_fleet',
+      'find_nearby_stops',
+      'report_corridor_hazard',
+      'trigger_caregiver_beacon',
+      'resolve_ussd_query',
+    ]) {
+      assert.ok(toolNames.includes(expected), `MCP should expose ${expected}`);
+    }
+    // Same registry as the in-app agent: no separate, drifting tool list.
+    const registryNames = AGENT_TOOL_DEFINITIONS.map((d) => d.name).sort();
+    assert.deepEqual(toolNames.filter((n) => n !== 'list_cities').sort(), registryNames);
 
     const citiesRes = await rpc(3, 'tools/call', { name: 'list_cities', arguments: {} });
     const citiesText = (
@@ -95,19 +106,37 @@ test('OpenClaw MCP stdio server lists tools and executes list_cities, plan_acces
     assert.ok(cities.some((c) => c.id === 'addis-central-spine'));
 
     const busesRes = await rpc(4, 'tools/call', {
-      name: 'get_live_approaching_buses',
-      arguments: { cityId: 'addis-piassa-corridor', lat: 9.0, lon: 38.789, routeCode: 'SH-YA' },
+      name: 'get_approaching_fleet',
+      arguments: {
+        cityId: 'addis-piassa-corridor',
+        lat: 9.0,
+        lon: 38.789,
+        accessibilityProfile: 'step_free',
+      },
     });
-    const busesText = (
-      (busesRes.result as { content: Array<{ text: string }> }).content[0].text
-    );
+    const busesText = (busesRes.result as { content: Array<{ text: string }> }).content[0].text;
     const busesBody = JSON.parse(busesText) as {
-      drivers: Array<{ driverId: string; headingTowardRider: boolean; distanceMeters: number }>;
+      ok: boolean;
+      data: {
+        approachingCount: number;
+        nearestBus: { distanceMeters: number; accessibilitySource: string; stepFree: boolean } | null;
+      };
     };
-    assert.equal(busesBody.drivers.length, 1);
-    assert.equal(busesBody.drivers[0].driverId, driver.driverId);
-    assert.equal(busesBody.drivers[0].headingTowardRider, true);
-    assert.ok(busesBody.drivers[0].distanceMeters > 900);
+    assert.equal(busesBody.ok, true);
+    assert.ok(busesBody.data.nearestBus, 'the registered driver is the nearest bus');
+    assert.ok(busesBody.data.nearestBus.distanceMeters > 900);
+    assert.equal(busesBody.data.nearestBus.stepFree, true, 'driver-declared ramp counts as step-free');
+
+    // Tool errors come back as data so the agent can correct itself.
+    const wrongCity = await rpc(5, 'tools/call', {
+      name: 'find_nearby_stops',
+      arguments: { cityId: 'nowhere-city', lat: 1, lon: 1 },
+    });
+    const wrongCityBody = JSON.parse(
+      (wrongCity.result as { content: Array<{ text: string }> }).content[0].text,
+    ) as { ok: boolean; error: string };
+    assert.equal(wrongCityBody.ok, false);
+    assert.equal(wrongCityBody.error, 'not_found');
   } finally {
     rl.close();
     child.kill();

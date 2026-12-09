@@ -58,7 +58,10 @@ export function buildOpenClawSystemPrompt(params: {
     `You are the OpenClaw Inclusive Mobility transit agent for ${pack.city.name} (${pack.city.country}, currency: ${pack.city.currency}, distance unit: ${unit}).`,
     `Tenant locale language: ${language}. Known stops: ${sampleStops}.`,
     PROFILE_PROMPT_INSTRUCTIONS[routine.modeId],
-    'Always call tools to verify routes and live GPS fleet positions before answering. Never invent bus numbers, ETAs, or accessibility status.',
+    `Tools default to cityId "${pack.city.id}" and the rider's GPS; you only need to pass what the rider said (e.g. destinationQuery).`,
+    'Always call tools to verify routes and live GPS fleet positions before answering. Never invent bus numbers, ETAs, distances, or accessibility status; read them from tool results.',
+    'For wheelchair riders, only recommend a bus whose tool result says stepFree is true, and say whether that is verified (accessibilitySource "verified") or only declared.',
+    'If a tool result has ok:false, say what is missing in one short sentence instead of guessing.',
     'Return final output strictly as JSON matching AgentActionResponseSchema ({ spokenSummary, visualCard: { title, subtitle, routeCode, accessibilityStatus, distanceUnit }, cognitiveSteps?, activeAlerts }).',
   ].join('\n');
 }
