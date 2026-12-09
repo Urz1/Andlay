@@ -2549,6 +2549,21 @@ export function createAppServer(options: AppServerOptions = {}) {
       const vehicle = registered.assignedVehicleId
         ? state.vehicles.find((v) => v.vehicleId === registered.assignedVehicleId && v.active)
         : undefined;
+      if (d.isOnline) {
+        // Only real routes of this city may appear on rider maps, and a driver with an
+        // assigned route cannot broadcast under another one.
+        const cityPackForRoute = getCityPack(state, d.cityId);
+        if (!cityPackForRoute?.routes.some((r) => r.id === d.routeId)) {
+          sendJson(res, 400, { error: `Route ${d.routeId} does not exist in ${d.cityId}.` });
+          return;
+        }
+        if (registered.assignedRouteId && registered.assignedRouteId !== d.routeId) {
+          sendJson(res, 403, {
+            error: `Driver ${canonicalId} is assigned to route ${registered.assignedRouteId}, not ${d.routeId}.`,
+          });
+          return;
+        }
+      }
       if (!d.isOnline) {
         liveDrivers.delete(canonicalId);
         const offlinePayload = {

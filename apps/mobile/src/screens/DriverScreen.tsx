@@ -22,6 +22,7 @@ import { JourneyMapCard } from '../components/JourneyMapCard';
 import { useAccessibility } from '../context/AccessibilityContext';
 import {
   fetchDriverBoardingRequests,
+  type DriverVehicleInfo,
   acknowledgeBoardingRequest,
   loginBusDriver,
   postDriverPosition,
@@ -39,6 +40,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [signedDriver, setSignedDriver] = useState<RegisteredDriver | null>(null);
+  const [signedVehicle, setSignedVehicle] = useState<DriverVehicleInfo | null>(null);
 
   const [selectedRouteId, setSelectedRouteId] = useState<string>(
     cityPack.routes[0]?.id ?? '',
@@ -107,6 +109,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
       return;
     }
     setSignedDriver(result.driver);
+    setSignedVehicle(result.vehicle ?? null);
     if (result.driver.cityId !== cityPack.city.id) {
       setCityId(result.driver.cityId);
     }
@@ -761,6 +764,15 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
         <Text style={styles.sectionLabel}>3. VEHICLE ACCESSIBILITY FEATURES (DRIVER-REPORTED)</Text>
         <Text style={styles.dirSub}>
           Select the accessibility equipment active on this bus right now. Riders see these live.
+        </Text>
+        <Text style={styles.requestMeta}>
+          {signedVehicle
+            ? `Vehicle ${signedVehicle.plate} · accessibility ${
+                signedVehicle.accessibilitySource === 'verified'
+                  ? 'verified by an auditor'
+                  : 'declared by your operator'
+              }. Riders see the registered details.`
+            : 'No vehicle is assigned to you yet. Ask your operator, or riders will only see what you declare here.'}
         </Text>
         <View style={styles.featureWrap}>
           {(

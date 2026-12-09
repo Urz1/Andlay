@@ -349,10 +349,17 @@ export async function submitHazardReport(
   };
 }
 
+/** The registered vehicle a driver signs in with; its accessibility comes from the registry. */
+export interface DriverVehicleInfo {
+  vehicleId: string;
+  plate: string;
+  accessibilitySource: 'verified' | 'operator_declared' | 'unknown';
+}
+
 export async function loginBusDriver(
   driverId: string,
   pin: string,
-): Promise<{ driver?: RegisteredDriver; error?: string }> {
+): Promise<{ driver?: RegisteredDriver; vehicle?: DriverVehicleInfo | null; error?: string }> {
   try {
     const res = await fetch(`${API_BASE_URL}/v1/drivers/login`, {
       method: 'POST',
@@ -361,10 +368,11 @@ export async function loginBusDriver(
     });
     const body = (await res.json().catch(() => ({}))) as {
       driver?: RegisteredDriver;
+      vehicle?: DriverVehicleInfo | null;
       error?: string;
     };
     if (res.ok && body.driver) {
-      return { driver: body.driver };
+      return { driver: body.driver, vehicle: body.vehicle ?? null };
     }
     return { error: body.error ?? 'Invalid Driver ID or PIN' };
   } catch {

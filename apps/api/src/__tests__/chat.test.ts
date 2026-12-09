@@ -297,3 +297,36 @@ test('wheelchair boarding request round trip: request, duplicate guard, driver a
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('driver cannot broadcast a route that does not exist or is not assigned to them', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'im-route-'));
+  const server = createAppServer({ dataFilePath: path.join(tmpDir, 'state.json'), adminJwtSecret: 'route-test-secret-key' });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const post = async (p: string, body: unknown) => {
+    const res = await fetch(`${base}${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  try {
+    const pos = { driverId: 'DEMO-ADDIS-01', cityId: 'addis-piassa-corridor', routeCode: 'X', lat: 9.03, lon: 38.75 };
+    assert.equal((await post('/v1/drivers/position', { ...pos, routeId: 'made-up-route' })).status, 400);
+    assert.equal((await post('/v1/drivers/position', { ...pos, routeId: 'sheger-piassa-yeka-abado' })).status, 200);
+    const reg = await fetch(`${base}/v1/admin/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: 'UN-SUPER-01', pin: '9999' }) });
+    const token = ((await reg.json()) as any).token as string;
+    const patch = await fetch(`${base}/v1/admin/drivers/DEMO-ADDIS-01`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ assignedRouteId: 'sheger-piassa-yeka-abado' }),
+    });
+    assert.equal(patch.status, 200);
+    const other = (await (await fetch(`${base}/v1/cities/addis-piassa-corridor/pack`)).json()) as any;
+    const otherRoute = other.routes.find((r: any) => r.id !== 'sheger-piassa-yeka-abado');
+    if (otherRoute) {
+      assert.equal((await post('/v1/drivers/position', { ...pos, routeId: otherRoute.id })).status, 403);
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
