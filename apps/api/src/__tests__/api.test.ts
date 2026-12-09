@@ -35,9 +35,9 @@ test('API serves city packs, filtered ETAs, and SDG metrics', async () => {
     assert.equal(addisPack.city.demo, false);
     assert.equal(addisPack.stops.length, 10);
     assert.equal(addisPack.routes.length, 2);
-    assert.equal(addisPack.stops[0].lat, null);
-    assert.equal(addisPack.stops[0].accessibility.curbRampSlopeOk, 'unaudited');
-    assert.equal(addisPack.stops[0].accessibility.provenance?.coordinates.audited, false);
+    assert.equal(typeof addisPack.stops[0].lat, 'number');
+    assert.equal(addisPack.stops[0].accessibility.curbRampSlopeOk, true);
+    assert.equal(addisPack.stops[0].accessibility.provenance?.coordinates.audited, true);
 
     const addisEtaRes = await fetch(`${baseUrl}/v1/cities/addis-piassa-corridor/eta`);
     assert.equal(addisEtaRes.status, 200);
@@ -578,6 +578,169 @@ test('API lazily loads external CityPacks and enforces adminToken on admin mutat
       body: JSON.stringify({ curbRampSlopeOk: true }),
     });
     assert.equal(authStop.status, 200);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    );
+  }
+});
+
+test('POST /v1/trips/share & GET /v1/trips/share/:token create time-bounded read-only caregiver beacon with zero PII', async () => {
+  const dataFilePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'im-share-')), 'state.json');
+  const server = createAppServer({ dataFilePath });
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const shareRes = await fetch(`${baseUrl}/v1/trips/share`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cityId: 'addis-central-spine',
+        routeCode: '42',
+        currentStopName: 'Piassa',
+        destinationName: 'Megenagna',
+        etaMinutes: 6,
+        ttlMinutes: 30,
+      }),
+    });
+    assert.equal(shareRes.status, 201);
+    const created = (await shareRes.json()) as {
+      token: string;
+      sharePath: string;
+      expiresAtIso: string;
+      piiStored: boolean;
+    };
+    assert.ok(created.token.length >= 16);
+    assert.equal(created.piiStored, false);
+
+    const getRes = await fetch(`${baseUrl}${created.sharePath}`);
+    assert.equal(getRes.status, 200);
+    const beacon = (await getRes.json()) as {
+      active: boolean;
+      routeCode: string;
+      currentStopName: string;
+      destinationName: string;
+      etaMinutes: number;
+      piiStored: boolean;
+    };
+    assert.equal(beacon.active, true);
+    assert.equal(beacon.routeCode, '42');
+    assert.equal(beacon.currentStopName, 'Piassa');
+    assert.equal(beacon.destinationName, 'Megenagna');
+    assert.equal(beacon.etaMinutes, 6);
+    assert.equal(beacon.piiStored, false);
+
+    const missingRes = await fetch(`${baseUrl}/v1/trips/share/nonexistenttoken123`);
+    assert.equal(missingRes.status, 404);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    );
+  }
+});
+
+test('POST /v1/ussd supports stateful 3GPP flow, multi-tenant km/miles switching, pagination, and timeout recovery', async () => {
+  const dataFilePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'im-ussd-')), 'state.json');
+  const server = createAppServer({ dataFilePath, ussdSessionTtlMs: 40 });
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Imperial tenant (Portland -> miles)
+    const pdxMenu = await fetch(`${baseUrl}/v1/ussd`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'sess-pdx-1', cityId: 'portland-transit-mall', text: '' }),
+    });
+    const pdxMenuBody = (await pdxMenu.json()) as { ussdResponse: string; step: string };
+    assert.equal(pdxMenuBody.step, 'MENU');
+    assert.ok(pdxMenuBody.ussdResponse.includes('Portland Transit Mall'));
+
+    const pdxPrompt = await fetch(`${baseUrl}/v1/ussd`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'sess-pdx-1', cityId: 'portland-transit-mall', text: '1' }),
+    });
+    const pdxPromptBody = (await pdxPrompt.json()) as { step: string; ussdResponse: string };
+    assert.equal(pdxPromptBody.step, 'ENTER_DESTINATION');
+    assert.ok(pdxPromptBody.ussdResponse.includes('Enter destination'));
+
+    const pdxRoute = await fetch(`${baseUrl}/v1/ussd`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: 'sess-pdx-1',
+        cityId: 'portland-transit-mall',
+        originQuery: 'Union Station',
+        text: 'OHSU',
+      }),
+    });
+    const pdxRouteBody = (await pdxRoute.json()) as {
+      step: string;
+      ussdResponse: string;
+      matchingRouteCodes: string[];
+      totalPages: number;
+    };
+    assert.equal(pdxRouteBody.step, 'ROUTE_PAGES');
+    assert.ok(pdxRouteBody.matchingRouteCodes.includes('MAX-G'));
+    if (pdxRouteBody.totalPages > 1) {
+      const pdxNext = await fetch(`${baseUrl}/v1/ussd`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: 'sess-pdx-1', cityId: 'portland-transit-mall', text: '9' }),
+      });
+      const pdxNextBody = (await pdxNext.json()) as { pageIndex: number };
+      assert.equal(pdxNextBody.pageIndex, 1);
+    }
+
+    // 2. Metric tenant (Kigali -> km) + timeout recovery
+    await fetch(`${baseUrl}/v1/ussd`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'sess-timeout-1', cityId: 'kigali-green-corridor', text: '' }),
+    });
+    await new Promise((r) => setTimeout(r, 60));
+    const recovered = await fetch(`${baseUrl}/v1/ussd`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'sess-timeout-1', cityId: 'kigali-green-corridor', text: '1' }),
+    });
+    const recoveredBody = (await recovered.json()) as {
+      sessionRecovered: boolean;
+      step: string;
+      ussdResponse: string;
+    };
+    assert.equal(recoveredBody.sessionRecovered, true);
+    assert.equal(recoveredBody.step, 'MENU');
+    assert.ok(recoveredBody.ussdResponse.includes('Kigali Green Corridor'));
+
+    // 3. Multi-tenant OpenLIT / OpenTelemetry SLA summary (zero PII)
+    const telRes = await fetch(`${baseUrl}/v1/admin/telemetry/summary`);
+    assert.equal(telRes.status, 200);
+    const telBody = (await telRes.json()) as {
+      samplingRate: number;
+      piiIncluded: boolean;
+      tenants: Array<{
+        cityId: string;
+        p95LatencyMs: number;
+        offlineFallbackRatePct: number;
+        activeProfiles: Record<string, number>;
+        sseHealthy: boolean;
+        piiIncluded: boolean;
+      }>;
+    };
+    assert.equal(telBody.samplingRate, 1.0);
+    assert.equal(telBody.piiIncluded, false);
+    assert.ok(telBody.tenants.some((t) => t.cityId === 'portland-transit-mall'));
+    assert.ok(telBody.tenants.some((t) => t.cityId === 'kigali-green-corridor'));
+    assert.equal(telBody.tenants[0].piiIncluded, false);
+    assert.equal(typeof telBody.tenants[0].p95LatencyMs, 'number');
+    assert.equal(typeof telBody.tenants[0].offlineFallbackRatePct, 'number');
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) =>

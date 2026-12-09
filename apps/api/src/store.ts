@@ -6,7 +6,10 @@ import {
   SAMPLE_CITY_PACKS,
   type CityConfig,
   type CityPack,
+  type GovernanceAdminUser,
+  type GovernanceCountry,
   type HazardReport,
+  type RegisteredDriver,
   type ServiceValidity,
   type StopAccessibility,
   type Voucher,
@@ -90,6 +93,9 @@ export interface PersistedApiState {
   extraAccessibleTrips: number;
   vouchers: Voucher[];
   voucherLedger: VoucherLedgerEntry[];
+  registeredDrivers: RegisteredDriver[];
+  registeredCountries: GovernanceCountry[];
+  adminUsers: GovernanceAdminUser[];
 }
 
 interface OperationalStateSnapshot {
@@ -98,7 +104,107 @@ interface OperationalStateSnapshot {
   extraAccessibleTrips?: number;
   vouchers?: Voucher[];
   voucherLedger?: VoucherLedgerEntry[];
+  registeredDrivers?: RegisteredDriver[];
+  registeredCountries?: GovernanceCountry[];
+  adminUsers?: GovernanceAdminUser[];
 }
+
+const DEFAULT_GOVERNANCE_COUNTRIES: GovernanceCountry[] = [
+  {
+    countryCode: 'ET',
+    countryName: 'Ethiopia',
+    currency: 'ETB',
+    distanceUnit: 'km',
+    authorityName: 'Ethiopia Ministry of Transport & Logistics',
+    status: 'active',
+    registeredAtIso: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    countryCode: 'RW',
+    countryName: 'Rwanda',
+    currency: 'RWF',
+    distanceUnit: 'km',
+    authorityName: 'Rwanda Utilities Regulatory Authority (RURA)',
+    status: 'active',
+    registeredAtIso: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    countryCode: 'FI',
+    countryName: 'Finland',
+    currency: 'EUR',
+    distanceUnit: 'km',
+    authorityName: 'Finnish Transport and Communications Agency (Traficom)',
+    status: 'active',
+    registeredAtIso: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    countryCode: 'US',
+    countryName: 'United States',
+    currency: 'USD',
+    distanceUnit: 'miles',
+    authorityName: 'U.S. Department of Transportation (FTA)',
+    status: 'active',
+    registeredAtIso: '2026-12-01T00:00:00.000Z',
+  },
+];
+
+const DEFAULT_GOVERNANCE_ADMINS: GovernanceAdminUser[] = [
+  {
+    userId: 'UN-SUPER-01',
+    name: 'Global Inclusive Mobility Oversight',
+    organization: 'United Nations Transport Accessibility Secretariat',
+    role: 'super_admin',
+    pin: '9999',
+    allowedCountryCodes: [],
+    allowedCityIds: [],
+    active: true,
+    createdAtIso: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    userId: 'ET-ADMIN-01',
+    name: 'Ethiopia National Transit Admin',
+    organization: 'Ethiopia Ministry of Transport & Logistics',
+    role: 'country_admin',
+    pin: '4321',
+    allowedCountryCodes: ['ET'],
+    allowedCityIds: [],
+    active: true,
+    createdAtIso: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    userId: 'US-ADMIN-01',
+    name: 'US National Transit Admin',
+    organization: 'U.S. Department of Transportation (FTA)',
+    role: 'country_admin',
+    pin: '4321',
+    allowedCountryCodes: ['US'],
+    allowedCityIds: [],
+    active: true,
+    createdAtIso: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    userId: 'FI-ADMIN-01',
+    name: 'Finland National Transit Admin',
+    organization: 'Finnish Transport Agency (Traficom)',
+    role: 'country_admin',
+    pin: '4321',
+    allowedCountryCodes: ['FI'],
+    allowedCityIds: [],
+    active: true,
+    createdAtIso: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    userId: 'ADDIS-OP-01',
+    name: 'Addis Ababa Central Spine Operator',
+    organization: 'Addis Ababa Transport Bureau',
+    role: 'city_operator',
+    pin: '4321',
+    allowedCountryCodes: ['ET'],
+    allowedCityIds: ['addis-central-spine'],
+    active: true,
+    createdAtIso: '2026-12-01T00:00:00.000Z',
+  },
+];
 
 function applyStopAuditsToPack(
   pack: CityPack,
@@ -156,6 +262,15 @@ export function loadApiState(filePath?: string): PersistedApiState {
         extraAccessibleTrips: parsed.extraAccessibleTrips ?? 0,
         vouchers: parsed.vouchers ?? [],
         voucherLedger: parsed.voucherLedger ?? [],
+        registeredDrivers: parsed.registeredDrivers ?? [],
+        registeredCountries:
+          parsed.registeredCountries && parsed.registeredCountries.length > 0
+            ? parsed.registeredCountries
+            : DEFAULT_GOVERNANCE_COUNTRIES,
+        adminUsers:
+          parsed.adminUsers && parsed.adminUsers.length > 0
+            ? parsed.adminUsers
+            : DEFAULT_GOVERNANCE_ADMINS,
       };
     } catch {
       // Fall back to defaults if file is corrupted
@@ -172,6 +287,9 @@ export function loadApiState(filePath?: string): PersistedApiState {
     extraAccessibleTrips: 0,
     vouchers: [],
     voucherLedger: [],
+    registeredDrivers: [],
+    registeredCountries: DEFAULT_GOVERNANCE_COUNTRIES,
+    adminUsers: DEFAULT_GOVERNANCE_ADMINS,
   };
 }
 
@@ -179,18 +297,33 @@ export function loadApiState(filePath?: string): PersistedApiState {
  * Persists only mutable operational state (stop audits, hazards, trips, vouchers, ledger),
  * never rewriting or duplicating static CityPack transit datasets.
  */
+export function atomicWriteFileSync(filePath: string, content: string): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+  const fd = fs.openSync(tmpPath, 'w');
+  try {
+    fs.writeFileSync(fd, content, 'utf8');
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(tmpPath, filePath);
+}
+
 export function saveApiState(
   state: PersistedApiState,
   filePath?: string,
 ): void {
   if (!filePath) return;
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const operationalSnapshot: OperationalStateSnapshot = {
     stopAudits: state.stopAudits,
     hazards: state.hazards,
     extraAccessibleTrips: state.extraAccessibleTrips,
     vouchers: state.vouchers,
     voucherLedger: state.voucherLedger,
+    registeredDrivers: state.registeredDrivers,
+    registeredCountries: state.registeredCountries,
+    adminUsers: state.adminUsers,
   };
-  fs.writeFileSync(filePath, JSON.stringify(operationalSnapshot, null, 2), 'utf8');
+  atomicWriteFileSync(filePath, JSON.stringify(operationalSnapshot, null, 2));
 }

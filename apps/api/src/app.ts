@@ -1,29 +1,80 @@
+import crypto from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import {
+  assessRouteAndFleet,
   buildEtaEstimate,
   calculateConcessionFare,
   CONCESSION_CONFIG,
+  DriverLoginRequestSchema,
+  DriverPositionUpdateSchema,
   EligibilityTierSchema,
   filterRoutesForProfiles,
   findNearbyStops,
   getRoutePatterns,
+  GovernanceCountrySchema,
+  GovernanceRoleSchema,
   HazardReportSchema,
+  haversineMeters,
   INITIAL_SDG_METRICS,
+  isHeadingTowardTarget,
   JourneyPreferenceSchema,
+  paginateUssdPayload,
   parseTransitIntent,
   planAccessibleTrip,
+  RegisterDriverRequestSchema,
   SimulatedProvider,
   StopAccessibilitySchema,
+  TelemetryBatchRequestSchema,
   type AccessibilityProfile,
+  type DriverBoardingRequest,
   type EligibilityTier,
+  type GovernanceAdminUser,
+  type GovernanceCountry,
   type HazardReport,
   type JourneyPreference,
+  type LiveBusMarker,
+  type RegisteredDriver,
 } from '@inclusive-mobility/shared';
+import { runOllamaAssistantChat } from './assistant.js';
+import {
+  canPerformAdminAction,
+  isCityAllowedForClaims,
+  resolveAdminAuth,
+  signAdminJwt,
+  type AdminAction,
+  type AdminAuthClaims,
+} from './auth.js';
+import {
+  buildCountryOverviewList,
+  buildRegionOverviewList,
+  registerRegionPackIfMissing,
+  searchPlacesWithinCountry,
+} from './governance.js';
+import { AutonomousAgentWatcher } from './agent/autonomousWatcher.js';
+import { isAgentFallbackSignal, type OllamaPool } from './agent/ollamaPool.js';
+import { sanitizeAgentInput } from './agent/sanitizer.js';
+import { CentralPolicyStore } from './policyStore.js';
 import { getCityPack, loadApiState, saveApiState } from './store.js';
+import {
+  createTraceContext,
+  getRecentTelemetrySpans,
+  recordTelemetrySpan,
+  summarizeTelemetryByTenant,
+} from './telemetry.js';
 
 export interface AppServerOptions {
   dataFilePath?: string;
   adminToken?: string;
+  adminJwtSecret?: string;
+  adminPublicKeyPem?: string;
+  adminJwksKeys?: Record<string, string | crypto.JsonWebKey>;
+  adminJwtIssuer?: string;
+  adminJwtAudience?: string;
+  strictAdminJwt?: boolean;
+  policyPublicKeys?: Record<string, string | crypto.KeyObject>;
+  policyManifestPath?: string;
+  ussdSessionTtlMs?: number;
+  watcherPool?: OllamaPool;
 }
 
 function sendJson(
@@ -36,7 +87,7 @@ function sendJson(
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, If-None-Match, Authorization, x-admin-token',
+    'Access-Control-Allow-Headers': 'Content-Type, If-None-Match, Authorization, x-admin-token, Idempotency-Key, Last-Event-ID',
     'Access-Control-Expose-Headers': 'ETag',
     ...extraHeaders,
   });
@@ -57,20 +108,238 @@ export function createAppServer(options: AppServerOptions = {}) {
   const cityPackStore = state.cityPacks;
   const hazardStore = state.hazards;
   const requiredAdminToken = options.adminToken ?? process.env.IM_ADMIN_TOKEN;
+  const adminJwtSecret = options.adminJwtSecret ?? process.env.IM_ADMIN_JWT_SECRET;
+  const adminPublicKeyPem =
+    options.adminPublicKeyPem ?? process.env.IM_ADMIN_PUBLIC_KEY_PEM;
+  const adminJwksKeys =
+    options.adminJwksKeys ??
+    (process.env.IM_ADMIN_JWKS_JSON
+      ? (JSON.parse(process.env.IM_ADMIN_JWKS_JSON) as Record<
+          string,
+          string | crypto.JsonWebKey
+        >)
+      : undefined);
+  const adminJwtIssuer = options.adminJwtIssuer ?? process.env.IM_ADMIN_JWT_ISSUER;
+  const adminJwtAudience =
+    options.adminJwtAudience ?? process.env.IM_ADMIN_JWT_AUDIENCE;
+  const strictAdminJwt =
+    options.strictAdminJwt ??
+    (process.env.IM_ADMIN_STRICT_JWT === '1' || process.env.NODE_ENV === 'production');
+  const devSessionJwtSecret =
+    !adminJwtSecret && !strictAdminJwt && process.env.NODE_ENV !== 'production'
+      ? 'im-dev-session-secret'
+      : undefined;
+  const loginSigningSecret = adminJwtSecret ?? devSessionJwtSecret;
+  const revokedKeyIds = new Set<string>();
+  const revokedSubjects = new Set<string>();
+  const centralPolicyStore = new CentralPolicyStore({
+    publicKeysById:
+      options.policyPublicKeys ??
+      (process.env.IM_POLICY_PUBLIC_KEYS_JSON
+        ? (JSON.parse(process.env.IM_POLICY_PUBLIC_KEYS_JSON) as Record<string, string>)
+        : undefined),
+    revokedKeyIds,
+    manifestFilePath: options.policyManifestPath,
+  });
+  const liveDrivers = new Map<string, LiveBusMarker>();
+  const sharedTripBeacons = new Map<
+    string,
+    {
+      token: string;
+      cityId: string;
+      routeCode?: string;
+      currentStopName: string;
+      destinationName?: string;
+      etaMinutes?: number;
+      updatedAtIso: string;
+      expiresAtIso: string;
+    }
+  >();
+  const DRIVER_STALE_MS = 120_000;
+  const USSD_SESSION_TTL_MS = options.ussdSessionTtlMs ?? 120_000;
+  const ussdSessions = new Map<
+    string,
+    {
+      cityId: string;
+      step: 'MENU' | 'ENTER_DESTINATION' | 'ROUTE_PAGES';
+      pages: string[];
+      pageIdx: number;
+      matchingRouteCodes: string[];
+      approachingCount: number;
+      nearestDistanceText: string | null;
+      nearestEtaMinutes: number | null;
+      lastActiveMs: number;
+    }
+  >();
+  const processedOutboxKeys = new Set<string>();
+  const driverBoardingRequests: DriverBoardingRequest[] = [];
+  const sseClients = new Map<ServerResponse, AdminAuthClaims>();
+  const riderSseClients = new Map<ServerResponse, { cityId: string; routeId?: string }>();
+  const recentAdminEvents: Array<{
+    id: number;
+    event: string;
+    cityId?: string;
+    data: unknown;
+  }> = [];
+  let nextAdminEventId = 1;
+  const isEventAllowedForAdmin = (
+    claims: AdminAuthClaims,
+    evtCityId: string | undefined,
+  ): boolean => {
+    if (!evtCityId) return claims.role === 'super_admin';
+    const countryCode = state.cityRegistry[evtCityId]?.countryCode;
+    return isCityAllowedForClaims(claims, evtCityId, countryCode);
+  };
+  const emitAdminEvent = (event: string, data: unknown) => {
+    const evtCityId =
+      data && typeof data === 'object' && typeof (data as { cityId?: unknown }).cityId === 'string'
+        ? (data as { cityId: string }).cityId
+        : undefined;
+    const evt = { id: nextAdminEventId++, event, cityId: evtCityId, data };
+    recentAdminEvents.push(evt);
+    if (recentAdminEvents.length > 100) {
+      recentAdminEvents.shift();
+    }
+    const frame = `id: ${evt.id}\nretry: 2000\nevent: ${evt.event}\ndata: ${JSON.stringify(evt.data)}\n\n`;
+    for (const [client, clientClaims] of sseClients.entries()) {
+      if (!isEventAllowedForAdmin(clientClaims, evtCityId)) continue;
+      try {
+        client.write(frame);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  };
+  const recentRiderEvents: Array<{
+    id: number;
+    event:
+      | 'driver_position'
+      | 'driver_offline'
+      | 'corridor_hazard'
+      | 'proactive_reroute'
+      | 'missed_bus_recovery';
+    cityId: string;
+    routeId?: string;
+    data: unknown;
+  }> = [];
+  let nextRiderEventId = 1;
+  const pushRiderEvent = (
+    event:
+      | 'driver_position'
+      | 'driver_offline'
+      | 'corridor_hazard'
+      | 'proactive_reroute'
+      | 'missed_bus_recovery',
+    cityId: string,
+    data: unknown,
+    routeId?: string,
+  ) => {
+    const evt = { id: nextRiderEventId++, event, cityId, routeId, data };
+    recentRiderEvents.push(evt);
+    if (recentRiderEvents.length > 150) {
+      recentRiderEvents.shift();
+    }
+    const frame = `id: ${evt.id}\nretry: 2000\nevent: ${evt.event}\ndata: ${JSON.stringify(evt.data)}\n\n`;
+    for (const [client, filter] of riderSseClients.entries()) {
+      if (filter.cityId !== cityId) continue;
+      if (filter.routeId && routeId && filter.routeId !== routeId) continue;
+      try {
+        client.write(frame);
+      } catch {
+        riderSseClients.delete(client);
+      }
+    }
+  };
+  const autonomousWatcher = new AutonomousAgentWatcher({
+    getCityPack: (cid) => getCityPack(state, cid),
+    toolCtx: {
+      getCityPack: (cid) => getCityPack(state, cid),
+      liveDrivers,
+      hazardStore,
+      outboxQueue: [],
+      sharedBeacons: sharedTripBeacons,
+    },
+    emitRiderEvent: (event, cid, data, rid) => {
+      pushRiderEvent(event, cid, data, rid);
+    },
+    pool: options.watcherPool,
+  });
+
+  const emitRiderDriverEvent = (marker: LiveBusMarker) => {
+    const payload: LiveBusMarker = {
+      driverId: marker.driverId,
+      cityId: marker.cityId,
+      routeId: marker.routeId,
+      routeCode: marker.routeCode,
+      directionId: marker.directionId,
+      headsign: marker.headsign,
+      lat: marker.lat,
+      lon: marker.lon,
+      headingDeg: marker.headingDeg,
+      speedKmh: marker.speedKmh,
+      headingTowardRider: marker.headingTowardRider,
+      updatedAtIso: marker.updatedAtIso,
+      accessibility: marker.accessibility,
+    };
+    pushRiderEvent('driver_position', marker.cityId, payload, marker.routeId);
+    void autonomousWatcher.onDriverPosition(payload);
+  };
+  const emitRiderHazardEvent = (hazard: HazardReport) => {
+    pushRiderEvent('corridor_hazard', hazard.cityId, {
+      id: hazard.id,
+      cityId: hazard.cityId,
+      stopId: hazard.stopId,
+      category: hazard.category,
+      description: hazard.description,
+      status: hazard.status,
+      createdAtIso: hazard.createdAtIso,
+    });
+    void autonomousWatcher.onCorridorHazard(hazard);
+  };
   const paymentProvider = new SimulatedProvider();
   const crowdBeaconStore = new Map<
     string,
     { minutesAway: number; updatedAtMs: number }
   >();
   const persist = () => saveApiState(state, options.dataFilePath);
-  const isAdminAuthorized = (req: IncomingMessage): boolean => {
-    if (!requiredAdminToken) return true;
-    const headerToken = req.headers['x-admin-token'];
-    const authHeader = req.headers.authorization;
-    return (
-      headerToken === requiredAdminToken ||
-      authHeader === `Bearer ${requiredAdminToken}`
+  const authorizeAdmin = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    scope: { cityId?: string; action?: AdminAction } = {},
+  ): AdminAuthClaims | null => {
+    const hasExplicitToken = Boolean(
+      req.headers['x-admin-token'] || req.headers.authorization,
     );
+    const claims = resolveAdminAuth(req, {
+      staticToken: requiredAdminToken,
+      jwtSecret: adminJwtSecret ?? (hasExplicitToken ? devSessionJwtSecret : undefined),
+      publicKeyPem: adminPublicKeyPem,
+      jwksKeys: adminJwksKeys,
+      expectedIssuer: adminJwtIssuer,
+      expectedAudience: adminJwtAudience,
+      strictJwtOnly: strictAdminJwt,
+      revokedKeyIds,
+      revokedSubjects,
+    });
+    if (!claims) {
+      sendJson(res, 401, { error: 'Admin authorization required' });
+      return null;
+    }
+    if (scope.action && !canPerformAdminAction(claims, scope.action)) {
+      sendJson(res, 403, { error: `Role ${claims.role} cannot perform ${scope.action}` });
+      return null;
+    }
+    if (scope.cityId) {
+      const targetPack = getCityPack(state, scope.cityId);
+      const countryCode = targetPack?.city.countryCode;
+      if (!isCityAllowedForClaims(claims, scope.cityId, countryCode)) {
+        sendJson(res, 403, {
+          error: `Jurisdiction access denied for city ${scope.cityId}`,
+        });
+        return null;
+      }
+    }
+    return claims;
   };
 
   return http.createServer(async (req, res) => {
@@ -78,7 +347,7 @@ export function createAppServer(options: AppServerOptions = {}) {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, If-None-Match, Authorization, x-admin-token',
+        'Access-Control-Allow-Headers': 'Content-Type, If-None-Match, Authorization, x-admin-token, Idempotency-Key, Last-Event-ID',
       });
       res.end();
       return;
@@ -92,8 +361,404 @@ export function createAppServer(options: AppServerOptions = {}) {
       return;
     }
 
+    if (req.method === 'GET' && path === '/v1/policies/manifest') {
+      const manifest = centralPolicyStore.getActiveManifest();
+      const etag = centralPolicyStore.getManifestEtag();
+      if (!manifest || !etag) {
+        sendJson(res, 404, { error: 'No signed policy manifest published yet' });
+        return;
+      }
+      if (req.headers['if-none-match'] === etag) {
+        res.writeHead(304, {
+          ETag: etag,
+          'Access-Control-Allow-Origin': '*',
+        });
+        res.end();
+        return;
+      }
+      sendJson(res, 200, manifest, {
+        ETag: etag,
+        'Cache-Control': 'public, max-age=60',
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/admin/policies/manifest') {
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      if (claims.role !== 'super_admin') {
+        sendJson(res, 403, { error: 'Only super_admin can publish global policy manifests' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const published = centralPolicyStore.publishManifest(body);
+      if (!published.ok) {
+        sendJson(res, 400, { error: published.reason });
+        return;
+      }
+      emitAdminEvent('policy_manifest_updated', {
+        version: published.manifest.version,
+        keyId: published.manifest.keyId,
+      });
+      sendJson(
+        res,
+        200,
+        { manifest: published.manifest, etag: published.etag },
+        { ETag: published.etag },
+      );
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/admin/security/revoke') {
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      if (claims.role !== 'super_admin') {
+        sendJson(res, 403, { error: 'Only super_admin can revoke keys or subjects' });
+        return;
+      }
+      const body = (await readJsonBody(req)) as { keyId?: string; sub?: string };
+      if (!body.keyId?.trim() && !body.sub?.trim()) {
+        sendJson(res, 400, { error: 'Provide keyId or sub to revoke' });
+        return;
+      }
+      if (body.keyId?.trim()) revokedKeyIds.add(body.keyId.trim());
+      if (body.sub?.trim()) revokedSubjects.add(body.sub.trim());
+      emitAdminEvent('security_key_revoked', {
+        keyId: body.keyId?.trim() || undefined,
+        sub: body.sub?.trim() || undefined,
+      });
+      sendJson(res, 200, {
+        revokedKeyIds: Array.from(revokedKeyIds),
+        revokedSubjects: Array.from(revokedSubjects),
+      });
+      return;
+    }
+
     if (req.method === 'GET' && path === '/v1/cities') {
+      const hasAdminAuth = Boolean(req.headers['x-admin-token'] || req.headers.authorization);
+      if (hasAdminAuth) {
+        const claims = authorizeAdmin(req, res);
+        if (!claims) return;
+        const scoped = Object.values(state.cityRegistry).filter((c) =>
+          isCityAllowedForClaims(claims, c.id, c.countryCode),
+        );
+        sendJson(res, 200, scoped);
+        return;
+      }
       sendJson(res, 200, Object.values(state.cityRegistry));
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/admin/login') {
+      const body = (await readJsonBody(req)) as { userId?: string; pin?: string };
+      const uid = body.userId?.trim() ?? '';
+      const pin = body.pin?.trim() ?? '';
+      if (!uid || !pin) {
+        sendJson(res, 400, { error: 'User ID and PIN are required.' });
+        return;
+      }
+      const user = state.adminUsers.find(
+        (u) => u.userId.toLowerCase() === uid.toLowerCase() && u.pin === pin && u.active,
+      );
+      if (!user) {
+        sendJson(res, 401, { error: 'Invalid governance User ID, PIN, or inactive account.' });
+        return;
+      }
+      if (!loginSigningSecret) {
+        sendJson(res, 500, { error: 'JWT signing secret not configured.' });
+        return;
+      }
+      const token = signAdminJwt(
+        {
+          sub: user.userId,
+          role: user.role,
+          allowedCountryCodes: user.allowedCountryCodes,
+          allowedCityIds: user.allowedCityIds,
+        },
+        loginSigningSecret,
+        8 * 3600,
+      );
+      sendJson(res, 200, {
+        token,
+        user: {
+          userId: user.userId,
+          name: user.name,
+          organization: user.organization,
+          role: user.role,
+          allowedCountryCodes: user.allowedCountryCodes,
+          allowedCityIds: user.allowedCityIds,
+        },
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && path === '/v1/admin/governance/countries') {
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      if (claims.role !== 'super_admin' && claims.role !== 'country_admin') {
+        sendJson(res, 403, { error: 'Country or Super Admin role required.' });
+        return;
+      }
+      const countries =
+        claims.role === 'super_admin'
+          ? buildCountryOverviewList(state)
+          : buildCountryOverviewList(state, claims.allowedCountryCodes ?? []);
+      sendJson(res, 200, { countries });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/admin/governance/countries') {
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      if (claims.role !== 'super_admin') {
+        sendJson(res, 403, { error: 'Only Global Super Admin can register countries.' });
+        return;
+      }
+      const body = (await readJsonBody(req)) as {
+        countryCode?: string;
+        countryName?: string;
+        authorityName?: string;
+        currency?: string;
+        distanceUnit?: 'km' | 'miles';
+        adminName?: string;
+        adminUserId?: string;
+        adminPin?: string;
+      };
+      const code = body.countryCode?.trim().toUpperCase() ?? '';
+      const parsedCountry = GovernanceCountrySchema.safeParse({
+        countryCode: code,
+        countryName: body.countryName?.trim(),
+        authorityName: body.authorityName?.trim(),
+        currency: body.currency?.trim().toUpperCase() || 'USD',
+        distanceUnit: body.distanceUnit === 'miles' ? 'miles' : 'km',
+        status: 'active',
+        registeredAtIso: new Date().toISOString(),
+      });
+      if (!parsedCountry.success) {
+        sendJson(res, 400, { error: 'Invalid country registration payload.' });
+        return;
+      }
+      if (state.registeredCountries.some((c) => c.countryCode.toUpperCase() === code)) {
+        sendJson(res, 409, { error: `Country ${code} is already registered.` });
+        return;
+      }
+      const country: GovernanceCountry = parsedCountry.data;
+      state.registeredCountries.unshift(country);
+
+      const userId = body.adminUserId?.trim().toUpperCase() || `${code}-ADMIN-01`;
+      const adminUser: GovernanceAdminUser = {
+        userId,
+        name: body.adminName?.trim() || `${country.countryName} National Admin`,
+        organization: country.authorityName,
+        role: 'country_admin',
+        pin: body.adminPin?.trim() || '4321',
+        allowedCountryCodes: [country.countryCode],
+        allowedCityIds: [],
+        active: true,
+        createdAtIso: new Date().toISOString(),
+      };
+      state.adminUsers.unshift(adminUser);
+      persist();
+      sendJson(res, 201, {
+        country,
+        adminUser: {
+          userId: adminUser.userId,
+          name: adminUser.name,
+          role: adminUser.role,
+          pin: adminUser.pin,
+          allowedCountryCodes: adminUser.allowedCountryCodes,
+        },
+      });
+      return;
+    }
+
+    const countryPatchMatch = path.match(/^\/v1\/admin\/governance\/countries\/([^/]+)$/);
+    if (req.method === 'PATCH' && countryPatchMatch) {
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      if (claims.role !== 'super_admin') {
+        sendJson(res, 403, { error: 'Only Global Super Admin can update country status.' });
+        return;
+      }
+      const code = decodeURIComponent(countryPatchMatch[1]).toUpperCase();
+      const target = state.registeredCountries.find((c) => c.countryCode.toUpperCase() === code);
+      if (!target) {
+        sendJson(res, 404, { error: 'Country not found.' });
+        return;
+      }
+      const body = (await readJsonBody(req)) as { status?: 'active' | 'suspended' };
+      if (body.status === 'active' || body.status === 'suspended') {
+        target.status = body.status;
+        persist();
+      }
+      sendJson(res, 200, { country: target });
+      return;
+    }
+
+    if (req.method === 'GET' && path === '/v1/admin/governance/country-places') {
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      if (claims.role !== 'super_admin' && claims.role !== 'country_admin') {
+        sendJson(res, 403, { error: 'Country or Super Admin role required.' });
+        return;
+      }
+      const requestedCc = url.searchParams.get('countryCode')?.trim().toUpperCase();
+      const effectiveCc =
+        claims.role === 'country_admin'
+          ? (claims.allowedCountryCodes?.[0] ?? '').toUpperCase()
+          : requestedCc || 'ET';
+      if (!effectiveCc) {
+        sendJson(res, 400, { error: 'Country scope unavailable.' });
+        return;
+      }
+      const q = url.searchParams.get('q') ?? '';
+      const places = searchPlacesWithinCountry(effectiveCc, q);
+      sendJson(res, 200, { countryCode: effectiveCc, places });
+      return;
+    }
+
+    if (req.method === 'GET' && path === '/v1/admin/governance/regions') {
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      if (claims.role !== 'super_admin' && claims.role !== 'country_admin') {
+        sendJson(res, 403, { error: 'Country or Super Admin role required.' });
+        return;
+      }
+      const requestedCc = url.searchParams.get('countryCode')?.trim().toUpperCase();
+      const effectiveCc =
+        claims.role === 'country_admin'
+          ? (claims.allowedCountryCodes?.[0] ?? '').toUpperCase()
+          : requestedCc || (state.registeredCountries[0]?.countryCode ?? 'ET');
+      if (
+        claims.role === 'country_admin' &&
+        requestedCc &&
+        !claims.allowedCountryCodes?.includes(requestedCc)
+      ) {
+        sendJson(res, 403, { error: `Access denied for country ${requestedCc}.` });
+        return;
+      }
+      const regions = buildRegionOverviewList(state, effectiveCc);
+      const operators = state.adminUsers
+        .filter(
+          (u) =>
+            (u.role === 'city_operator' || u.role === 'opd_auditor') &&
+            u.allowedCountryCodes.includes(effectiveCc),
+        )
+        .map((u) => ({
+          userId: u.userId,
+          name: u.name,
+          organization: u.organization,
+          role: u.role,
+          allowedCityIds: u.allowedCityIds,
+          pin: u.pin,
+          active: u.active,
+        }));
+      sendJson(res, 200, { countryCode: effectiveCc, regions, operators });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/admin/governance/regions') {
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      if (claims.role !== 'super_admin' && claims.role !== 'country_admin') {
+        sendJson(res, 403, { error: 'Only Country Admin or Super Admin can register regions.' });
+        return;
+      }
+      const body = (await readJsonBody(req)) as {
+        countryCode?: string;
+        cityId?: string;
+        cityName?: string;
+        lat?: number;
+        lon?: number;
+        operatorName?: string;
+        operatorRole?: 'city_operator' | 'opd_auditor';
+        operatorPin?: string;
+      };
+      const effectiveCc =
+        claims.role === 'country_admin'
+          ? (claims.allowedCountryCodes?.[0] ?? '').toUpperCase()
+          : (body.countryCode?.trim().toUpperCase() ?? '');
+      const country = state.registeredCountries.find(
+        (c) => c.countryCode.toUpperCase() === effectiveCc,
+      );
+      if (!country) {
+        sendJson(res, 404, { error: `Country ${effectiveCc} is not registered.` });
+        return;
+      }
+      const cityName = body.cityName?.trim();
+      if (!cityName) {
+        sendJson(res, 400, { error: 'City / State / Region name is required.' });
+        return;
+      }
+      const cityId =
+        body.cityId?.trim() ||
+        `${effectiveCc.toLowerCase()}-${cityName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+      const lat = typeof body.lat === 'number' && Number.isFinite(body.lat) ? body.lat : 9.03;
+      const lon = typeof body.lon === 'number' && Number.isFinite(body.lon) ? body.lon : 38.75;
+
+      const cityConfig = registerRegionPackIfMissing(state, {
+        cityId,
+        cityName,
+        country,
+        lat,
+        lon,
+      });
+
+      const opRole = GovernanceRoleSchema.parse(body.operatorRole ?? 'city_operator');
+      const userId = `${effectiveCc}-${cityName.slice(0, 5).toUpperCase().replace(/[^A-Z0-9]/g, '')}-OP${state.adminUsers.length + 1}`;
+      const operator: GovernanceAdminUser = {
+        userId,
+        name: body.operatorName?.trim() || `${cityName} Transit Operator`,
+        organization: `${cityName} Transit Authority`,
+        role: opRole === 'opd_auditor' ? 'opd_auditor' : 'city_operator',
+        pin: body.operatorPin?.trim() || '4321',
+        allowedCountryCodes: [effectiveCc],
+        allowedCityIds: [cityConfig.id],
+        active: true,
+        createdAtIso: new Date().toISOString(),
+      };
+      state.adminUsers.unshift(operator);
+      persist();
+      sendJson(res, 201, {
+        city: cityConfig,
+        operator: {
+          userId: operator.userId,
+          name: operator.name,
+          role: operator.role,
+          pin: operator.pin,
+          allowedCityIds: operator.allowedCityIds,
+        },
+      });
+      return;
+    }
+
+    const regionOpPatchMatch = path.match(/^\/v1\/admin\/governance\/operators\/([^/]+)$/);
+    if (req.method === 'PATCH' && regionOpPatchMatch) {
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      if (claims.role !== 'super_admin' && claims.role !== 'country_admin') {
+        sendJson(res, 403, { error: 'Country or Super Admin role required.' });
+        return;
+      }
+      const uid = decodeURIComponent(regionOpPatchMatch[1]);
+      const target = state.adminUsers.find((u) => u.userId.toLowerCase() === uid.toLowerCase());
+      if (!target) {
+        sendJson(res, 404, { error: 'Operator not found.' });
+        return;
+      }
+      if (
+        claims.role === 'country_admin' &&
+        !target.allowedCountryCodes.some((cc) => claims.allowedCountryCodes?.includes(cc))
+      ) {
+        sendJson(res, 403, { error: 'Cannot modify operator in another country.' });
+        return;
+      }
+      const body = (await readJsonBody(req)) as { active?: boolean };
+      if (typeof body.active === 'boolean') {
+        target.active = body.active;
+        persist();
+      }
+      sendJson(res, 200, { operator: target });
       return;
     }
 
@@ -162,8 +827,7 @@ export function createAppServer(options: AppServerOptions = {}) {
 
     const stopAuditMatch = path.match(/^\/v1\/cities\/([^/]+)\/stops\/([^/]+)$/);
     if (req.method === 'PATCH' && stopAuditMatch) {
-      if (!isAdminAuthorized(req)) {
-        sendJson(res, 401, { error: 'Admin authorization required' });
+      if (!authorizeAdmin(req, res, { cityId: decodeURIComponent(stopAuditMatch[1]), action: 'audit_stop' })) {
         return;
       }
       const pack = getCityPack(state, stopAuditMatch[1]);
@@ -345,8 +1009,136 @@ export function createAppServer(options: AppServerOptions = {}) {
       return;
     }
 
+    if (req.method === 'GET' && path === '/v1/rider/events') {
+      const cityId = url.searchParams.get('cityId')?.trim() || 'addis-central-spine';
+      const routeId = url.searchParams.get('routeId')?.trim() || undefined;
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'Content-Type, Last-Event-ID',
+      });
+      res.write('retry: 2000\n\n');
+
+      const rawLastId =
+        (typeof req.headers['last-event-id'] === 'string'
+          ? req.headers['last-event-id']
+          : url.searchParams.get('lastEventId')) ?? '';
+      const lastId = Number.parseInt(rawLastId, 10);
+      if (Number.isFinite(lastId)) {
+        for (const evt of recentRiderEvents) {
+          if (evt.id <= lastId) continue;
+          if (evt.cityId !== cityId) continue;
+          if (routeId && evt.routeId && evt.routeId !== routeId) continue;
+          res.write(
+            `id: ${evt.id}\nretry: 2000\nevent: ${evt.event}\ndata: ${JSON.stringify(evt.data)}\n\n`,
+          );
+        }
+      } else {
+        for (const drv of liveDrivers.values()) {
+          if (drv.cityId !== cityId) continue;
+          if (routeId && drv.routeId !== routeId) continue;
+          res.write(`event: driver_position\ndata: ${JSON.stringify(drv)}\n\n`);
+        }
+      }
+
+      const riderSessionId = `rider-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const stopId = url.searchParams.get('stopId') ?? undefined;
+      const destinationQuery = url.searchParams.get('destination') ?? undefined;
+      const rawProfile = url.searchParams.get('profile') ?? 'voice_first';
+      const profile = (
+        ['voice_first', 'visual_haptic', 'step_free', 'cognitive', 'simplified'].includes(rawProfile)
+          ? rawProfile
+          : 'voice_first'
+      ) as AccessibilityProfile;
+
+      riderSseClients.set(res, { cityId, routeId });
+      autonomousWatcher.registerRiderTrip({
+        sessionId: riderSessionId,
+        cityId,
+        routeId,
+        stopId,
+        destinationQuery,
+        profile,
+      });
+      const heartbeat = setInterval(() => {
+        try {
+          res.write(': heartbeat\n\n');
+        } catch {
+          clearInterval(heartbeat);
+          riderSseClients.delete(res);
+          autonomousWatcher.unregisterRiderTrip(riderSessionId);
+        }
+      }, 20_000);
+      req.on('close', () => {
+        clearInterval(heartbeat);
+        riderSseClients.delete(res);
+        autonomousWatcher.unregisterRiderTrip(riderSessionId);
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && path === '/v1/admin/events') {
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers':
+          'Content-Type, Last-Event-ID, Authorization, x-admin-token',
+      });
+      res.write('retry: 2000\n\n');
+
+      const rawLastId =
+        (typeof req.headers['last-event-id'] === 'string'
+          ? req.headers['last-event-id']
+          : url.searchParams.get('lastEventId')) ?? '';
+      const lastId = Number.parseInt(rawLastId, 10);
+      if (Number.isFinite(lastId)) {
+        for (const evt of recentAdminEvents) {
+          if (evt.id > lastId && isEventAllowedForAdmin(claims, evt.cityId)) {
+            res.write(
+              `id: ${evt.id}\nretry: 2000\nevent: ${evt.event}\ndata: ${JSON.stringify(evt.data)}\n\n`,
+            );
+          }
+        }
+      }
+
+      sseClients.set(res, claims);
+      const heartbeat = setInterval(() => {
+        try {
+          res.write(': heartbeat\n\n');
+        } catch {
+          clearInterval(heartbeat);
+          sseClients.delete(res);
+        }
+      }, 20_000);
+      req.on('close', () => {
+        clearInterval(heartbeat);
+        sseClients.delete(res);
+      });
+      return;
+    }
+
     if (req.method === 'POST' && path === '/v1/hazards') {
       const body = (await readJsonBody(req)) as Record<string, unknown>;
+      const headerKey = req.headers['idempotency-key'];
+      const idempotencyKey =
+        (typeof headerKey === 'string' ? headerKey.trim() : '') ||
+        (typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '');
+
+      if (idempotencyKey && processedOutboxKeys.has(idempotencyKey)) {
+        sendJson(res, 409, {
+          error: 'Duplicate idempotencyKey',
+          idempotencyKey,
+          duplicate: true,
+        });
+        return;
+      }
+
       const parsed = HazardReportSchema.safeParse({
         ...body,
         id: `haz-${Date.now()}`,
@@ -357,19 +1149,23 @@ export function createAppServer(options: AppServerOptions = {}) {
         sendJson(res, 400, { error: parsed.error.flatten() });
         return;
       }
+      if (idempotencyKey) {
+        processedOutboxKeys.add(idempotencyKey);
+      }
       hazardStore.unshift(parsed.data);
       persist();
+      emitAdminEvent('hazard_created', parsed.data);
+      emitRiderHazardEvent(parsed.data);
       sendJson(res, 201, parsed.data);
       return;
     }
 
     const hazardPatchMatch = path.match(/^\/v1\/hazards\/([^/]+)$/);
     if (req.method === 'PATCH' && hazardPatchMatch) {
-      if (!isAdminAuthorized(req)) {
-        sendJson(res, 401, { error: 'Admin authorization required' });
+      const hazard = hazardStore.find((h) => h.id === hazardPatchMatch[1]);
+      if (!authorizeAdmin(req, res, { cityId: hazard?.cityId, action: 'verify_hazard' })) {
         return;
       }
-      const hazard = hazardStore.find((h) => h.id === hazardPatchMatch[1]);
       if (!hazard) {
         sendJson(res, 404, { error: 'Hazard not found' });
         return;
@@ -385,6 +1181,8 @@ export function createAppServer(options: AppServerOptions = {}) {
       }
       hazard.status = body.status;
       persist();
+      emitAdminEvent('hazard_updated', hazard);
+      emitRiderHazardEvent(hazard);
       sendJson(res, 200, hazard);
       return;
     }
@@ -425,10 +1223,6 @@ export function createAppServer(options: AppServerOptions = {}) {
     }
 
     if (req.method === 'POST' && path === '/v1/vouchers/issue') {
-      if (!isAdminAuthorized(req)) {
-        sendJson(res, 401, { error: 'Admin authorization required' });
-        return;
-      }
       const body = (await readJsonBody(req)) as {
         cityId?: string;
         riderId?: string;
@@ -439,6 +1233,9 @@ export function createAppServer(options: AppServerOptions = {}) {
         monthlyCap?: number;
         monthlyCapEtb?: number;
       };
+      if (!authorizeAdmin(req, res, { cityId: body.cityId, action: 'issue_voucher' })) {
+        return;
+      }
       const tierParsed = EligibilityTierSchema.safeParse(body.tier);
       const rawAmount = body.amount ?? body.amountEtb;
       const rawCap = body.monthlyCap ?? body.monthlyCapEtb;
@@ -535,8 +1332,7 @@ export function createAppServer(options: AppServerOptions = {}) {
     }
 
     if (req.method === 'POST' && path === '/v1/vouchers/redeem') {
-      if (!isAdminAuthorized(req)) {
-        sendJson(res, 401, { error: 'Admin authorization required' });
+      if (!authorizeAdmin(req, res, { action: 'issue_voucher' })) {
         return;
       }
       const body = (await readJsonBody(req)) as {
@@ -692,15 +1488,191 @@ export function createAppServer(options: AppServerOptions = {}) {
     if (req.method === 'POST' && path === '/v1/ussd') {
       const body = (await readJsonBody(req)) as {
         cityId?: string;
-        action?: 'menu' | 'balance' | 'fare';
+        sessionId?: string;
+        text?: string;
+        input?: string;
+        action?: 'menu' | 'balance' | 'fare' | 'route';
         riderId?: string;
         tier?: EligibilityTier;
         baseFare?: number;
         baseFareEtb?: number;
+        originQuery?: string;
+        destinationQuery?: string;
+        profiles?: AccessibilityProfile[];
       };
       const fallbackId = Object.keys(state.cityRegistry)[0] ?? 'addis-central-spine';
       const pack = getCityPack(state, body.cityId ?? fallbackId);
       const cityCurrency = pack?.city.currency ?? 'ETB';
+
+      // Stateful 3GPP USSD session flow when sessionId is provided
+      if (body.sessionId && pack) {
+        const now = Date.now();
+        const existing = ussdSessions.get(body.sessionId);
+        let sessionRecovered = false;
+        if (existing && now - existing.lastActiveMs > USSD_SESSION_TTL_MS) {
+          ussdSessions.delete(body.sessionId);
+          sessionRecovered = true;
+        }
+        const rawInput = String(body.input ?? body.text ?? '').trim();
+        const activeSession = ussdSessions.get(body.sessionId);
+
+        if (sessionRecovered || !activeSession || rawInput === '') {
+          ussdSessions.set(body.sessionId, {
+            cityId: pack.city.id,
+            step: 'MENU',
+            pages: [],
+            pageIdx: 0,
+            matchingRouteCodes: [],
+            approachingCount: 0,
+            nearestDistanceText: null,
+            nearestEtaMinutes: null,
+            lastActiveMs: now,
+          });
+          const prefix = sessionRecovered ? 'Session timed out. Restarting:\n' : '';
+          sendJson(res, 200, {
+            ussdResponse: `${prefix}CON ${pack.city.name} Transit\n1. Plan Accessible Route\n2. Voucher Balance\n3. Concession Fare`,
+            step: 'MENU',
+            sessionRecovered,
+            simulated: true,
+          });
+          return;
+        }
+
+        activeSession.lastActiveMs = now;
+        if (activeSession.step === 'MENU') {
+          if (rawInput === '1') {
+            activeSession.step = 'ENTER_DESTINATION';
+            const demoDest = pack.city.demoRoutePresets?.[0]?.[1] ?? pack.stops[pack.stops.length - 1]?.name ?? 'Destination';
+            sendJson(res, 200, {
+              ussdResponse: `CON Enter destination stop (e.g. ${demoDest}):`,
+              step: 'ENTER_DESTINATION',
+              simulated: true,
+            });
+            return;
+          }
+          if (rawInput === '2') {
+            const voucher = body.riderId
+              ? state.vouchers.find((v) => v.riderId === body.riderId)
+              : state.vouchers[0];
+            const vCurr = voucher?.currency ?? cityCurrency;
+            ussdSessions.delete(body.sessionId);
+            sendJson(res, 200, {
+              ussdResponse: voucher
+                ? `END [Simulated payments] Rider ${voucher.riderId}: Balance ${voucher.balanceEtb} ${vCurr}`
+                : 'END [Simulated payments] No voucher found.',
+              step: 'END',
+              simulated: true,
+            });
+            return;
+          }
+          if (rawInput === '3') {
+            const baseFare = pack.routes[0]?.fareEstimateLocal ?? 10;
+            const calc = calculateConcessionFare({
+              baseFare,
+              currency: cityCurrency,
+              tier: 'person_with_disability',
+              subsidyUsedThisMonth: 0,
+            });
+            ussdSessions.delete(body.sessionId);
+            sendJson(res, 200, {
+              ussdResponse: `END [Simulated payments] Base ${calc.baseFare} ${calc.currency} -> Pay ${calc.riderPays} ${calc.currency}`,
+              step: 'END',
+              simulated: true,
+            });
+            return;
+          }
+        }
+
+        if (activeSession.step === 'ENTER_DESTINATION') {
+          const cityDrivers = Array.from(liveDrivers.values()).filter(
+            (d) => d.cityId === pack.city.id,
+          );
+          const assessment = assessRouteAndFleet({
+            pack,
+            profiles: body.profiles ?? ['simplified'],
+            originQuery: body.originQuery ?? '',
+            destinationQuery: rawInput,
+            liveDrivers: cityDrivers,
+          });
+          // Ensure UCS-2 / GSM-7 3GPP pagination via paginateUssdPayload
+          const fullText = `${assessment.spokenSummary}\n${assessment.ussdPages.join(' ')}`;
+          const paginated = paginateUssdPayload(fullText, { includePageIndicator: true });
+          const pages = paginated.pages.length > 0 ? paginated.pages : assessment.ussdPages;
+
+          activeSession.step = 'ROUTE_PAGES';
+          activeSession.pages = pages;
+          activeSession.pageIdx = 0;
+          activeSession.matchingRouteCodes = assessment.matchingRouteCodes;
+          activeSession.approachingCount = assessment.approachingCount;
+          activeSession.nearestDistanceText = assessment.nearestDistanceText;
+          activeSession.nearestEtaMinutes = assessment.nearestEtaMinutes;
+
+          const hasMore = pages.length > 1;
+          sendJson(res, 200, {
+            ussdResponse: hasMore ? `CON ${pages[0]}\n9. Next` : `END ${pages[0]}`,
+            encoding: paginated.encoding,
+            pageIndex: 0,
+            totalPages: pages.length,
+            pages,
+            matchingRouteCodes: assessment.matchingRouteCodes,
+            approachingCount: assessment.approachingCount,
+            nearestDistanceText: assessment.nearestDistanceText,
+            nearestEtaMinutes: assessment.nearestEtaMinutes,
+            step: 'ROUTE_PAGES',
+            simulated: true,
+          });
+          return;
+        }
+
+        if (activeSession.step === 'ROUTE_PAGES') {
+          if (rawInput === '9' || rawInput.toLowerCase() === 'next') {
+            const nextIdx = activeSession.pageIdx + 1;
+            if (nextIdx < activeSession.pages.length) {
+              activeSession.pageIdx = nextIdx;
+              const hasMore = nextIdx + 1 < activeSession.pages.length;
+              const pageBody = activeSession.pages[nextIdx];
+              if (!hasMore) ussdSessions.delete(body.sessionId);
+              sendJson(res, 200, {
+                ussdResponse: hasMore ? `CON ${pageBody}\n9. Next` : `END ${pageBody}`,
+                pageIndex: nextIdx,
+                totalPages: activeSession.pages.length,
+                step: hasMore ? 'ROUTE_PAGES' : 'END',
+                simulated: true,
+              });
+              return;
+            }
+          }
+          ussdSessions.delete(body.sessionId);
+          sendJson(res, 200, {
+            ussdResponse: 'END Thank you for using Inclusive Transit.',
+            step: 'END',
+            simulated: true,
+          });
+          return;
+        }
+      }
+      if (body.action === 'route' && pack) {
+        const cityDrivers = Array.from(liveDrivers.values()).filter(
+          (d) => d.cityId === pack.city.id,
+        );
+        const assessment = assessRouteAndFleet({
+          pack,
+          profiles: body.profiles ?? ['simplified'],
+          originQuery: body.originQuery ?? '',
+          destinationQuery: body.destinationQuery ?? '',
+          liveDrivers: cityDrivers,
+        });
+        sendJson(res, 200, {
+          ussdResponse: assessment.ussdPages[0] ?? 'END No route found',
+          pages: assessment.ussdPages,
+          matchingRouteCodes: assessment.matchingRouteCodes,
+          approachingCount: assessment.approachingCount,
+          nearestDistanceText: assessment.nearestDistanceText,
+          nearestEtaMinutes: assessment.nearestEtaMinutes,
+          simulated: true,
+        });
+        return;
+      }
       if (body.action === 'balance') {
         const voucher = body.riderId
           ? state.vouchers.find((v) => v.riderId === body.riderId)
@@ -740,6 +1712,477 @@ export function createAppServer(options: AppServerOptions = {}) {
         ? `CON ${pack!.city.name} Transit\n1. ${topRoute.code}: ${topRoute.headwayMinutes}m headway (${topRoute.fareEstimateLocal} ${topRoute.currency})\n2. Voucher Balance\n3. Concession Fare Check`
         : 'END City not available';
       sendJson(res, 200, { ussdResponse: text, simulated: true });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/telemetry/batch') {
+      const body = await readJsonBody(req);
+      const parsed = TelemetryBatchRequestSchema.safeParse(body);
+      if (!parsed.success) {
+        sendJson(res, 400, {
+          error: 'Invalid telemetry batch payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+      sendJson(res, 202, { accepted: parsed.data.events.length });
+      return;
+    }
+
+    if (req.method === 'GET' && path === '/v1/telemetry/spans') {
+      const filterCity = url.searchParams.get('cityId') ?? undefined;
+      const spans = getRecentTelemetrySpans(filterCity);
+      sendJson(res, 200, {
+        samplingRate: 1.0,
+        count: spans.length,
+        spans,
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && path === '/v1/admin/telemetry/summary') {
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      const cityIds = Object.keys(state.cityRegistry).filter((cid) =>
+        isCityAllowedForClaims(claims, cid, state.cityRegistry[cid]?.countryCode),
+      );
+      const tenants = summarizeTelemetryByTenant({
+        cityIds,
+        activeProfilesFallback: INITIAL_SDG_METRICS.sdg10ActiveUsersByProfile,
+        sseClientCount: sseClients.size + riderSseClients.size,
+      });
+      sendJson(res, 200, {
+        samplingRate: 1.0,
+        sseConnectedClients: sseClients.size + riderSseClients.size,
+        piiIncluded: false,
+        tenants,
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/assistant/chat') {
+      const reqStartMs = Date.now();
+      const traceCtx = createTraceContext();
+      const body = (await readJsonBody(req)) as {
+        cityId?: string;
+        message?: string;
+        profiles?: AccessibilityProfile[];
+        language?: string;
+        lat?: number;
+        lon?: number;
+        skipLlm?: boolean;
+      };
+      const cityId = body.cityId?.trim() || 'addis-central-spine';
+      const pack = getCityPack(state, cityId);
+      if (!pack) {
+        sendJson(res, 404, { error: 'CityPack not found' });
+        return;
+      }
+      const rawMessage = body.message?.trim();
+      if (!rawMessage) {
+        sendJson(res, 400, { error: 'message is required' });
+        return;
+      }
+      const {
+        sanitizedText: message,
+        piiRedacted,
+        injectionStripped,
+      } = sanitizeAgentInput(rawMessage);
+      const profiles: AccessibilityProfile[] =
+        Array.isArray(body.profiles) && body.profiles.length > 0
+          ? body.profiles
+          : ['voice_first'];
+      const etas = pack.routes.map((route) => {
+        const stopId = getRoutePatterns(route)[0]?.stopIds[0] ?? route.stopIds[0];
+        return buildEtaEstimate({ route, stopId, isDemo: Boolean(pack.city.demo) });
+      });
+
+      const llmResult = body.skipLlm
+        ? null
+        : await runOllamaAssistantChat({
+            pack,
+            etas,
+            liveDrivers,
+            message,
+            profiles,
+            language: body.language ?? 'en',
+            lat: body.lat,
+            lon: body.lon,
+            traceContext: traceCtx,
+          });
+
+      if (llmResult && !isAgentFallbackSignal(llmResult)) {
+        const reqEndMs = Date.now();
+        recordTelemetrySpan({
+          traceId: traceCtx.traceId,
+          spanId: traceCtx.rootSpanId,
+          name: 'assistant.chat',
+          startTimeMs: reqStartMs,
+          endTimeMs: reqEndMs,
+          durationMs: reqEndMs - reqStartMs,
+          status: 'OK',
+          attributes: {
+            'tenant.city_id': cityId,
+            'accessibility_profile': profiles[0] ?? 'voice_first',
+            'accessibility.profiles': profiles.join(','),
+            'routine_stage': llmResult.plan ? 'route_assessed' : 'intent_parsed',
+            'llm.model': llmResult.model,
+            'agent.source': 'ollama',
+            'agent.tool_turns': llmResult.toolTurns ?? 1,
+            'fallback_triggered': false,
+            'input.pii_redacted': piiRedacted,
+            'input.injection_stripped': injectionStripped,
+          },
+        });
+        sendJson(res, 200, { ...llmResult, traceId: traceCtx.traceId });
+        return;
+      }
+
+      const fallbackSignal = isAgentFallbackSignal(llmResult) ? llmResult : null;
+
+      const parsed = parseTransitIntent(message, pack.city.stopAliases);
+      const plan = planAccessibleTrip({
+        pack,
+        profiles,
+        originQuery: parsed.originQuery,
+        destinationQuery: parsed.destinationQuery,
+      });
+      const reqEndMs = Date.now();
+      recordTelemetrySpan({
+        traceId: traceCtx.traceId,
+        spanId: traceCtx.rootSpanId,
+        name: 'assistant.chat',
+        startTimeMs: reqStartMs,
+        endTimeMs: reqEndMs,
+        durationMs: reqEndMs - reqStartMs,
+        status: 'OK',
+        attributes: {
+          'tenant.city_id': cityId,
+          'accessibility_profile': profiles[0] ?? 'voice_first',
+          'accessibility.profiles': profiles.join(','),
+          'routine_stage': plan.route ? 'route_assessed' : 'fallback_guidance',
+          'llm.model': 'deterministic_fallback',
+          'agent.source': 'deterministic_fallback',
+          'agent.tool_turns': 0,
+          'fallback_triggered': true,
+          'fallback_reason': fallbackSignal?.reason ?? 'skip_llm',
+          'input.pii_redacted': piiRedacted,
+          'input.injection_stripped': injectionStripped,
+        },
+      });
+      sendJson(res, 200, {
+        source: 'deterministic_fallback',
+        fallbackReason: fallbackSignal?.reason ?? 'skip_llm',
+        reply: plan.guidanceSteps.join(' '),
+        plan,
+        traceId: traceCtx.traceId,
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && path === '/v1/admin/drivers') {
+      const filterCityId = url.searchParams.get('cityId') ?? undefined;
+      const claims = authorizeAdmin(req, res, { cityId: filterCityId });
+      if (!claims) return;
+      const drivers = (
+        filterCityId
+          ? state.registeredDrivers.filter((d) => d.cityId === filterCityId)
+          : state.registeredDrivers
+      ).filter((d) =>
+        isCityAllowedForClaims(claims, d.cityId, state.cityRegistry[d.cityId]?.countryCode),
+      );
+      sendJson(res, 200, { drivers });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/admin/drivers') {
+      const body = await readJsonBody(req);
+      const parsed = RegisterDriverRequestSchema.safeParse(body);
+      if (!parsed.success) {
+        sendJson(res, 400, {
+          error: 'Invalid driver registration payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+      const data = parsed.data;
+      if (!authorizeAdmin(req, res, { cityId: data.cityId, action: 'manage_driver' })) {
+        return;
+      }
+      const nextNum = 101 + state.registeredDrivers.length;
+      const driverId = `DRV-${nextNum}`;
+      const pin = data.pin?.trim() || String(Math.floor(1000 + Math.random() * 9000));
+      const driver: RegisteredDriver = {
+        driverId,
+        name: data.name.trim(),
+        phone: data.phone?.trim() || undefined,
+        vehiclePlate: data.vehiclePlate?.trim() || undefined,
+        cityId: data.cityId,
+        assignedRouteId: data.assignedRouteId?.trim() || undefined,
+        pin,
+        active: true,
+        createdAtIso: new Date().toISOString(),
+      };
+      state.registeredDrivers.unshift(driver);
+      persist();
+      sendJson(res, 201, { driver });
+      return;
+    }
+
+    const adminDriverPatchMatch = path.match(/^\/v1\/admin\/drivers\/([^/]+)$/);
+    if (req.method === 'PATCH' && adminDriverPatchMatch) {
+      const driverId = decodeURIComponent(adminDriverPatchMatch[1]);
+      const found = state.registeredDrivers.find(
+        (d) => d.driverId.toLowerCase() === driverId.toLowerCase(),
+      );
+      if (!authorizeAdmin(req, res, { cityId: found?.cityId, action: 'manage_driver' })) {
+        return;
+      }
+      if (!found) {
+        sendJson(res, 404, { error: 'Registered driver not found' });
+        return;
+      }
+      const body = (await readJsonBody(req)) as {
+        active?: boolean;
+        assignedRouteId?: string;
+      };
+      if (typeof body.active === 'boolean') {
+        found.active = body.active;
+        if (!found.active) {
+          liveDrivers.delete(found.driverId);
+        }
+      }
+      if (typeof body.assignedRouteId === 'string') {
+        found.assignedRouteId = body.assignedRouteId || undefined;
+      }
+      persist();
+      sendJson(res, 200, { driver: found });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/drivers/login') {
+      const body = await readJsonBody(req);
+      const parsed = DriverLoginRequestSchema.safeParse(body);
+      if (!parsed.success) {
+        sendJson(res, 400, { error: 'Driver ID and PIN are required' });
+        return;
+      }
+      const idNorm = parsed.data.driverId.trim().toLowerCase();
+      const pinNorm = parsed.data.pin.trim();
+      const driver = state.registeredDrivers.find(
+        (d) => d.driverId.toLowerCase() === idNorm && d.pin === pinNorm && d.active,
+      );
+      if (!driver) {
+        sendJson(res, 401, {
+          error: 'Invalid Driver ID, PIN, or inactive driver account',
+        });
+        return;
+      }
+      sendJson(res, 200, { driver });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/drivers/position') {
+      const body = await readJsonBody(req);
+      const parsed = DriverPositionUpdateSchema.safeParse(body);
+      if (!parsed.success) {
+        sendJson(res, 400, {
+          error: 'Invalid driver position payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+      const d = parsed.data;
+      const registered = state.registeredDrivers.find(
+        (drv) => drv.driverId.toLowerCase() === d.driverId.trim().toLowerCase() && drv.active,
+      );
+      if (!registered) {
+        sendJson(res, 403, {
+          error: 'Driver is not registered or is inactive. Register via Admin first.',
+        });
+        return;
+      }
+      const canonicalId = registered.driverId;
+      if (!d.isOnline) {
+        liveDrivers.delete(canonicalId);
+        const offlinePayload = {
+          driverId: canonicalId,
+          cityId: d.cityId,
+          routeId: d.routeId,
+        };
+        emitAdminEvent('driver_offline', offlinePayload);
+        pushRiderEvent('driver_offline', d.cityId, offlinePayload, d.routeId);
+        sendJson(res, 200, { offline: true, driverId: canonicalId });
+        return;
+      }
+      const marker: LiveBusMarker = {
+        driverId: canonicalId,
+        cityId: d.cityId,
+        routeId: d.routeId,
+        routeCode: d.routeCode,
+        directionId: d.directionId,
+        headsign: d.headsign,
+        lat: d.lat,
+        lon: d.lon,
+        headingDeg: d.headingDeg ?? 0,
+        speedKmh: d.speedKmh ?? 22,
+        headingTowardRider: true,
+        updatedAtIso: new Date().toISOString(),
+        accessibility: d.accessibility,
+      };
+      liveDrivers.set(canonicalId, marker);
+      emitAdminEvent('driver_position', marker);
+      emitRiderDriverEvent(marker);
+      sendJson(res, 200, { driver: marker });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/drivers/boarding-request') {
+      const body = (await readJsonBody(req)) as {
+        cityId?: string;
+        driverId?: string;
+        routeId?: string;
+        stopId?: string;
+        stopName?: string;
+        profiles?: AccessibilityProfile[];
+        note?: string;
+      };
+      if (!body.cityId || !body.stopId || !body.stopName) {
+        sendJson(res, 400, { error: 'cityId, stopId, and stopName are required.' });
+        return;
+      }
+      const entry: DriverBoardingRequest = {
+        id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        cityId: body.cityId,
+        driverId: body.driverId,
+        routeId: body.routeId,
+        stopId: body.stopId,
+        stopName: body.stopName,
+        profiles: Array.isArray(body.profiles) && body.profiles.length > 0 ? body.profiles : ['step_free'],
+        note: body.note,
+        createdAtIso: new Date().toISOString(),
+      };
+      driverBoardingRequests.unshift(entry);
+      if (driverBoardingRequests.length > 40) {
+        driverBoardingRequests.length = 40;
+      }
+      emitAdminEvent('boarding_request', entry);
+      sendJson(res, 201, { request: entry });
+      return;
+    }
+
+    if (req.method === 'GET' && path === '/v1/drivers/boarding-requests') {
+      const cityId = url.searchParams.get('cityId')?.trim() || '';
+      const driverId = url.searchParams.get('driverId')?.trim().toLowerCase() || '';
+      const cutoffMs = Date.now() - 15 * 60_000;
+      const items = driverBoardingRequests.filter((r) => {
+        if (Date.parse(r.createdAtIso) < cutoffMs) return false;
+        if (cityId && r.cityId !== cityId) return false;
+        if (driverId && r.driverId && r.driverId.toLowerCase() !== driverId) return false;
+        return true;
+      });
+      sendJson(res, 200, { requests: items });
+      return;
+    }
+
+    const driversMatch = path.match(/^\/v1\/cities\/([^/]+)\/drivers$/);
+    if (req.method === 'GET' && driversMatch) {
+      const cityId = decodeURIComponent(driversMatch[1]);
+      const latParam = Number.parseFloat(url.searchParams.get('lat') ?? '');
+      const lonParam = Number.parseFloat(url.searchParams.get('lon') ?? '');
+      const hasRiderCoords = Number.isFinite(latParam) && Number.isFinite(lonParam);
+      const now = Date.now();
+
+      const active: LiveBusMarker[] = [];
+      for (const [id, drv] of liveDrivers.entries()) {
+        if (now - Date.parse(drv.updatedAtIso) > DRIVER_STALE_MS) {
+          liveDrivers.delete(id);
+          continue;
+        }
+        if (drv.cityId !== cityId) continue;
+        if (hasRiderCoords) {
+          const dist = Math.round(haversineMeters(drv.lat, drv.lon, latParam, lonParam));
+          const speedMps = Math.max(3, (drv.speedKmh || 20) / 3.6);
+          const etaMinutes = Math.max(1, Math.round(dist / speedMps / 60));
+          const toward = isHeadingTowardTarget(
+            drv.lat,
+            drv.lon,
+            drv.headingDeg,
+            latParam,
+            lonParam,
+          );
+          active.push({
+            ...drv,
+            distanceMeters: dist,
+            etaMinutes,
+            headingTowardRider: toward,
+          });
+        } else {
+          active.push(drv);
+        }
+      }
+      active.sort((a, b) => {
+        if (a.headingTowardRider !== b.headingTowardRider) {
+          return a.headingTowardRider ? -1 : 1;
+        }
+        return (a.distanceMeters ?? 0) - (b.distanceMeters ?? 0);
+      });
+      sendJson(res, 200, { cityId, drivers: active });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/trips/share') {
+      const body = (await readJsonBody(req).catch(() => ({}))) as {
+        cityId?: string;
+        routeCode?: string;
+        currentStopName?: string;
+        destinationName?: string;
+        etaMinutes?: number;
+        ttlMinutes?: number;
+      };
+      const now = Date.now();
+      for (const [k, v] of sharedTripBeacons.entries()) {
+        if (Date.parse(v.expiresAtIso) <= now) sharedTripBeacons.delete(k);
+      }
+      const ttlMinutes = Math.min(180, Math.max(5, Number(body.ttlMinutes) || 60));
+      const token = crypto.randomBytes(12).toString('hex');
+      const updatedAtIso = new Date(now).toISOString();
+      const expiresAtIso = new Date(now + ttlMinutes * 60_000).toISOString();
+      const beacon = {
+        token,
+        cityId: String(body.cityId ?? 'addis-central-spine'),
+        routeCode: body.routeCode ? String(body.routeCode) : undefined,
+        currentStopName: String(body.currentStopName ?? 'Current Stop'),
+        destinationName: body.destinationName ? String(body.destinationName) : undefined,
+        etaMinutes: typeof body.etaMinutes === 'number' ? body.etaMinutes : undefined,
+        updatedAtIso,
+        expiresAtIso,
+      };
+      sharedTripBeacons.set(token, beacon);
+      sendJson(res, 201, {
+        token,
+        sharePath: `/v1/trips/share/${token}`,
+        expiresAtIso,
+        beacon,
+        piiStored: false,
+      });
+      return;
+    }
+
+    const shareBeaconMatch = path.match(/^\/v1\/trips\/share\/([a-zA-Z0-9_-]+)$/);
+    if (req.method === 'GET' && shareBeaconMatch) {
+      const token = shareBeaconMatch[1];
+      const beacon = sharedTripBeacons.get(token);
+      if (!beacon || Date.parse(beacon.expiresAtIso) <= Date.now()) {
+        sharedTripBeacons.delete(token);
+        sendJson(res, 404, { error: 'Trip share token not found or expired' });
+        return;
+      }
+      sendJson(res, 200, {
+        ...beacon,
+        active: true,
+        piiStored: false,
+      });
       return;
     }
 

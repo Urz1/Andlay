@@ -4,11 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc",
+    "build": "node ../../scripts/validate-policy-manifests.mjs && tsc",
     "typecheck": "tsc --noEmit",
     "dev": "node --watch dist/server.js",
     "start": "node dist/server.js",
-    "test": "node --test dist/__tests__/*.test.js"
+    "mcp": "node dist/mcp.js",
+    "demo:replay": "node dist/demoReplay.js",
+    "test": "node --test --test-concurrency=1 dist/__tests__/*.test.js"
   },
   "dependencies": {
     "@inclusive-mobility/shared": "workspace:*",

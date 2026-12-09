@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "inclusive-mobility": {
+      "command": "node",
+      "args": [
+        "/home/sadam/Development/Inclusive Mobility/apps/api/dist/mcp.js"
+      ],
+      "env": {
+        "IM_API_URL": "http://localhost:4000"
+      }
+    }
+  }
+}
