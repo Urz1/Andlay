@@ -1,4 +1,7 @@
 import { SAMPLE_CITY_PACKS, type CityPack, type TransitStop } from '@inclusive-mobility/shared';
+import { DEMO_REPLAY_DRIVERS } from './store.js';
+
+const DEMO_DRIVER_NAME = 'WFEO Demo Replay Bus';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? process.env.API_URL ?? 'http://localhost:4000';
 const ADMIN_TOKEN = process.env.IM_ADMIN_TOKEN ?? '';
@@ -41,32 +44,48 @@ function computeHeadingDeg(lat1: number, lon1: number, lat2: number, lon2: numbe
   return (Math.round((Math.atan2(y, x) * 180) / Math.PI) + 360) % 360;
 }
 
+/**
+ * Returns a registered, active driver for the replay. Seeded cities use a stable
+ * demo driver (see DEMO_REPLAY_DRIVERS in store.ts) bound to a verified
+ * step-free vehicle; other cities get one registered on first run and reused.
+ */
 async function ensureDemoDriver(cityId: string, routeId: string): Promise<string> {
-  const driverId = `demo-replay-${cityId.slice(0, 10)}`;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (ADMIN_TOKEN) headers['x-admin-token'] = ADMIN_TOKEN;
+  const seededId = DEMO_REPLAY_DRIVERS[cityId];
 
   const listRes = await fetch(`${API_URL}/v1/admin/drivers?cityId=${encodeURIComponent(cityId)}`, { headers });
   if (listRes.ok) {
-    const body = (await listRes.json()) as { drivers?: Array<{ driverId: string; active: boolean }> };
-    if (body.drivers?.some((d) => d.driverId === driverId && d.active)) {
-      return driverId;
-    }
+    const body = (await listRes.json()) as {
+      drivers?: Array<{ driverId: string; name: string; active: boolean }>;
+    };
+    const existing = body.drivers?.find(
+      (d) => d.active && (d.driverId === seededId || d.name === DEMO_DRIVER_NAME),
+    );
+    if (existing) return existing.driverId;
+  } else if (seededId) {
+    // Admin list needs auth in strict mode; seeded drivers exist regardless.
+    return seededId;
   }
 
-  await fetch(`${API_URL}/v1/admin/drivers`, {
+  const regRes = await fetch(`${API_URL}/v1/admin/drivers`, {
     method: 'POST',
     headers,
     body: JSON.stringify({
       cityId,
-      driverId,
-      name: 'WFEO Demo Replay Bus',
-      phone: '+251900000001',
-      vehiclePlate: 'DEMO-01',
+      name: DEMO_DRIVER_NAME,
       assignedRouteId: routeId,
     }),
   });
-  return driverId;
+  if (!regRes.ok) {
+    console.error(
+      `[demo:replay] Could not register a demo driver for ${cityId} (HTTP ${regRes.status}). ` +
+        'Set IM_ADMIN_TOKEN if the API requires admin auth.',
+    );
+    process.exit(1);
+  }
+  const created = (await regRes.json()) as { driver: { driverId: string } };
+  return created.driver.driverId;
 }
 
 async function runReplay() {

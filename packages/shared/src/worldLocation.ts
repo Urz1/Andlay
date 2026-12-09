@@ -39,6 +39,10 @@ const COUNTRY_GEO_RULES: CountryGeoRule[] = [
   { countryCode: 'BR', countryName: 'Brazil', currency: 'BRL', distanceUnit: 'km', defaultLanguage: 'pt', languages: ['pt', 'en'], region: 'South America', minLat: -33.8, maxLat: 5.3, minLon: -74.0, maxLon: -34.7 },
   { countryCode: 'AR', countryName: 'Argentina', currency: 'ARS', distanceUnit: 'km', defaultLanguage: 'es', languages: ['es', 'en'], region: 'South America', minLat: -55.1, maxLat: -21.8, minLon: -73.6, maxLon: -53.6 },
   // Europe
+  { countryCode: 'FI', countryName: 'Finland', currency: 'EUR', distanceUnit: 'km', defaultLanguage: 'fi', languages: ['fi', 'sv', 'en'], region: 'Europe', minLat: 59.7, maxLat: 70.1, minLon: 20.5, maxLon: 31.6 },
+  { countryCode: 'SE', countryName: 'Sweden', currency: 'SEK', distanceUnit: 'km', defaultLanguage: 'sv', languages: ['sv', 'en'], region: 'Europe', minLat: 55.3, maxLat: 69.1, minLon: 11.1, maxLon: 24.2 },
+  { countryCode: 'NO', countryName: 'Norway', currency: 'NOK', distanceUnit: 'km', defaultLanguage: 'no', languages: ['no', 'en'], region: 'Europe', minLat: 57.9, maxLat: 71.2, minLon: 4.6, maxLon: 31.1 },
+  { countryCode: 'NL', countryName: 'Netherlands', currency: 'EUR', distanceUnit: 'km', defaultLanguage: 'nl', languages: ['nl', 'en'], region: 'Europe', minLat: 50.7, maxLat: 53.6, minLon: 3.3, maxLon: 7.2 },
   { countryCode: 'GB', countryName: 'United Kingdom', currency: 'GBP', distanceUnit: 'miles', defaultLanguage: 'en', languages: ['en'], region: 'Europe', minLat: 49.9, maxLat: 60.9, minLon: -8.6, maxLon: 1.8 },
   { countryCode: 'FR', countryName: 'France', currency: 'EUR', distanceUnit: 'km', defaultLanguage: 'fr', languages: ['fr', 'en'], region: 'Europe', minLat: 41.3, maxLat: 51.1, minLon: -5.1, maxLon: 9.6 },
   { countryCode: 'DE', countryName: 'Germany', currency: 'EUR', distanceUnit: 'km', defaultLanguage: 'de', languages: ['de', 'en'], region: 'Europe', minLat: 47.2, maxLat: 55.1, minLon: 5.8, maxLon: 15.1 },
@@ -51,6 +55,9 @@ const COUNTRY_GEO_RULES: CountryGeoRule[] = [
   { countryCode: 'IN', countryName: 'India', currency: 'INR', distanceUnit: 'km', defaultLanguage: 'en', languages: ['en', 'hi'], region: 'Asia', minLat: 6.7, maxLat: 35.5, minLon: 68.1, maxLon: 97.4 },
   { countryCode: 'CN', countryName: 'China', currency: 'CNY', distanceUnit: 'km', defaultLanguage: 'zh', languages: ['zh', 'en'], region: 'Asia', minLat: 18.1, maxLat: 53.6, minLon: 73.5, maxLon: 135.1 },
   { countryCode: 'JP', countryName: 'Japan', currency: 'JPY', distanceUnit: 'km', defaultLanguage: 'ja', languages: ['ja', 'en'], region: 'Asia', minLat: 24.0, maxLat: 45.6, minLon: 122.9, maxLon: 145.8 },
+  { countryCode: 'PK', countryName: 'Pakistan', currency: 'PKR', distanceUnit: 'km', defaultLanguage: 'en', languages: ['ur', 'en'], region: 'Asia', minLat: 23.6, maxLat: 37.1, minLon: 60.9, maxLon: 77.8 },
+  { countryCode: 'BD', countryName: 'Bangladesh', currency: 'BDT', distanceUnit: 'km', defaultLanguage: 'bn', languages: ['bn', 'en'], region: 'Asia', minLat: 20.6, maxLat: 26.6, minLon: 88.0, maxLon: 92.7 },
+  { countryCode: 'ID', countryName: 'Indonesia', currency: 'IDR', distanceUnit: 'km', defaultLanguage: 'id', languages: ['id', 'en'], region: 'Asia', minLat: -11.0, maxLat: 6.1, minLon: 95.0, maxLon: 141.0 },
   { countryCode: 'AU', countryName: 'Australia', currency: 'AUD', distanceUnit: 'km', defaultLanguage: 'en', languages: ['en'], region: 'Oceania', minLat: -43.7, maxLat: -10.6, minLon: 113.3, maxLon: 153.7 },
 ];
 
@@ -321,4 +328,50 @@ export function searchWorldCityDirectory(query: string): WorldCityPreset[] {
   return WORLD_CITY_DIRECTORY.filter(
     (c) => c.name.toLowerCase().includes(q) || c.country.toLowerCase().includes(q),
   );
+}
+
+/** Static country metadata (currency, units, languages) by ISO code, if known. */
+export function getCountryInfoByCode(countryCode: string): DetectedCountryInfo | undefined {
+  const cc = countryCode.trim().toUpperCase();
+  const rule = COUNTRY_GEO_RULES.find((r) => r.countryCode === cc);
+  if (!rule) return undefined;
+  const { minLat: _a, maxLat: _b, minLon: _c, maxLon: _d, ...info } = rule;
+  return info;
+}
+
+/**
+ * Approximate centre of a country's bounding box. Used only as a last-resort
+ * map anchor when an admin registers a city without coordinates.
+ */
+export function getCountryCentroid(countryCode: string): { lat: number; lon: number } | undefined {
+  const cc = countryCode.trim().toUpperCase();
+  const rule = COUNTRY_GEO_RULES.find((r) => r.countryCode === cc);
+  if (!rule) return undefined;
+  return {
+    lat: Number(((rule.minLat + rule.maxLat) / 2).toFixed(4)),
+    lon: Number(((rule.minLon + rule.maxLon) / 2).toFixed(4)),
+  };
+}
+
+/**
+ * Resolves an ISO country code for a CityPack: explicit `city.countryCode`
+ * first, then the country of its first geocoded stop (or bounds centre).
+ * Returns undefined when it only resolves to a continental fallback.
+ */
+export function resolvePackCountryCode(pack: CityPack): string | undefined {
+  if (pack.city.countryCode) return pack.city.countryCode.toUpperCase();
+  const stop = pack.stops.find(
+    (s) => typeof s.lat === 'number' && typeof s.lon === 'number',
+  );
+  let lat: number | undefined = stop?.lat ?? undefined;
+  let lon: number | undefined = stop?.lon ?? undefined;
+  if ((lat === undefined || lon === undefined) && pack.city.bounds) {
+    lat = (pack.city.bounds.minLat + pack.city.bounds.maxLat) / 2;
+    lon = (pack.city.bounds.minLon + pack.city.bounds.maxLon) / 2;
+  }
+  if (lat === undefined || lon === undefined) return undefined;
+  const detected = detectCountryFromCoords(lat, lon);
+  return COUNTRY_GEO_RULES.some((r) => r.countryCode === detected.countryCode)
+    ? detected.countryCode
+    : undefined;
 }

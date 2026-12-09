@@ -307,6 +307,7 @@ export const CityConfigSchema = z.object({
   name: z.string(),
   country: z.string(),
   countryCode: z.string().optional(),
+  subdivisionId: z.string().optional(),
   timezone: z.string().optional(),
   defaultLanguage: z.string().optional(),
   languages: z.array(z.string()),
@@ -426,6 +427,60 @@ export interface LiveBusMarker {
   headingTowardRider: boolean;
   updatedAtIso: string;
   accessibility?: VehicleAccessibilityCapabilities;
+  vehicleId?: string;
+  vehiclePlate?: string;
+  /**
+   * Where the accessibility claim comes from. Riders should only rely on
+   * `verified` for step-free boarding; the others are displayed with a caveat.
+   */
+  accessibilitySource?: VehicleAccessibilitySource;
+}
+
+export const VehicleAccessibilitySourceSchema = z.enum([
+  'verified',
+  'operator_declared',
+  'driver_declared',
+  'unknown',
+]);
+export type VehicleAccessibilitySource = z.infer<typeof VehicleAccessibilitySourceSchema>;
+
+export const VehicleVerificationSchema = z.object({
+  verifiedBy: z.string().min(1),
+  verifiedAtIso: z.string(),
+  note: z.string().optional(),
+});
+export type VehicleVerification = z.infer<typeof VehicleVerificationSchema>;
+
+export const RegisteredVehicleSchema = z.object({
+  vehicleId: z.string().min(1),
+  plate: z.string().min(1),
+  countryCode: z.string().min(2).max(3),
+  subdivisionId: z.string().optional(),
+  cityId: z.string().min(1),
+  operatorName: z.string().optional(),
+  capacity: z.number().int().positive().optional(),
+  accessibility: VehicleAccessibilityCapabilitiesSchema,
+  /** Set only by an OPD auditor (or super admin) after an on-site check. */
+  verification: VehicleVerificationSchema.optional(),
+  active: z.boolean().default(true),
+  createdAtIso: z.string(),
+});
+export type RegisteredVehicle = z.infer<typeof RegisteredVehicleSchema>;
+
+export const RegisterVehicleRequestSchema = z.object({
+  plate: z.string().min(1),
+  cityId: z.string().min(1),
+  operatorName: z.string().optional(),
+  capacity: z.number().int().positive().optional(),
+  accessibility: VehicleAccessibilityCapabilitiesSchema.default({}),
+});
+export type RegisterVehicleRequest = z.infer<typeof RegisterVehicleRequestSchema>;
+
+export function resolveVehicleAccessibilitySource(
+  vehicle: Pick<RegisteredVehicle, 'verification'> | undefined,
+): VehicleAccessibilitySource {
+  if (!vehicle) return 'unknown';
+  return vehicle.verification ? 'verified' : 'operator_declared';
 }
 
 export interface DriverBoardingRequest {
@@ -446,7 +501,10 @@ export const RegisteredDriverSchema = z.object({
   phone: z.string().optional(),
   vehiclePlate: z.string().optional(),
   cityId: z.string().min(1),
+  countryCode: z.string().optional(),
+  subdivisionId: z.string().optional(),
   assignedRouteId: z.string().optional(),
+  assignedVehicleId: z.string().optional(),
   pin: z.string().min(4).max(12),
   active: z.boolean().default(true),
   createdAtIso: z.string(),
@@ -459,6 +517,7 @@ export const RegisterDriverRequestSchema = z.object({
   vehiclePlate: z.string().optional(),
   cityId: z.string().min(1),
   assignedRouteId: z.string().optional(),
+  assignedVehicleId: z.string().optional(),
   pin: z.string().min(4).max(12).optional(),
 });
 export type RegisterDriverRequest = z.infer<typeof RegisterDriverRequestSchema>;
@@ -495,10 +554,11 @@ export const AgentActionResponseSchema = z.object({
 export type AgentActionResponse = z.infer<typeof AgentActionResponseSchema>;
 
 export const GovernanceRoleSchema = z.enum([
-  'super_admin',
-  'country_admin',
-  'city_operator',
-  'opd_auditor',
+  'super_admin', // International body (e.g. UN secretariat): registers countries, sees all
+  'country_admin', // National authority: creates subdivisions, oversees its country
+  'region_admin', // Subdivision authority (state / region / county): cities, fleet, drivers
+  'city_operator', // Transit operator inside one or more cities
+  'opd_auditor', // Organisation of Persons with Disabilities: verifies stops, vehicles, hazards
 ]);
 export type GovernanceRole = z.infer<typeof GovernanceRoleSchema>;
 
@@ -508,6 +568,8 @@ export const GovernanceCountrySchema = z.object({
   currency: z.string().min(3).max(4).default('USD'),
   distanceUnit: z.enum(['km', 'miles']).default('km'),
   authorityName: z.string().min(2),
+  /** What this country calls its first-level subdivision: "State", "Region", "County"... */
+  subdivisionLabel: z.string().min(2).default('Region'),
   status: z.enum(['active', 'suspended']).default('active'),
   registeredAtIso: z.string(),
 });
@@ -521,10 +583,48 @@ export const GovernanceAdminUserSchema = z.object({
   pin: z.string().min(4).max(16),
   allowedCountryCodes: z.array(z.string()).default([]),
   allowedCityIds: z.array(z.string()).default([]),
+  allowedSubdivisionIds: z.array(z.string()).default([]),
   active: z.boolean().default(true),
   createdAtIso: z.string(),
 });
 export type GovernanceAdminUser = z.infer<typeof GovernanceAdminUserSchema>;
+
+export const GovernanceSubdivisionSchema = z.object({
+  subdivisionId: z.string().min(2),
+  countryCode: z.string().min(2).max(3),
+  name: z.string().min(2),
+  status: z.enum(['active', 'suspended']).default('active'),
+  createdAtIso: z.string(),
+});
+export type GovernanceSubdivision = z.infer<typeof GovernanceSubdivisionSchema>;
+
+/** A city / service area created through the governance portal (no imported pack). */
+export const GovernanceCitySchema = z.object({
+  cityId: z.string().min(2),
+  name: z.string().min(2),
+  countryCode: z.string().min(2).max(3),
+  subdivisionId: z.string().optional(),
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+  createdAtIso: z.string(),
+});
+export type GovernanceCity = z.infer<typeof GovernanceCitySchema>;
+
+export interface SubdivisionInclusivityOverview {
+  subdivisionId: string;
+  name: string;
+  countryCode: string;
+  status: 'active' | 'suspended';
+  cityCount: number;
+  totalStops: number;
+  verifiedStopsPct: number;
+  registeredDriversCount: number;
+  registeredVehiclesCount: number;
+  accessibleVehiclesPct: number;
+  verifiedVehiclesPct: number;
+  openHazardsCount: number;
+  adminCount: number;
+}
 
 export interface CountryInclusivityOverview {
   countryCode: string;
@@ -533,11 +633,15 @@ export interface CountryInclusivityOverview {
   currency: string;
   distanceUnit: 'km' | 'miles';
   status: 'active' | 'suspended';
+  subdivisionLabel: string;
+  subdivisionCount: number;
   registeredCityCount: number;
   totalStops: number;
   verifiedStopsPct: number;
   totalRoutes: number;
   activeDriversCount: number;
+  registeredVehiclesCount: number;
+  accessibleVehiclesPct: number;
   hazardsResolvedPct: number;
   inclusivityScore: number;
 }
@@ -546,12 +650,16 @@ export interface RegionInclusivityOverview {
   cityId: string;
   cityName: string;
   countryCode: string;
+  subdivisionId?: string;
+  subdivisionName?: string;
   currency: string;
   distanceUnit: 'km' | 'miles';
   totalStops: number;
   verifiedStopsPct: number;
   totalRoutes: number;
   registeredDriversCount: number;
+  registeredVehiclesCount: number;
+  accessibleVehiclesPct: number;
   openHazardsCount: number;
   resolvedHazardsCount: number;
   operatorCount: number;

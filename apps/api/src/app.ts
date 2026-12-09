@@ -22,7 +22,10 @@ import {
   parseTransitIntent,
   planAccessibleTrip,
   RegisterDriverRequestSchema,
+  RegisterVehicleRequestSchema,
+  resolveVehicleAccessibilitySource,
   SimulatedProvider,
+  VehicleAccessibilityCapabilitiesSchema,
   StopAccessibilitySchema,
   TelemetryBatchRequestSchema,
   type AccessibilityProfile,
@@ -34,6 +37,7 @@ import {
   type JourneyPreference,
   type LiveBusMarker,
   type RegisteredDriver,
+  type RegisteredVehicle,
 } from '@inclusive-mobility/shared';
 import { runOllamaAssistantChat } from './assistant.js';
 import {
@@ -47,7 +51,11 @@ import {
 import {
   buildCountryOverviewList,
   buildRegionOverviewList,
+  buildSubdivisionOverviewList,
+  getCityScope,
   registerRegionPackIfMissing,
+  rehydrateRegisteredCities,
+  resolveNewCityCoordinates,
   searchPlacesWithinCountry,
 } from './governance.js';
 import { AutonomousAgentWatcher } from './agent/autonomousWatcher.js';
@@ -105,6 +113,15 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 
 export function createAppServer(options: AppServerOptions = {}) {
   const state = loadApiState(options.dataFilePath);
+  rehydrateRegisteredCities(state);
+  const isCityInScope = (claims: AdminAuthClaims, cityId: string): boolean => {
+    const scope = getCityScope(state, cityId);
+    return isCityAllowedForClaims(claims, cityId, scope.countryCode, scope.subdivisionId);
+  };
+  const publicDriver = (d: RegisteredDriver) => {
+    const { pin: _pin, ...rest } = d;
+    return rest;
+  };
   const cityPackStore = state.cityPacks;
   const hazardStore = state.hazards;
   const requiredAdminToken = options.adminToken ?? process.env.IM_ADMIN_TOKEN;
@@ -187,8 +204,7 @@ export function createAppServer(options: AppServerOptions = {}) {
     evtCityId: string | undefined,
   ): boolean => {
     if (!evtCityId) return claims.role === 'super_admin';
-    const countryCode = state.cityRegistry[evtCityId]?.countryCode;
-    return isCityAllowedForClaims(claims, evtCityId, countryCode);
+    return isCityInScope(claims, evtCityId);
   };
   const emitAdminEvent = (event: string, data: unknown) => {
     const evtCityId =
@@ -280,6 +296,8 @@ export function createAppServer(options: AppServerOptions = {}) {
       headingTowardRider: marker.headingTowardRider,
       updatedAtIso: marker.updatedAtIso,
       accessibility: marker.accessibility,
+      accessibilitySource: marker.accessibilitySource,
+      vehicleId: marker.vehicleId,
     };
     pushRiderEvent('driver_position', marker.cityId, payload, marker.routeId);
     void autonomousWatcher.onDriverPosition(payload);
@@ -330,9 +348,8 @@ export function createAppServer(options: AppServerOptions = {}) {
       return null;
     }
     if (scope.cityId) {
-      const targetPack = getCityPack(state, scope.cityId);
-      const countryCode = targetPack?.city.countryCode;
-      if (!isCityAllowedForClaims(claims, scope.cityId, countryCode)) {
+      getCityPack(state, scope.cityId);
+      if (!isCityInScope(claims, scope.cityId)) {
         sendJson(res, 403, {
           error: `Jurisdiction access denied for city ${scope.cityId}`,
         });
@@ -440,7 +457,7 @@ export function createAppServer(options: AppServerOptions = {}) {
         const claims = authorizeAdmin(req, res);
         if (!claims) return;
         const scoped = Object.values(state.cityRegistry).filter((c) =>
-          isCityAllowedForClaims(claims, c.id, c.countryCode),
+          isCityInScope(claims, c.id),
         );
         sendJson(res, 200, scoped);
         return;
@@ -474,6 +491,7 @@ export function createAppServer(options: AppServerOptions = {}) {
           role: user.role,
           allowedCountryCodes: user.allowedCountryCodes,
           allowedCityIds: user.allowedCityIds,
+          allowedSubdivisionIds: user.allowedSubdivisionIds,
         },
         loginSigningSecret,
         8 * 3600,
@@ -487,6 +505,7 @@ export function createAppServer(options: AppServerOptions = {}) {
           role: user.role,
           allowedCountryCodes: user.allowedCountryCodes,
           allowedCityIds: user.allowedCityIds,
+          allowedSubdivisionIds: user.allowedSubdivisionIds,
         },
       });
       return;
@@ -520,6 +539,7 @@ export function createAppServer(options: AppServerOptions = {}) {
         authorityName?: string;
         currency?: string;
         distanceUnit?: 'km' | 'miles';
+        subdivisionLabel?: string;
         adminName?: string;
         adminUserId?: string;
         adminPin?: string;
@@ -531,6 +551,7 @@ export function createAppServer(options: AppServerOptions = {}) {
         authorityName: body.authorityName?.trim(),
         currency: body.currency?.trim().toUpperCase() || 'USD',
         distanceUnit: body.distanceUnit === 'miles' ? 'miles' : 'km',
+        subdivisionLabel: body.subdivisionLabel?.trim() || 'Region',
         status: 'active',
         registeredAtIso: new Date().toISOString(),
       });
@@ -554,6 +575,7 @@ export function createAppServer(options: AppServerOptions = {}) {
         pin: body.adminPin?.trim() || '4321',
         allowedCountryCodes: [country.countryCode],
         allowedCityIds: [],
+        allowedSubdivisionIds: [],
         active: true,
         createdAtIso: new Date().toISOString(),
       };
@@ -606,7 +628,7 @@ export function createAppServer(options: AppServerOptions = {}) {
       const effectiveCc =
         claims.role === 'country_admin'
           ? (claims.allowedCountryCodes?.[0] ?? '').toUpperCase()
-          : requestedCc || 'ET';
+          : requestedCc || (state.registeredCountries[0]?.countryCode ?? '');
       if (!effectiveCc) {
         sendJson(res, 400, { error: 'Country scope unavailable.' });
         return;
@@ -620,29 +642,42 @@ export function createAppServer(options: AppServerOptions = {}) {
     if (req.method === 'GET' && path === '/v1/admin/governance/regions') {
       const claims = authorizeAdmin(req, res);
       if (!claims) return;
-      if (claims.role !== 'super_admin' && claims.role !== 'country_admin') {
-        sendJson(res, 403, { error: 'Country or Super Admin role required.' });
+      if (
+        claims.role !== 'super_admin' &&
+        claims.role !== 'country_admin' &&
+        claims.role !== 'region_admin'
+      ) {
+        sendJson(res, 403, { error: 'Country, Region or Super Admin role required.' });
         return;
       }
       const requestedCc = url.searchParams.get('countryCode')?.trim().toUpperCase();
       const effectiveCc =
-        claims.role === 'country_admin'
-          ? (claims.allowedCountryCodes?.[0] ?? '').toUpperCase()
-          : requestedCc || (state.registeredCountries[0]?.countryCode ?? 'ET');
+        claims.role === 'super_admin'
+          ? requestedCc || (state.registeredCountries[0]?.countryCode ?? '')
+          : (claims.allowedCountryCodes?.[0] ?? '').toUpperCase();
       if (
-        claims.role === 'country_admin' &&
+        claims.role !== 'super_admin' &&
         requestedCc &&
         !claims.allowedCountryCodes?.includes(requestedCc)
       ) {
         sendJson(res, 403, { error: `Access denied for country ${requestedCc}.` });
         return;
       }
-      const regions = buildRegionOverviewList(state, effectiveCc);
+      const subdivisionFilter =
+        claims.role === 'region_admin' ? claims.allowedSubdivisionIds ?? [] : undefined;
+      const regions = buildRegionOverviewList(
+        state,
+        effectiveCc,
+        subdivisionFilter ? { subdivisionIds: subdivisionFilter } : undefined,
+      );
+      const subdivisions = buildSubdivisionOverviewList(state, effectiveCc, subdivisionFilter);
+      const visibleCityIds = new Set(regions.map((r) => r.cityId));
       const operators = state.adminUsers
         .filter(
           (u) =>
             (u.role === 'city_operator' || u.role === 'opd_auditor') &&
-            u.allowedCountryCodes.includes(effectiveCc),
+            u.allowedCountryCodes.includes(effectiveCc) &&
+            (!subdivisionFilter || u.allowedCityIds.some((cid) => visibleCityIds.has(cid))),
         )
         .map((u) => ({
           userId: u.userId,
@@ -653,26 +688,80 @@ export function createAppServer(options: AppServerOptions = {}) {
           pin: u.pin,
           active: u.active,
         }));
-      sendJson(res, 200, { countryCode: effectiveCc, regions, operators });
+      const country = state.registeredCountries.find(
+        (c) => c.countryCode.toUpperCase() === effectiveCc,
+      );
+      sendJson(res, 200, {
+        countryCode: effectiveCc,
+        subdivisionLabel: country?.subdivisionLabel ?? 'Region',
+        subdivisions,
+        regions,
+        operators,
+      });
       return;
     }
 
-    if (req.method === 'POST' && path === '/v1/admin/governance/regions') {
+    if (req.method === 'GET' && path === '/v1/admin/governance/subdivisions') {
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      if (
+        claims.role !== 'super_admin' &&
+        claims.role !== 'country_admin' &&
+        claims.role !== 'region_admin'
+      ) {
+        sendJson(res, 403, { error: 'Country, Region or Super Admin role required.' });
+        return;
+      }
+      const requestedCc = url.searchParams.get('countryCode')?.trim().toUpperCase();
+      const effectiveCc =
+        claims.role === 'super_admin'
+          ? requestedCc || (state.registeredCountries[0]?.countryCode ?? '')
+          : (claims.allowedCountryCodes?.[0] ?? '').toUpperCase();
+      const subdivisions = buildSubdivisionOverviewList(
+        state,
+        effectiveCc,
+        claims.role === 'region_admin' ? claims.allowedSubdivisionIds ?? [] : undefined,
+      );
+      const admins = state.adminUsers
+        .filter(
+          (u) =>
+            u.role === 'region_admin' &&
+            u.allowedCountryCodes.includes(effectiveCc) &&
+            u.allowedSubdivisionIds.some((id) => subdivisions.some((d) => d.subdivisionId === id)),
+        )
+        .map((u) => ({
+          userId: u.userId,
+          name: u.name,
+          organization: u.organization,
+          allowedSubdivisionIds: u.allowedSubdivisionIds,
+          active: u.active,
+        }));
+      const country = state.registeredCountries.find(
+        (c) => c.countryCode.toUpperCase() === effectiveCc,
+      );
+      sendJson(res, 200, {
+        countryCode: effectiveCc,
+        subdivisionLabel: country?.subdivisionLabel ?? 'Region',
+        subdivisions,
+        admins,
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/admin/governance/subdivisions') {
       const claims = authorizeAdmin(req, res);
       if (!claims) return;
       if (claims.role !== 'super_admin' && claims.role !== 'country_admin') {
-        sendJson(res, 403, { error: 'Only Country Admin or Super Admin can register regions.' });
+        sendJson(res, 403, { error: 'Only Country Admin or Super Admin can create subdivisions.' });
         return;
       }
       const body = (await readJsonBody(req)) as {
         countryCode?: string;
-        cityId?: string;
-        cityName?: string;
-        lat?: number;
-        lon?: number;
-        operatorName?: string;
-        operatorRole?: 'city_operator' | 'opd_auditor';
-        operatorPin?: string;
+        name?: string;
+        subdivisionId?: string;
+        adminName?: string;
+        adminPin?: string;
+        organization?: string;
       };
       const effectiveCc =
         claims.role === 'country_admin'
@@ -682,26 +771,170 @@ export function createAppServer(options: AppServerOptions = {}) {
         (c) => c.countryCode.toUpperCase() === effectiveCc,
       );
       if (!country) {
-        sendJson(res, 404, { error: `Country ${effectiveCc} is not registered.` });
+        sendJson(res, 404, { error: `Country ${effectiveCc || '(none)'} is not registered.` });
         return;
+      }
+      const name = body.name?.trim() ?? '';
+      if (name.length < 2) {
+        sendJson(res, 400, { error: `${country.subdivisionLabel ?? 'Region'} name is required.` });
+        return;
+      }
+      const slug = name.toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 6) || 'SUB';
+      const subdivisionId = (body.subdivisionId?.trim().toUpperCase() || `${effectiveCc}-${slug}`);
+      if (state.subdivisions.some((d) => d.subdivisionId.toUpperCase() === subdivisionId)) {
+        sendJson(res, 409, { error: `Subdivision ${subdivisionId} already exists.` });
+        return;
+      }
+      const subdivision = {
+        subdivisionId,
+        countryCode: effectiveCc,
+        name,
+        status: 'active' as const,
+        createdAtIso: new Date().toISOString(),
+      };
+      state.subdivisions.push(subdivision);
+      let adminUserId = `${subdivisionId}-ADMIN-01`;
+      for (let n = 2; state.adminUsers.some((u) => u.userId === adminUserId); n += 1) {
+        adminUserId = `${subdivisionId}-ADMIN-${String(n).padStart(2, '0')}`;
+      }
+      const adminUser: GovernanceAdminUser = {
+        userId: adminUserId,
+        name: body.adminName?.trim() || `${name} ${country.subdivisionLabel ?? 'Region'} Admin`,
+        organization: body.organization?.trim() || `${name} Transport Authority`,
+        role: 'region_admin',
+        pin: body.adminPin?.trim() || '4321',
+        allowedCountryCodes: [effectiveCc],
+        allowedCityIds: [],
+        allowedSubdivisionIds: [subdivisionId],
+        active: true,
+        createdAtIso: new Date().toISOString(),
+      };
+      state.adminUsers.unshift(adminUser);
+      persist();
+      emitAdminEvent('subdivision_registered', { subdivisionId, countryCode: effectiveCc, name });
+      sendJson(res, 201, {
+        subdivision,
+        adminUser: {
+          userId: adminUser.userId,
+          name: adminUser.name,
+          role: adminUser.role,
+          pin: adminUser.pin,
+          allowedSubdivisionIds: adminUser.allowedSubdivisionIds,
+        },
+      });
+      return;
+    }
+
+    const subdivisionPatchMatch = path.match(/^\/v1\/admin\/governance\/subdivisions\/([^/]+)$/);
+    if (req.method === 'PATCH' && subdivisionPatchMatch) {
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      if (claims.role !== 'super_admin' && claims.role !== 'country_admin') {
+        sendJson(res, 403, { error: 'Only Country Admin or Super Admin can update subdivisions.' });
+        return;
+      }
+      const id = decodeURIComponent(subdivisionPatchMatch[1]).toUpperCase();
+      const target = state.subdivisions.find((d) => d.subdivisionId.toUpperCase() === id);
+      if (!target) {
+        sendJson(res, 404, { error: 'Subdivision not found.' });
+        return;
+      }
+      if (claims.role === 'country_admin' && !claims.allowedCountryCodes?.includes(target.countryCode)) {
+        sendJson(res, 403, { error: 'Cannot modify a subdivision in another country.' });
+        return;
+      }
+      const body = (await readJsonBody(req)) as { status?: 'active' | 'suspended'; name?: string };
+      if (body.status === 'active' || body.status === 'suspended') target.status = body.status;
+      if (typeof body.name === 'string' && body.name.trim().length >= 2) target.name = body.name.trim();
+      persist();
+      sendJson(res, 200, { subdivision: target });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/admin/governance/regions') {
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      if (
+        claims.role !== 'super_admin' &&
+        claims.role !== 'country_admin' &&
+        claims.role !== 'region_admin'
+      ) {
+        sendJson(res, 403, {
+          error: 'Only Country, Region or Super Admin can register cities.',
+        });
+        return;
+      }
+      const body = (await readJsonBody(req)) as {
+        countryCode?: string;
+        subdivisionId?: string;
+        cityId?: string;
+        cityName?: string;
+        lat?: number;
+        lon?: number;
+        operatorName?: string;
+        operatorRole?: 'city_operator' | 'opd_auditor';
+        operatorPin?: string;
+      };
+      const effectiveCc =
+        claims.role === 'super_admin'
+          ? (body.countryCode?.trim().toUpperCase() ?? '')
+          : (claims.allowedCountryCodes?.[0] ?? '').toUpperCase();
+      const country = state.registeredCountries.find(
+        (c) => c.countryCode.toUpperCase() === effectiveCc,
+      );
+      if (!country) {
+        sendJson(res, 404, { error: `Country ${effectiveCc || '(none)'} is not registered.` });
+        return;
+      }
+      if (country.status !== 'active') {
+        sendJson(res, 409, { error: `Country ${effectiveCc} is suspended.` });
+        return;
+      }
+      let subdivisionId = body.subdivisionId?.trim().toUpperCase() || undefined;
+      if (claims.role === 'region_admin') {
+        const own = claims.allowedSubdivisionIds ?? [];
+        subdivisionId = subdivisionId ?? own[0];
+        if (!subdivisionId || !own.includes(subdivisionId)) {
+          sendJson(res, 403, { error: 'Region admins can only add cities to their own subdivision.' });
+          return;
+        }
+      }
+      if (subdivisionId) {
+        const sub = state.subdivisions.find((d) => d.subdivisionId.toUpperCase() === subdivisionId);
+        if (!sub || sub.countryCode.toUpperCase() !== effectiveCc) {
+          sendJson(res, 400, { error: `Subdivision ${subdivisionId} does not belong to ${effectiveCc}.` });
+          return;
+        }
+        subdivisionId = sub.subdivisionId;
       }
       const cityName = body.cityName?.trim();
       if (!cityName) {
-        sendJson(res, 400, { error: 'City / State / Region name is required.' });
+        sendJson(res, 400, { error: 'City name is required.' });
+        return;
+      }
+      const coords = resolveNewCityCoordinates({
+        countryCode: effectiveCc,
+        cityName,
+        lat: body.lat,
+        lon: body.lon,
+      });
+      if (!coords) {
+        sendJson(res, 400, {
+          error: `Coordinates required: ${cityName} is not in the place directory for ${effectiveCc}.`,
+        });
         return;
       }
       const cityId =
         body.cityId?.trim() ||
         `${effectiveCc.toLowerCase()}-${cityName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
-      const lat = typeof body.lat === 'number' && Number.isFinite(body.lat) ? body.lat : 9.03;
-      const lon = typeof body.lon === 'number' && Number.isFinite(body.lon) ? body.lon : 38.75;
 
       const cityConfig = registerRegionPackIfMissing(state, {
         cityId,
         cityName,
         country,
-        lat,
-        lon,
+        lat: coords.lat,
+        lon: coords.lon,
+        subdivisionId,
       });
 
       const opRole = GovernanceRoleSchema.parse(body.operatorRole ?? 'city_operator');
@@ -714,6 +947,7 @@ export function createAppServer(options: AppServerOptions = {}) {
         pin: body.operatorPin?.trim() || '4321',
         allowedCountryCodes: [effectiveCc],
         allowedCityIds: [cityConfig.id],
+        allowedSubdivisionIds: [],
         active: true,
         createdAtIso: new Date().toISOString(),
       };
@@ -721,6 +955,7 @@ export function createAppServer(options: AppServerOptions = {}) {
       persist();
       sendJson(res, 201, {
         city: cityConfig,
+        coordinatesSource: coords.source,
         operator: {
           userId: operator.userId,
           name: operator.name,
@@ -736,8 +971,12 @@ export function createAppServer(options: AppServerOptions = {}) {
     if (req.method === 'PATCH' && regionOpPatchMatch) {
       const claims = authorizeAdmin(req, res);
       if (!claims) return;
-      if (claims.role !== 'super_admin' && claims.role !== 'country_admin') {
-        sendJson(res, 403, { error: 'Country or Super Admin role required.' });
+      if (
+        claims.role !== 'super_admin' &&
+        claims.role !== 'country_admin' &&
+        claims.role !== 'region_admin'
+      ) {
+        sendJson(res, 403, { error: 'Country, Region or Super Admin role required.' });
         return;
       }
       const uid = decodeURIComponent(regionOpPatchMatch[1]);
@@ -751,6 +990,17 @@ export function createAppServer(options: AppServerOptions = {}) {
         !target.allowedCountryCodes.some((cc) => claims.allowedCountryCodes?.includes(cc))
       ) {
         sendJson(res, 403, { error: 'Cannot modify operator in another country.' });
+        return;
+      }
+      if (
+        claims.role === 'region_admin' &&
+        (target.role === 'country_admin' ||
+          target.role === 'super_admin' ||
+          target.role === 'region_admin' ||
+          !target.allowedCityIds.length ||
+          !target.allowedCityIds.every((cid) => isCityInScope(claims, cid)))
+      ) {
+        sendJson(res, 403, { error: 'Cannot modify an account outside your subdivision.' });
         return;
       }
       const body = (await readJsonBody(req)) as { active?: boolean };
@@ -1744,7 +1994,7 @@ export function createAppServer(options: AppServerOptions = {}) {
       const claims = authorizeAdmin(req, res);
       if (!claims) return;
       const cityIds = Object.keys(state.cityRegistry).filter((cid) =>
-        isCityAllowedForClaims(claims, cid, state.cityRegistry[cid]?.countryCode),
+        isCityInScope(claims, cid),
       );
       const tenants = summarizeTelemetryByTenant({
         cityIds,
@@ -1888,10 +2138,146 @@ export function createAppServer(options: AppServerOptions = {}) {
         filterCityId
           ? state.registeredDrivers.filter((d) => d.cityId === filterCityId)
           : state.registeredDrivers
-      ).filter((d) =>
-        isCityAllowedForClaims(claims, d.cityId, state.cityRegistry[d.cityId]?.countryCode),
-      );
-      sendJson(res, 200, { drivers });
+      ).filter((d) => isCityInScope(claims, d.cityId));
+      sendJson(res, 200, { drivers: drivers.map(publicDriver) });
+      return;
+    }
+
+    if (req.method === 'GET' && path === '/v1/admin/vehicles') {
+      const filterCityId = url.searchParams.get('cityId') ?? undefined;
+      const claims = authorizeAdmin(req, res, { cityId: filterCityId });
+      if (!claims) return;
+      const vehicles = state.vehicles
+        .filter((v) => !filterCityId || v.cityId === filterCityId)
+        .filter((v) => isCityInScope(claims, v.cityId))
+        .map((v) => ({
+          ...v,
+          accessibilitySource: resolveVehicleAccessibilitySource(v),
+          assignedDriverIds: state.registeredDrivers
+            .filter((d) => d.assignedVehicleId === v.vehicleId && d.active)
+            .map((d) => d.driverId),
+        }));
+      sendJson(res, 200, { vehicles });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/admin/vehicles') {
+      const parsed = RegisterVehicleRequestSchema.safeParse(await readJsonBody(req));
+      if (!parsed.success) {
+        sendJson(res, 400, {
+          error: 'Invalid vehicle registration payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+      const data = parsed.data;
+      if (!authorizeAdmin(req, res, { cityId: data.cityId, action: 'manage_vehicle' })) return;
+      const scope = getCityScope(state, data.cityId);
+      if (!state.cityRegistry[data.cityId] || !scope.countryCode) {
+        sendJson(res, 404, { error: `City ${data.cityId} is not registered.` });
+        return;
+      }
+      const plate = data.plate.trim().toUpperCase();
+      if (
+        state.vehicles.some(
+          (v) => v.plate.toUpperCase() === plate && v.countryCode === scope.countryCode,
+        )
+      ) {
+        sendJson(res, 409, { error: `Vehicle with plate ${plate} is already registered.` });
+        return;
+      }
+      const prefix = `VEH-${scope.subdivisionId ?? scope.countryCode}`;
+      const seq = state.vehicles.filter((v) => v.vehicleId.startsWith(prefix)).length + 1;
+      const vehicle: RegisteredVehicle = {
+        vehicleId: `${prefix}-${String(seq).padStart(3, '0')}`,
+        plate,
+        countryCode: scope.countryCode,
+        subdivisionId: scope.subdivisionId,
+        cityId: data.cityId,
+        operatorName: data.operatorName?.trim() || undefined,
+        capacity: data.capacity,
+        accessibility: data.accessibility,
+        active: true,
+        createdAtIso: new Date().toISOString(),
+      };
+      state.vehicles.unshift(vehicle);
+      persist();
+      emitAdminEvent('vehicle_registered', { cityId: vehicle.cityId, vehicleId: vehicle.vehicleId });
+      sendJson(res, 201, {
+        vehicle: { ...vehicle, accessibilitySource: resolveVehicleAccessibilitySource(vehicle) },
+      });
+      return;
+    }
+
+    const vehicleVerifyMatch = path.match(/^\/v1\/admin\/vehicles\/([^/]+)\/verify$/);
+    if (req.method === 'POST' && vehicleVerifyMatch) {
+      const vehicleId = decodeURIComponent(vehicleVerifyMatch[1]);
+      const vehicle = state.vehicles.find((v) => v.vehicleId.toLowerCase() === vehicleId.toLowerCase());
+      const claims = authorizeAdmin(req, res, { cityId: vehicle?.cityId, action: 'verify_vehicle' });
+      if (!claims) return;
+      if (!vehicle) {
+        sendJson(res, 404, { error: 'Vehicle not found' });
+        return;
+      }
+      const body = (await readJsonBody(req)) as { verified?: boolean; note?: string };
+      if (body.verified === false) {
+        delete vehicle.verification;
+      } else {
+        vehicle.verification = {
+          verifiedBy: claims.sub,
+          verifiedAtIso: new Date().toISOString(),
+          ...(body.note?.trim() ? { note: body.note.trim() } : {}),
+        };
+      }
+      persist();
+      emitAdminEvent('vehicle_verified', {
+        cityId: vehicle.cityId,
+        vehicleId: vehicle.vehicleId,
+        verified: Boolean(vehicle.verification),
+      });
+      sendJson(res, 200, {
+        vehicle: { ...vehicle, accessibilitySource: resolveVehicleAccessibilitySource(vehicle) },
+      });
+      return;
+    }
+
+    const vehiclePatchMatch = path.match(/^\/v1\/admin\/vehicles\/([^/]+)$/);
+    if (req.method === 'PATCH' && vehiclePatchMatch) {
+      const vehicleId = decodeURIComponent(vehiclePatchMatch[1]);
+      const vehicle = state.vehicles.find((v) => v.vehicleId.toLowerCase() === vehicleId.toLowerCase());
+      if (!authorizeAdmin(req, res, { cityId: vehicle?.cityId, action: 'manage_vehicle' })) return;
+      if (!vehicle) {
+        sendJson(res, 404, { error: 'Vehicle not found' });
+        return;
+      }
+      const body = (await readJsonBody(req)) as {
+        active?: boolean;
+        operatorName?: string;
+        capacity?: number;
+        accessibility?: unknown;
+      };
+      if (typeof body.active === 'boolean') vehicle.active = body.active;
+      if (typeof body.operatorName === 'string') vehicle.operatorName = body.operatorName.trim() || undefined;
+      if (typeof body.capacity === 'number' && body.capacity > 0) vehicle.capacity = Math.round(body.capacity);
+      if (body.accessibility !== undefined) {
+        const acc = VehicleAccessibilityCapabilitiesSchema.safeParse({
+          ...vehicle.accessibility,
+          ...(body.accessibility as object),
+        });
+        if (!acc.success) {
+          sendJson(res, 400, { error: 'Invalid accessibility capabilities' });
+          return;
+        }
+        if (JSON.stringify(acc.data) !== JSON.stringify(vehicle.accessibility)) {
+          vehicle.accessibility = acc.data;
+          // Declared features changed: previous on-site verification no longer applies.
+          delete vehicle.verification;
+        }
+      }
+      persist();
+      sendJson(res, 200, {
+        vehicle: { ...vehicle, accessibilitySource: resolveVehicleAccessibilitySource(vehicle) },
+      });
       return;
     }
 
@@ -1909,22 +2295,49 @@ export function createAppServer(options: AppServerOptions = {}) {
       if (!authorizeAdmin(req, res, { cityId: data.cityId, action: 'manage_driver' })) {
         return;
       }
-      const nextNum = 101 + state.registeredDrivers.length;
+      const scope = getCityScope(state, data.cityId);
+      if (!state.cityRegistry[data.cityId]) {
+        sendJson(res, 404, { error: `City ${data.cityId} is not registered.` });
+        return;
+      }
+      const country = state.registeredCountries.find(
+        (c) => c.countryCode.toUpperCase() === scope.countryCode,
+      );
+      if (scope.countryCode && country?.status === 'suspended') {
+        sendJson(res, 409, { error: `Country ${scope.countryCode} is suspended.` });
+        return;
+      }
+      let vehicle: RegisteredVehicle | undefined;
+      if (data.assignedVehicleId) {
+        vehicle = state.vehicles.find(
+          (v) => v.vehicleId.toLowerCase() === data.assignedVehicleId!.trim().toLowerCase(),
+        );
+        if (!vehicle || vehicle.cityId !== data.cityId || !vehicle.active) {
+          sendJson(res, 400, { error: `Vehicle ${data.assignedVehicleId} is not an active vehicle in ${data.cityId}.` });
+          return;
+        }
+      }
+      let nextNum = 101 + state.registeredDrivers.length;
+      while (state.registeredDrivers.some((d) => d.driverId === `DRV-${nextNum}`)) nextNum += 1;
       const driverId = `DRV-${nextNum}`;
       const pin = data.pin?.trim() || String(Math.floor(1000 + Math.random() * 9000));
       const driver: RegisteredDriver = {
         driverId,
         name: data.name.trim(),
         phone: data.phone?.trim() || undefined,
-        vehiclePlate: data.vehiclePlate?.trim() || undefined,
+        vehiclePlate: vehicle?.plate ?? (data.vehiclePlate?.trim() || undefined),
         cityId: data.cityId,
+        countryCode: scope.countryCode,
+        subdivisionId: scope.subdivisionId,
         assignedRouteId: data.assignedRouteId?.trim() || undefined,
+        assignedVehicleId: vehicle?.vehicleId,
         pin,
         active: true,
         createdAtIso: new Date().toISOString(),
       };
       state.registeredDrivers.unshift(driver);
       persist();
+      // PIN is returned once, at registration, so the admin can hand it to the driver.
       sendJson(res, 201, { driver });
       return;
     }
@@ -1945,6 +2358,7 @@ export function createAppServer(options: AppServerOptions = {}) {
       const body = (await readJsonBody(req)) as {
         active?: boolean;
         assignedRouteId?: string;
+        assignedVehicleId?: string;
       };
       if (typeof body.active === 'boolean') {
         found.active = body.active;
@@ -1955,8 +2369,23 @@ export function createAppServer(options: AppServerOptions = {}) {
       if (typeof body.assignedRouteId === 'string') {
         found.assignedRouteId = body.assignedRouteId || undefined;
       }
+      if (typeof body.assignedVehicleId === 'string') {
+        if (!body.assignedVehicleId) {
+          found.assignedVehicleId = undefined;
+        } else {
+          const vehicle = state.vehicles.find(
+            (v) => v.vehicleId.toLowerCase() === body.assignedVehicleId!.toLowerCase(),
+          );
+          if (!vehicle || vehicle.cityId !== found.cityId || !vehicle.active) {
+            sendJson(res, 400, { error: `Vehicle ${body.assignedVehicleId} is not an active vehicle in ${found.cityId}.` });
+            return;
+          }
+          found.assignedVehicleId = vehicle.vehicleId;
+          found.vehiclePlate = vehicle.plate;
+        }
+      }
       persist();
-      sendJson(res, 200, { driver: found });
+      sendJson(res, 200, { driver: publicDriver(found) });
       return;
     }
 
@@ -1978,7 +2407,15 @@ export function createAppServer(options: AppServerOptions = {}) {
         });
         return;
       }
-      sendJson(res, 200, { driver });
+      const vehicle = driver.assignedVehicleId
+        ? state.vehicles.find((v) => v.vehicleId === driver.assignedVehicleId)
+        : undefined;
+      sendJson(res, 200, {
+        driver: publicDriver(driver),
+        vehicle: vehicle
+          ? { ...vehicle, accessibilitySource: resolveVehicleAccessibilitySource(vehicle) }
+          : null,
+      });
       return;
     }
 
@@ -2003,6 +2440,15 @@ export function createAppServer(options: AppServerOptions = {}) {
         return;
       }
       const canonicalId = registered.driverId;
+      if (d.cityId !== registered.cityId) {
+        sendJson(res, 403, {
+          error: `Driver ${canonicalId} is registered in ${registered.cityId}, not ${d.cityId}.`,
+        });
+        return;
+      }
+      const vehicle = registered.assignedVehicleId
+        ? state.vehicles.find((v) => v.vehicleId === registered.assignedVehicleId && v.active)
+        : undefined;
       if (!d.isOnline) {
         liveDrivers.delete(canonicalId);
         const offlinePayload = {
@@ -2028,7 +2474,14 @@ export function createAppServer(options: AppServerOptions = {}) {
         speedKmh: d.speedKmh ?? 22,
         headingTowardRider: true,
         updatedAtIso: new Date().toISOString(),
-        accessibility: d.accessibility,
+        // Registered vehicle record wins over whatever the driver's phone declares.
+        accessibility: vehicle?.accessibility ?? d.accessibility,
+        accessibilitySource: vehicle
+          ? resolveVehicleAccessibilitySource(vehicle)
+          : d.accessibility
+            ? 'driver_declared'
+            : 'unknown',
+        ...(vehicle ? { vehicleId: vehicle.vehicleId, vehiclePlate: vehicle.plate } : {}),
       };
       liveDrivers.set(canonicalId, marker);
       emitAdminEvent('driver_position', marker);
@@ -2140,6 +2593,10 @@ export function createAppServer(options: AppServerOptions = {}) {
         etaMinutes?: number;
         ttlMinutes?: number;
       };
+      if (typeof body.cityId !== 'string' || !body.cityId.trim()) {
+        sendJson(res, 400, { error: 'cityId is required' });
+        return;
+      }
       const now = Date.now();
       for (const [k, v] of sharedTripBeacons.entries()) {
         if (Date.parse(v.expiresAtIso) <= now) sharedTripBeacons.delete(k);
@@ -2150,7 +2607,7 @@ export function createAppServer(options: AppServerOptions = {}) {
       const expiresAtIso = new Date(now + ttlMinutes * 60_000).toISOString();
       const beacon = {
         token,
-        cityId: String(body.cityId ?? 'addis-central-spine'),
+        cityId: body.cityId.trim(),
         routeCode: body.routeCode ? String(body.routeCode) : undefined,
         currentStopName: String(body.currentStopName ?? 'Current Stop'),
         destinationName: body.destinationName ? String(body.destinationName) : undefined,

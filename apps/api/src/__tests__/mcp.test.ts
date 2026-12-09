@@ -22,11 +22,12 @@ test('OpenClaw MCP stdio server lists tools and executes list_cities, plan_acces
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       name: 'MCP Test Driver',
-      cityId: 'addis-demo',
-      assignedRouteId: 'route-1',
+      cityId: 'addis-piassa-corridor',
+      assignedRouteId: 'sheger-piassa-yeka-abado',
       pin: '1234',
     }),
   });
+  assert.equal(regRes.status, 201);
   const { driver } = (await regRes.json()) as { driver: { driverId: string } };
 
   await fetch(`${apiUrl}/v1/drivers/position`, {
@@ -34,9 +35,9 @@ test('OpenClaw MCP stdio server lists tools and executes list_cities, plan_acces
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       driverId: driver.driverId,
-      cityId: 'addis-demo',
-      routeId: 'route-1',
-      routeCode: 'A1',
+      cityId: 'addis-piassa-corridor',
+      routeId: 'sheger-piassa-yeka-abado',
+      routeCode: 'SH-YA',
       directionId: '0',
       headsign: 'Bole Medhanialem',
       lat: 8.99,
@@ -95,7 +96,7 @@ test('OpenClaw MCP stdio server lists tools and executes list_cities, plan_acces
 
     const busesRes = await rpc(4, 'tools/call', {
       name: 'get_live_approaching_buses',
-      arguments: { cityId: 'addis-demo', lat: 9.0, lon: 38.789, routeCode: 'A1' },
+      arguments: { cityId: 'addis-piassa-corridor', lat: 9.0, lon: 38.789, routeCode: 'SH-YA' },
     });
     const busesText = (
       (busesRes.result as { content: Array<{ text: string }> }).content[0].text

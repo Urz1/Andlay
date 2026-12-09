@@ -3,13 +3,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   CityPackSchema,
+  resolvePackCountryCode,
   SAMPLE_CITY_PACKS,
   type CityConfig,
   type CityPack,
   type GovernanceAdminUser,
+  type GovernanceCity,
   type GovernanceCountry,
+  type GovernanceSubdivision,
   type HazardReport,
   type RegisteredDriver,
+  type RegisteredVehicle,
   type ServiceValidity,
   type StopAccessibility,
   type Voucher,
@@ -31,8 +35,11 @@ export interface CityRegistryEntry extends CityConfig {
 }
 
 function summarizePackForRegistry(p: CityPack): CityRegistryEntry {
+  const countryCode = resolvePackCountryCode(p);
+  if (countryCode && !p.city.countryCode) p.city.countryCode = countryCode;
   return {
     ...p.city,
+    ...(countryCode ? { countryCode } : {}),
     packVersion: p.city.packVersion ?? p.generatedAtIso,
     stopCount: p.stops.length,
     routeCount: p.routes.length,
@@ -96,6 +103,12 @@ export interface PersistedApiState {
   registeredDrivers: RegisteredDriver[];
   registeredCountries: GovernanceCountry[];
   adminUsers: GovernanceAdminUser[];
+  subdivisions: GovernanceSubdivision[];
+  /** Cities created through the governance portal; rebuilt into packs on load. */
+  registeredCities: GovernanceCity[];
+  /** cityId -> subdivisionId placement for every city (imported or created). */
+  citySubdivisions: Record<string, string>;
+  vehicles: RegisteredVehicle[];
 }
 
 interface OperationalStateSnapshot {
@@ -107,44 +120,54 @@ interface OperationalStateSnapshot {
   registeredDrivers?: RegisteredDriver[];
   registeredCountries?: GovernanceCountry[];
   adminUsers?: GovernanceAdminUser[];
+  subdivisions?: GovernanceSubdivision[];
+  registeredCities?: GovernanceCity[];
+  citySubdivisions?: Record<string, string>;
+  vehicles?: RegisteredVehicle[];
 }
+
+const SEED_ISO = '2026-12-01T00:00:00.000Z';
 
 const DEFAULT_GOVERNANCE_COUNTRIES: GovernanceCountry[] = [
   {
     countryCode: 'ET',
+    subdivisionLabel: 'Region',
     countryName: 'Ethiopia',
     currency: 'ETB',
     distanceUnit: 'km',
     authorityName: 'Ethiopia Ministry of Transport & Logistics',
     status: 'active',
-    registeredAtIso: '2026-12-01T00:00:00.000Z',
+    registeredAtIso: SEED_ISO,
   },
   {
     countryCode: 'RW',
+    subdivisionLabel: 'Province',
     countryName: 'Rwanda',
     currency: 'RWF',
     distanceUnit: 'km',
     authorityName: 'Rwanda Utilities Regulatory Authority (RURA)',
     status: 'active',
-    registeredAtIso: '2026-12-01T00:00:00.000Z',
+    registeredAtIso: SEED_ISO,
   },
   {
     countryCode: 'FI',
+    subdivisionLabel: 'Region',
     countryName: 'Finland',
     currency: 'EUR',
     distanceUnit: 'km',
     authorityName: 'Finnish Transport and Communications Agency (Traficom)',
     status: 'active',
-    registeredAtIso: '2026-12-01T00:00:00.000Z',
+    registeredAtIso: SEED_ISO,
   },
   {
     countryCode: 'US',
+    subdivisionLabel: 'State',
     countryName: 'United States',
     currency: 'USD',
     distanceUnit: 'miles',
     authorityName: 'U.S. Department of Transportation (FTA)',
     status: 'active',
-    registeredAtIso: '2026-12-01T00:00:00.000Z',
+    registeredAtIso: SEED_ISO,
   },
 ];
 
@@ -157,8 +180,9 @@ const DEFAULT_GOVERNANCE_ADMINS: GovernanceAdminUser[] = [
     pin: '9999',
     allowedCountryCodes: [],
     allowedCityIds: [],
+    allowedSubdivisionIds: [],
     active: true,
-    createdAtIso: '2026-12-01T00:00:00.000Z',
+    createdAtIso: SEED_ISO,
   },
   {
     userId: 'ET-ADMIN-01',
@@ -168,8 +192,9 @@ const DEFAULT_GOVERNANCE_ADMINS: GovernanceAdminUser[] = [
     pin: '4321',
     allowedCountryCodes: ['ET'],
     allowedCityIds: [],
+    allowedSubdivisionIds: [],
     active: true,
-    createdAtIso: '2026-12-01T00:00:00.000Z',
+    createdAtIso: SEED_ISO,
   },
   {
     userId: 'US-ADMIN-01',
@@ -179,8 +204,9 @@ const DEFAULT_GOVERNANCE_ADMINS: GovernanceAdminUser[] = [
     pin: '4321',
     allowedCountryCodes: ['US'],
     allowedCityIds: [],
+    allowedSubdivisionIds: [],
     active: true,
-    createdAtIso: '2026-12-01T00:00:00.000Z',
+    createdAtIso: SEED_ISO,
   },
   {
     userId: 'FI-ADMIN-01',
@@ -190,8 +216,9 @@ const DEFAULT_GOVERNANCE_ADMINS: GovernanceAdminUser[] = [
     pin: '4321',
     allowedCountryCodes: ['FI'],
     allowedCityIds: [],
+    allowedSubdivisionIds: [],
     active: true,
-    createdAtIso: '2026-12-01T00:00:00.000Z',
+    createdAtIso: SEED_ISO,
   },
   {
     userId: 'ADDIS-OP-01',
@@ -200,11 +227,216 @@ const DEFAULT_GOVERNANCE_ADMINS: GovernanceAdminUser[] = [
     role: 'city_operator',
     pin: '4321',
     allowedCountryCodes: ['ET'],
-    allowedCityIds: ['addis-central-spine'],
+    allowedCityIds: ['addis-piassa-corridor', 'addis-central-spine'],
+    allowedSubdivisionIds: [],
     active: true,
-    createdAtIso: '2026-12-01T00:00:00.000Z',
+    createdAtIso: SEED_ISO,
+  },
+  {
+    userId: 'ET-AA-ADMIN-01',
+    name: 'Addis Ababa Regional Transport Admin',
+    organization: 'Addis Ababa City Administration Transport Bureau',
+    role: 'region_admin',
+    pin: '4321',
+    allowedCountryCodes: ['ET'],
+    allowedCityIds: [],
+    allowedSubdivisionIds: ['ET-AA'],
+    active: true,
+    createdAtIso: SEED_ISO,
+  },
+  {
+    userId: 'US-OR-ADMIN-01',
+    name: 'Oregon State Transit Admin',
+    organization: 'Oregon Department of Transportation (Public Transportation Division)',
+    role: 'region_admin',
+    pin: '4321',
+    allowedCountryCodes: ['US'],
+    allowedCityIds: [],
+    allowedSubdivisionIds: ['US-OR'],
+    active: true,
+    createdAtIso: SEED_ISO,
+  },
+  {
+    userId: 'ET-OPD-01',
+    name: 'Addis Ababa Accessibility Auditor',
+    organization: 'Organisation of Persons with Disabilities (demo auditor)',
+    role: 'opd_auditor',
+    pin: '4321',
+    allowedCountryCodes: ['ET'],
+    allowedCityIds: ['addis-piassa-corridor', 'metro-corridor'],
+    allowedSubdivisionIds: [],
+    active: true,
+    createdAtIso: SEED_ISO,
   },
 ];
+
+const DEFAULT_SUBDIVISIONS: GovernanceSubdivision[] = [
+  { subdivisionId: 'ET-AA', countryCode: 'ET', name: 'Addis Ababa', status: 'active', createdAtIso: SEED_ISO },
+  { subdivisionId: 'ET-OR', countryCode: 'ET', name: 'Oromia', status: 'active', createdAtIso: SEED_ISO },
+  { subdivisionId: 'ET-AM', countryCode: 'ET', name: 'Amhara', status: 'active', createdAtIso: SEED_ISO },
+  { subdivisionId: 'US-OR', countryCode: 'US', name: 'Oregon', status: 'active', createdAtIso: SEED_ISO },
+  { subdivisionId: 'US-WA', countryCode: 'US', name: 'Washington', status: 'active', createdAtIso: SEED_ISO },
+  { subdivisionId: 'FI-18', countryCode: 'FI', name: 'Uusimaa', status: 'active', createdAtIso: SEED_ISO },
+  { subdivisionId: 'FI-11', countryCode: 'FI', name: 'Pirkanmaa', status: 'active', createdAtIso: SEED_ISO },
+  { subdivisionId: 'RW-01', countryCode: 'RW', name: 'Kigali City', status: 'active', createdAtIso: SEED_ISO },
+];
+
+const DEFAULT_CITY_SUBDIVISIONS: Record<string, string> = {
+  'addis-piassa-corridor': 'ET-AA',
+  'addis-central-spine': 'ET-AA',
+  'metro-corridor': 'ET-AA',
+  'regional-hub': 'ET-OR',
+  'portland-transit-mall': 'US-OR',
+  'helsinki-central': 'FI-18',
+  'kigali-green-corridor': 'RW-01',
+  'kigali-dry-gtfs': 'RW-01',
+};
+
+const STEP_FREE_BUS = {
+  wheelchairRamp: true,
+  lowFloor: true,
+  audioAnnouncements: true,
+  visualDisplay: true,
+  prioritySeatingAvailable: true,
+};
+
+/**
+ * Demo fleet: one OPD-verified step-free bus, one undeclared minibus, so the
+ * wheelchair flow can show both "verified ramp" and "not accessible" cases.
+ */
+const DEFAULT_VEHICLES: RegisteredVehicle[] = [
+  {
+    vehicleId: 'VEH-ET-AA-001',
+    plate: 'AA-3-10421',
+    countryCode: 'ET',
+    subdivisionId: 'ET-AA',
+    cityId: 'addis-piassa-corridor',
+    operatorName: 'Anbessa City Bus (demo)',
+    capacity: 90,
+    accessibility: STEP_FREE_BUS,
+    verification: {
+      verifiedBy: 'ET-OPD-01',
+      verifiedAtIso: SEED_ISO,
+      note: 'Ramp deployed and measured on site (demo seed).',
+    },
+    active: true,
+    createdAtIso: SEED_ISO,
+  },
+  {
+    vehicleId: 'VEH-ET-AA-002',
+    plate: 'AA-3-20877',
+    countryCode: 'ET',
+    subdivisionId: 'ET-AA',
+    cityId: 'addis-piassa-corridor',
+    operatorName: 'Sheger Bus (demo)',
+    capacity: 60,
+    accessibility: {
+      wheelchairRamp: false,
+      lowFloor: false,
+      audioAnnouncements: false,
+      visualDisplay: true,
+      prioritySeatingAvailable: true,
+    },
+    active: true,
+    createdAtIso: SEED_ISO,
+  },
+  {
+    vehicleId: 'VEH-US-OR-001',
+    plate: 'OR-TRM-4410',
+    countryCode: 'US',
+    subdivisionId: 'US-OR',
+    cityId: 'portland-transit-mall',
+    operatorName: 'Portland Transit (demo)',
+    capacity: 70,
+    accessibility: STEP_FREE_BUS,
+    verification: { verifiedBy: 'UN-SUPER-01', verifiedAtIso: SEED_ISO },
+    active: true,
+    createdAtIso: SEED_ISO,
+  },
+  {
+    vehicleId: 'VEH-RW-01-001',
+    plate: 'RAD-512-K',
+    countryCode: 'RW',
+    subdivisionId: 'RW-01',
+    cityId: 'kigali-green-corridor',
+    operatorName: 'Kigali Bus Services (demo)',
+    capacity: 70,
+    accessibility: STEP_FREE_BUS,
+    active: true,
+    createdAtIso: SEED_ISO,
+  },
+];
+
+/** Stable, pre-registered drivers used by `pnpm demo:replay`. PINs are demo-only. */
+export const DEMO_REPLAY_DRIVERS: Record<string, string> = {
+  'addis-piassa-corridor': 'DEMO-ADDIS-01',
+  'portland-transit-mall': 'DEMO-PDX-01',
+  'kigali-green-corridor': 'DEMO-KGL-01',
+};
+
+const DEFAULT_DRIVERS: RegisteredDriver[] = [
+  {
+    driverId: 'DEMO-ADDIS-01',
+    name: 'Demo Driver (Addis)',
+    vehiclePlate: 'AA-3-10421',
+    cityId: 'addis-piassa-corridor',
+    countryCode: 'ET',
+    subdivisionId: 'ET-AA',
+    assignedVehicleId: 'VEH-ET-AA-001',
+    pin: '1234',
+    active: true,
+    createdAtIso: SEED_ISO,
+  },
+  {
+    driverId: 'DEMO-PDX-01',
+    name: 'Demo Driver (Portland)',
+    vehiclePlate: 'OR-TRM-4410',
+    cityId: 'portland-transit-mall',
+    countryCode: 'US',
+    subdivisionId: 'US-OR',
+    assignedVehicleId: 'VEH-US-OR-001',
+    pin: '1234',
+    active: true,
+    createdAtIso: SEED_ISO,
+  },
+  {
+    driverId: 'DEMO-KGL-01',
+    name: 'Demo Driver (Kigali)',
+    vehiclePlate: 'RAD-512-K',
+    cityId: 'kigali-green-corridor',
+    countryCode: 'RW',
+    subdivisionId: 'RW-01',
+    assignedVehicleId: 'VEH-RW-01-001',
+    pin: '1234',
+    active: true,
+    createdAtIso: SEED_ISO,
+  },
+];
+
+/** Adds seed records whose key is missing, never overwriting persisted ones. */
+function mergeMissingById<T>(persisted: T[] | undefined, defaults: T[], key: (item: T) => string): T[] {
+  const list = persisted ? [...persisted] : [];
+  const seen = new Set(list.map((x) => key(x).toLowerCase()));
+  for (const d of defaults) {
+    if (!seen.has(key(d).toLowerCase())) list.push(structuredClone(d));
+  }
+  return list;
+}
+
+/** Applies subdivision placement onto registry entries and loaded packs. */
+export function applyCityPlacement(state: PersistedApiState, cityId: string): void {
+  const subdivisionId = state.citySubdivisions[cityId];
+  const entry = state.cityRegistry[cityId];
+  if (entry) {
+    if (subdivisionId) entry.subdivisionId = subdivisionId;
+    else delete entry.subdivisionId;
+  }
+  const pack = state.cityPacks[cityId];
+  if (pack) {
+    if (subdivisionId) pack.city.subdivisionId = subdivisionId;
+    if (!pack.city.countryCode && entry?.countryCode) pack.city.countryCode = entry.countryCode;
+  }
+}
 
 function applyStopAuditsToPack(
   pack: CityPack,
@@ -233,6 +465,7 @@ export function getCityPack(state: PersistedApiState, cityId: string): CityPack 
     if (!parsed.success) return undefined;
     applyStopAuditsToPack(parsed.data, state.stopAudits[cityId]);
     state.cityPacks[cityId] = parsed.data;
+    applyCityPlacement(state, cityId);
     return parsed.data;
   } catch {
     return undefined;
@@ -242,55 +475,54 @@ export function getCityPack(state: PersistedApiState, cityId: string): CityPack 
 export function loadApiState(filePath?: string): PersistedApiState {
   const basePacks = structuredClone(SAMPLE_CITY_PACKS);
   const { registry, packFiles } = indexExternalPacks();
+  for (const pack of Object.values(basePacks)) {
+    const cc = registry[pack.city.id]?.countryCode;
+    if (cc && !pack.city.countryCode) pack.city.countryCode = cc;
+  }
 
+  let parsed: OperationalStateSnapshot | undefined;
   if (filePath && fs.existsSync(filePath)) {
     try {
-      const raw = fs.readFileSync(filePath, 'utf8');
-      const parsed = JSON.parse(raw) as OperationalStateSnapshot;
-      const stopAudits = parsed.stopAudits ?? {};
-
-      for (const [cityId, pack] of Object.entries(basePacks)) {
-        applyStopAuditsToPack(pack, stopAudits[cityId]);
-      }
-
-      return {
-        cityPacks: basePacks,
-        cityRegistry: registry,
-        packFiles,
-        stopAudits,
-        hazards: parsed.hazards ?? [],
-        extraAccessibleTrips: parsed.extraAccessibleTrips ?? 0,
-        vouchers: parsed.vouchers ?? [],
-        voucherLedger: parsed.voucherLedger ?? [],
-        registeredDrivers: parsed.registeredDrivers ?? [],
-        registeredCountries:
-          parsed.registeredCountries && parsed.registeredCountries.length > 0
-            ? parsed.registeredCountries
-            : DEFAULT_GOVERNANCE_COUNTRIES,
-        adminUsers:
-          parsed.adminUsers && parsed.adminUsers.length > 0
-            ? parsed.adminUsers
-            : DEFAULT_GOVERNANCE_ADMINS,
-      };
+      parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as OperationalStateSnapshot;
     } catch {
-      // Fall back to defaults if file is corrupted
+      // Corrupted file: fall back to seeded defaults
+      parsed = undefined;
     }
   }
 
-  const hazards = Object.values(basePacks).flatMap((p) => p.hazards);
-  return {
+  const stopAudits = parsed?.stopAudits ?? {};
+  for (const [cityId, pack] of Object.entries(basePacks)) {
+    applyStopAuditsToPack(pack, stopAudits[cityId]);
+  }
+
+  const state: PersistedApiState = {
     cityPacks: basePacks,
     cityRegistry: registry,
     packFiles,
-    stopAudits: {},
-    hazards,
-    extraAccessibleTrips: 0,
-    vouchers: [],
-    voucherLedger: [],
-    registeredDrivers: [],
-    registeredCountries: DEFAULT_GOVERNANCE_COUNTRIES,
-    adminUsers: DEFAULT_GOVERNANCE_ADMINS,
+    stopAudits,
+    hazards: parsed ? parsed.hazards ?? [] : Object.values(basePacks).flatMap((p) => p.hazards),
+    extraAccessibleTrips: parsed?.extraAccessibleTrips ?? 0,
+    vouchers: parsed?.vouchers ?? [],
+    voucherLedger: parsed?.voucherLedger ?? [],
+    registeredDrivers: mergeMissingById(parsed?.registeredDrivers, DEFAULT_DRIVERS, (d) => d.driverId),
+    registeredCountries: mergeMissingById(
+      parsed?.registeredCountries,
+      DEFAULT_GOVERNANCE_COUNTRIES,
+      (c) => c.countryCode,
+    ).map((c) => ({ ...c, subdivisionLabel: c.subdivisionLabel ?? 'Region' })),
+    adminUsers: mergeMissingById(parsed?.adminUsers, DEFAULT_GOVERNANCE_ADMINS, (u) => u.userId).map(
+      (u) => ({ ...u, allowedSubdivisionIds: u.allowedSubdivisionIds ?? [] }),
+    ),
+    subdivisions: mergeMissingById(parsed?.subdivisions, DEFAULT_SUBDIVISIONS, (d) => d.subdivisionId),
+    registeredCities: parsed?.registeredCities ?? [],
+    citySubdivisions: { ...DEFAULT_CITY_SUBDIVISIONS, ...(parsed?.citySubdivisions ?? {}) },
+    vehicles: mergeMissingById(parsed?.vehicles, DEFAULT_VEHICLES, (v) => v.vehicleId),
   };
+
+  for (const cityId of Object.keys(state.cityRegistry)) {
+    applyCityPlacement(state, cityId);
+  }
+  return state;
 }
 
 /**
@@ -324,6 +556,10 @@ export function saveApiState(
     registeredDrivers: state.registeredDrivers,
     registeredCountries: state.registeredCountries,
     adminUsers: state.adminUsers,
+    subdivisions: state.subdivisions,
+    registeredCities: state.registeredCities,
+    citySubdivisions: state.citySubdivisions,
+    vehicles: state.vehicles,
   };
   atomicWriteFileSync(filePath, JSON.stringify(operationalSnapshot, null, 2));
 }

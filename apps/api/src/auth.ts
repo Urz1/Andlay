@@ -4,6 +4,7 @@ import type { IncomingMessage } from 'node:http';
 export type AdminRole =
   | 'super_admin'
   | 'country_admin'
+  | 'region_admin'
   | 'city_operator'
   | 'opd_auditor';
 
@@ -11,6 +12,8 @@ export type AdminAction =
   | 'audit_stop'
   | 'verify_hazard'
   | 'manage_driver'
+  | 'manage_vehicle'
+  | 'verify_vehicle'
   | 'issue_voucher';
 
 export interface AdminAuthClaims {
@@ -18,6 +21,7 @@ export interface AdminAuthClaims {
   role: AdminRole;
   allowedCityIds?: string[];
   allowedCountryCodes?: string[];
+  allowedSubdivisionIds?: string[];
   authMethod: 'jwt' | 'legacy_static' | 'dev_open';
 }
 
@@ -36,6 +40,7 @@ export interface AdminAuthConfig {
 const VALID_ROLES = new Set<AdminRole>([
   'super_admin',
   'country_admin',
+  'region_admin',
   'city_operator',
   'opd_auditor',
 ]);
@@ -203,6 +208,7 @@ export function verifyAdminJwt(
       role?: unknown;
       allowedCityIds?: unknown;
       allowedCountryCodes?: unknown;
+      allowedSubdivisionIds?: unknown;
       exp?: unknown;
       nbf?: unknown;
       iss?: unknown;
@@ -233,6 +239,9 @@ export function verifyAdminJwt(
         : undefined,
       allowedCountryCodes: Array.isArray(payload.allowedCountryCodes)
         ? payload.allowedCountryCodes.filter((x): x is string => typeof x === 'string')
+        : undefined,
+      allowedSubdivisionIds: Array.isArray(payload.allowedSubdivisionIds)
+        ? payload.allowedSubdivisionIds.filter((x): x is string => typeof x === 'string')
         : undefined,
       authMethod: 'jwt',
     };
@@ -309,26 +318,41 @@ export function isCityAllowedForClaims(
   claims: AdminAuthClaims,
   cityId: string,
   countryCode?: string,
+  subdivisionId?: string,
 ): boolean {
   if (claims.role === 'super_admin') return true;
   if (claims.allowedCityIds?.includes(cityId)) return true;
   if (
     claims.role === 'country_admin' &&
     countryCode &&
-    claims.allowedCountryCodes?.includes(countryCode)
+    claims.allowedCountryCodes?.includes(countryCode.toUpperCase())
+  ) {
+    return true;
+  }
+  if (
+    claims.role === 'region_admin' &&
+    subdivisionId &&
+    claims.allowedSubdivisionIds?.includes(subdivisionId)
   ) {
     return true;
   }
   return false;
 }
 
+/**
+ * Role → action matrix. OPD auditors verify; operators and governments manage.
+ * Vehicle accessibility verification is deliberately limited to OPD auditors
+ * (and the super admin) so operators cannot self-certify ramps.
+ */
 export function canPerformAdminAction(
   claims: AdminAuthClaims,
   action: AdminAction,
 ): boolean {
+  if (claims.role === 'super_admin') return true;
+  if (action === 'verify_vehicle') return claims.role === 'opd_auditor';
   if (
-    claims.role === 'super_admin' ||
     claims.role === 'country_admin' ||
+    claims.role === 'region_admin' ||
     claims.role === 'city_operator'
   ) {
     return true;

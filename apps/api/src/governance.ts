@@ -1,11 +1,15 @@
 import {
   buildGlobalCityPackForLocation,
+  getCountryCentroid,
+  getCountryInfoByCode,
   type CityConfig,
   type CountryInclusivityOverview,
   type GovernanceCountry,
   type RegionInclusivityOverview,
+  type RegisteredVehicle,
+  type SubdivisionInclusivityOverview,
 } from '@inclusive-mobility/shared';
-import type { PersistedApiState } from './store.js';
+import { applyCityPlacement, type PersistedApiState } from './store.js';
 
 export interface CountryPlaceCandidate {
   cityId: string;
@@ -73,19 +77,52 @@ export function searchPlacesWithinCountry(
   );
 }
 
-export function registerRegionPackIfMissing(
+/** Country + subdivision a city belongs to, used for every RBAC scope check. */
+export function getCityScope(
   state: PersistedApiState,
-  params: {
-    cityId: string;
-    cityName: string;
-    country: GovernanceCountry;
-    lat: number;
-    lon: number;
-  },
-): CityConfig {
-  const existing = state.cityRegistry[params.cityId];
-  if (existing) return existing;
+  cityId: string,
+): { countryCode?: string; subdivisionId?: string } {
+  const entry = state.cityRegistry[cityId];
+  const pack = state.cityPacks[cityId];
+  return {
+    countryCode: (entry?.countryCode ?? pack?.city.countryCode)?.toUpperCase(),
+    subdivisionId: state.citySubdivisions[cityId] ?? entry?.subdivisionId,
+  };
+}
 
+/**
+ * Coordinates for a new city: explicit lat/lon, else the country place
+ * directory, else the country's centroid. Never a hard-coded city.
+ */
+export function resolveNewCityCoordinates(params: {
+  countryCode: string;
+  cityName: string;
+  lat?: unknown;
+  lon?: unknown;
+}): { lat: number; lon: number; source: 'explicit' | 'directory' | 'country_centroid' } | null {
+  if (
+    typeof params.lat === 'number' &&
+    Number.isFinite(params.lat) &&
+    typeof params.lon === 'number' &&
+    Number.isFinite(params.lon)
+  ) {
+    return { lat: params.lat, lon: params.lon, source: 'explicit' };
+  }
+  const name = params.cityName.trim().toLowerCase();
+  const place = (COUNTRY_PLACES_DIRECTORY[params.countryCode.toUpperCase()] ?? []).find(
+    (p) => p.name.toLowerCase() === name || p.name.toLowerCase().startsWith(`${name} `),
+  );
+  if (place) return { lat: place.lat, lon: place.lon, source: 'directory' };
+  const centroid = getCountryCentroid(params.countryCode);
+  if (centroid) return { ...centroid, source: 'country_centroid' };
+  return null;
+}
+
+function buildPackForRegisteredCity(
+  state: PersistedApiState,
+  params: { cityId: string; cityName: string; country: GovernanceCountry; lat: number; lon: number },
+): CityConfig {
+  const info = getCountryInfoByCode(params.country.countryCode);
   const pack = buildGlobalCityPackForLocation({
     lat: params.lat,
     lon: params.lon,
@@ -95,9 +132,9 @@ export function registerRegionPackIfMissing(
       countryCode: params.country.countryCode,
       currency: params.country.currency,
       distanceUnit: params.country.distanceUnit,
-      defaultLanguage: 'en',
-      languages: ['en'],
-      region: params.country.countryName,
+      defaultLanguage: info?.defaultLanguage ?? 'en',
+      languages: info?.languages ?? ['en'],
+      region: info?.region ?? params.country.countryName,
     },
   });
   pack.city.id = params.cityId;
@@ -114,17 +151,89 @@ export function registerRegionPackIfMissing(
     unknownStopCount: 0,
     consolidationCandidateCount: 0,
   };
+  applyCityPlacement(state, params.cityId);
   return state.cityRegistry[params.cityId];
+}
+
+/**
+ * Registers a governance-created city (persisted in `registeredCities` so it
+ * survives restarts) and places it in a subdivision when given.
+ */
+export function registerRegionPackIfMissing(
+  state: PersistedApiState,
+  params: {
+    cityId: string;
+    cityName: string;
+    country: GovernanceCountry;
+    lat: number;
+    lon: number;
+    subdivisionId?: string;
+  },
+): CityConfig {
+  if (params.subdivisionId && !state.citySubdivisions[params.cityId]) {
+    state.citySubdivisions[params.cityId] = params.subdivisionId;
+  }
+  const existing = state.cityRegistry[params.cityId];
+  if (existing) {
+    applyCityPlacement(state, params.cityId);
+    return existing;
+  }
+  if (!state.registeredCities.some((c) => c.cityId === params.cityId)) {
+    state.registeredCities.push({
+      cityId: params.cityId,
+      name: params.cityName,
+      countryCode: params.country.countryCode,
+      subdivisionId: params.subdivisionId,
+      lat: params.lat,
+      lon: params.lon,
+      createdAtIso: new Date().toISOString(),
+    });
+  }
+  return buildPackForRegisteredCity(state, params);
+}
+
+/** Rebuilds packs for portal-created cities after a restart. */
+export function rehydrateRegisteredCities(state: PersistedApiState): void {
+  for (const city of state.registeredCities) {
+    if (state.cityRegistry[city.cityId]) continue;
+    const country = state.registeredCountries.find(
+      (c) => c.countryCode.toUpperCase() === city.countryCode.toUpperCase(),
+    );
+    if (!country) continue;
+    buildPackForRegisteredCity(state, {
+      cityId: city.cityId,
+      cityName: city.name,
+      country,
+      lat: city.lat,
+      lon: city.lon,
+    });
+  }
+}
+
+function isStepFreeVehicle(v: RegisteredVehicle): boolean {
+  return v.accessibility.wheelchairRamp || v.accessibility.lowFloor;
+}
+
+function pct(part: number, whole: number, emptyValue = 0): number {
+  return whole > 0 ? Math.round((part / whole) * 100) : emptyValue;
 }
 
 export function buildRegionOverviewList(
   state: PersistedApiState,
   countryCode: string,
+  filter?: { subdivisionIds?: string[]; cityIds?: string[] },
 ): RegionInclusivityOverview[] {
   const cc = countryCode.trim().toUpperCase();
-  const cities = Object.values(state.cityRegistry).filter(
-    (c) => (c.countryCode ?? '').toUpperCase() === cc,
-  );
+  const subdivisionNames = new Map(state.subdivisions.map((d) => [d.subdivisionId, d.name]));
+  const cities = Object.values(state.cityRegistry).filter((c) => {
+    if ((c.countryCode ?? '').toUpperCase() !== cc) return false;
+    const scope = getCityScope(state, c.id);
+    if (filter?.subdivisionIds && !(scope.subdivisionId && filter.subdivisionIds.includes(scope.subdivisionId))) {
+      return false;
+    }
+    if (filter?.cityIds && !filter.cityIds.includes(c.id)) return false;
+    return true;
+  });
 
   return cities.map((c) => {
     const pack = state.cityPacks[c.id];
@@ -135,8 +244,6 @@ export function buildRegionOverviewList(
     const verifiedStops = pack
       ? pack.stops.filter((s) => s.accessibility.opdVerified).length
       : auditedFromState;
-    const verifiedStopsPct =
-      totalStops > 0 ? Math.round((verifiedStops / totalStops) * 100) : 0;
 
     const cityHazards = state.hazards.filter((h) => h.cityId === c.id);
     const resolvedHazardsCount = cityHazards.filter((h) => h.status === 'resolved').length;
@@ -144,28 +251,98 @@ export function buildRegionOverviewList(
     const registeredDriversCount = state.registeredDrivers.filter(
       (d) => d.cityId === c.id && d.active,
     ).length;
+    const cityVehicles = state.vehicles.filter((v) => v.cityId === c.id && v.active);
     const operatorCount = state.adminUsers.filter(
       (u) =>
         u.active &&
         (u.role === 'city_operator' || u.role === 'opd_auditor') &&
         u.allowedCityIds.includes(c.id),
     ).length;
+    const subdivisionId = getCityScope(state, c.id).subdivisionId;
 
     return {
       cityId: c.id,
       cityName: c.name,
       countryCode: cc,
+      ...(subdivisionId
+        ? { subdivisionId, subdivisionName: subdivisionNames.get(subdivisionId) ?? subdivisionId }
+        : {}),
       currency: c.currency,
       distanceUnit: c.distanceUnit ?? 'km',
       totalStops,
-      verifiedStopsPct,
+      verifiedStopsPct: pct(verifiedStops, totalStops),
       totalRoutes: pack ? pack.routes.length : c.routeCount,
       registeredDriversCount,
+      registeredVehiclesCount: cityVehicles.length,
+      accessibleVehiclesPct: pct(cityVehicles.filter(isStepFreeVehicle).length, cityVehicles.length),
       openHazardsCount,
       resolvedHazardsCount,
       operatorCount,
     };
   });
+}
+
+export function buildSubdivisionOverviewList(
+  state: PersistedApiState,
+  countryCode: string,
+  filterSubdivisionIds?: string[],
+): SubdivisionInclusivityOverview[] {
+  const cc = countryCode.trim().toUpperCase();
+  return state.subdivisions
+    .filter((d) => d.countryCode.toUpperCase() === cc)
+    .filter((d) => !filterSubdivisionIds || filterSubdivisionIds.includes(d.subdivisionId))
+    .map((d) => {
+      const cities = buildRegionOverviewList(state, cc, { subdivisionIds: [d.subdivisionId] });
+      const cityIds = new Set(cities.map((c) => c.cityId));
+      const totalStops = cities.reduce((s, c) => s + c.totalStops, 0);
+      const verifiedStops = cities.reduce((s, c) => s + (c.verifiedStopsPct * c.totalStops) / 100, 0);
+      const vehicles = state.vehicles.filter((v) => v.active && cityIds.has(v.cityId));
+      return {
+        subdivisionId: d.subdivisionId,
+        name: d.name,
+        countryCode: cc,
+        status: d.status,
+        cityCount: cities.length,
+        totalStops,
+        verifiedStopsPct: pct(verifiedStops, totalStops),
+        registeredDriversCount: cities.reduce((s, c) => s + c.registeredDriversCount, 0),
+        registeredVehiclesCount: vehicles.length,
+        accessibleVehiclesPct: pct(vehicles.filter(isStepFreeVehicle).length, vehicles.length),
+        verifiedVehiclesPct: pct(vehicles.filter((v) => v.verification).length, vehicles.length),
+        openHazardsCount: cities.reduce((s, c) => s + c.openHazardsCount, 0),
+        adminCount: state.adminUsers.filter(
+          (u) => u.active && u.role === 'region_admin' && u.allowedSubdivisionIds.includes(d.subdivisionId),
+        ).length,
+      };
+    });
+}
+
+/**
+ * Inclusivity score (0-100), weighted toward what riders with disabilities feel:
+ * 40% OPD-verified stops, 25% step-free share of the registered fleet,
+ * 20% hazards resolved, 15% coverage (subdivisions / cities / drivers onboarded).
+ */
+export function computeInclusivityScore(params: {
+  verifiedStopsPct: number;
+  accessibleVehiclesPct: number;
+  hazardsResolvedPct: number;
+  subdivisionCount: number;
+  cityCount: number;
+  driverCount: number;
+}): number {
+  const coverage = Math.min(
+    15,
+    params.subdivisionCount * 2 + params.cityCount * 3 + params.driverCount,
+  );
+  return Math.min(
+    100,
+    Math.round(
+      params.verifiedStopsPct * 0.4 +
+        params.accessibleVehiclesPct * 0.25 +
+        params.hazardsResolvedPct * 0.2 +
+        coverage,
+    ),
+  );
 }
 
 export function buildCountryOverviewList(
@@ -179,33 +356,25 @@ export function buildCountryOverviewList(
   return state.registeredCountries
     .filter((cnt) => !allowedSet || allowedSet.has(cnt.countryCode.toUpperCase()))
     .map((cnt) => {
-      const regions = buildRegionOverviewList(state, cnt.countryCode);
+      const cc = cnt.countryCode.toUpperCase();
+      const regions = buildRegionOverviewList(state, cc);
       const totalStops = regions.reduce((s, r) => s + r.totalStops, 0);
       const weightedVerified = regions.reduce(
         (s, r) => s + (r.verifiedStopsPct * r.totalStops) / 100,
         0,
       );
-      const verifiedStopsPct =
-        totalStops > 0 ? Math.round((weightedVerified / totalStops) * 100) : 0;
+      const verifiedStopsPct = pct(weightedVerified, totalStops);
       const totalRoutes = regions.reduce((s, r) => s + r.totalRoutes, 0);
-      const activeDriversCount = regions.reduce(
-        (s, r) => s + r.registeredDriversCount,
-        0,
-      );
+      const activeDriversCount = regions.reduce((s, r) => s + r.registeredDriversCount, 0);
       const openHazards = regions.reduce((s, r) => s + r.openHazardsCount, 0);
       const resolvedHazards = regions.reduce((s, r) => s + r.resolvedHazardsCount, 0);
-      const totalHazards = openHazards + resolvedHazards;
-      const hazardsResolvedPct =
-        totalHazards > 0 ? Math.round((resolvedHazards / totalHazards) * 100) : 100;
-
-      const inclusivityScore = Math.min(
-        100,
-        Math.round(
-          verifiedStopsPct * 0.55 +
-            hazardsResolvedPct * 0.25 +
-            Math.min(20, regions.length * 6 + activeDriversCount * 2),
-        ),
-      );
+      const hazardsResolvedPct = pct(resolvedHazards, openHazards + resolvedHazards, 100);
+      const cityIds = new Set(regions.map((r) => r.cityId));
+      const vehicles = state.vehicles.filter((v) => v.active && cityIds.has(v.cityId));
+      const accessibleVehiclesPct = pct(vehicles.filter(isStepFreeVehicle).length, vehicles.length);
+      const subdivisionCount = state.subdivisions.filter(
+        (d) => d.countryCode.toUpperCase() === cc,
+      ).length;
 
       return {
         countryCode: cnt.countryCode,
@@ -214,13 +383,24 @@ export function buildCountryOverviewList(
         currency: cnt.currency,
         distanceUnit: cnt.distanceUnit,
         status: cnt.status,
+        subdivisionLabel: cnt.subdivisionLabel ?? 'Region',
+        subdivisionCount,
         registeredCityCount: regions.length,
         totalStops,
         verifiedStopsPct,
         totalRoutes,
         activeDriversCount,
+        registeredVehiclesCount: vehicles.length,
+        accessibleVehiclesPct,
         hazardsResolvedPct,
-        inclusivityScore,
+        inclusivityScore: computeInclusivityScore({
+          verifiedStopsPct,
+          accessibleVehiclesPct,
+          hazardsResolvedPct,
+          subdivisionCount,
+          cityCount: regions.length,
+          driverCount: activeDriversCount,
+        }),
       };
     });
 }
