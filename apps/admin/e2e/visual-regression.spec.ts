@@ -235,6 +235,9 @@ async function setupDeterministicAdminMocks(page: Page) {
       },
     }),
   );
+  await page.route('**/v1/admin/vehicles*', (route) =>
+    route.fulfill({ json: { vehicles: [] } }),
+  );
   await page.route('**/v1/admin/drivers*', (route) =>
     route.fulfill({ json: { drivers: MOCK_DRIVERS } }),
   );

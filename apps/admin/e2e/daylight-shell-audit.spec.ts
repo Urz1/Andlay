@@ -72,14 +72,17 @@ test('CHUNK 1 Daylight Shell Audit: fonts, CLS=0.00, 1440px/375px overflow, 48px
               currency: 'ETB',
               distanceUnit: 'km',
               status: 'active',
-              registeredRegionsCount: 1,
-              totalMappedStops: 798,
-              opdVerifiedPct: 48,
+              subdivisionLabel: 'Region',
+              subdivisionCount: 3,
+              registeredCityCount: 1,
+              totalStops: 798,
+              verifiedStopsPct: 48,
+              totalRoutes: 78,
               activeDriversCount: 5,
-              resolvedHazardsCount: 1,
-              openHazardsCount: 0,
+              registeredVehiclesCount: 2,
+              accessibleVehiclesPct: 50,
+              hazardsResolvedPct: 100,
               inclusivityScore: 76,
-              registeredAtIso: FIXED_ISO,
             },
           ],
         }),
@@ -94,7 +97,50 @@ test('CHUNK 1 Daylight Shell Audit: fonts, CLS=0.00, 1440px/375px overflow, 48px
     if (url.includes('/v1/admin/events')) {
       return route.fulfill({ status: 200, contentType: 'text/event-stream', body: ':ok\n\n' });
     }
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) });
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    if (url.includes('/pack')) {
+      return json({
+        city: {
+          id: 'addis-central-spine',
+          name: 'Addis Ababa (Central Spine)',
+          country: 'Ethiopia',
+          countryCode: 'ET',
+          languages: ['en', 'am'],
+          enabledModes: ['bus'],
+          currency: 'ETB',
+          distanceUnit: 'km',
+          supportsLiveGtfsRt: false,
+        },
+        stops: [],
+        routes: [],
+        hazards: [],
+        generatedAtIso: FIXED_ISO,
+      });
+    }
+    if (url.includes('/eta')) return json({ etas: [] });
+    if (url.includes('/v1/sdg/metrics')) {
+      return json({
+        sdg11VerifiedAccessibleStopsPct: 48,
+        sdg11AccessibleTripsCompleted: 120,
+        sdg10ActiveUsersByProfile: { voice_first: 10, visual_haptic: 8, step_free: 6, cognitive: 4, simplified: 9 },
+        sdg4StudentVoucherTrips: 30,
+        sdg5SafetyRatedStopsPct: 40,
+        sdg9HazardsReported: 1,
+        sdg9HazardsResolved: 1,
+      });
+    }
+    if (url.includes('/v1/vouchers')) {
+      return json({
+        vouchers: [],
+        ledger: [],
+        metrics: { totalSubsidyEtb: 0, totalRedeemedTrips: 0, subsidyCostPerTripEtb: 0, subsidyCostPerRiderPerMonthEtb: 0 },
+      });
+    }
+    if (url.includes('/v1/admin/telemetry/summary')) return json({ tenants: [] });
+    if (url.includes('/drivers') || url.includes('/boarding-requests')) return json({ drivers: [], requests: [] });
+    if (url.includes('/v1/admin/vehicles')) return json({ vehicles: [] });
+    return json({});
   });
 
   // 1. Desktop 1440px check

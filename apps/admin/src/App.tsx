@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Accessibility,
   ArrowDownUp,
+  BadgeCheck,
   Building2,
   Bus,
   CheckCircle2,
@@ -33,7 +34,9 @@ import type {
   LiveBusMarker,
   RegionInclusivityOverview,
   RegisteredDriver,
+  RegisteredVehicle,
   SdgImpactMetrics,
+  SubdivisionInclusivityOverview,
   TransitStop,
   Voucher,
   VoucherLedgerEntry,
@@ -71,6 +74,7 @@ type AdminSection =
   | 'regions'
   | 'overview'
   | 'fleet'
+  | 'vehicles'
   | 'stops'
   | 'routes'
   | 'subsidies'
@@ -83,7 +87,20 @@ interface AuthSessionUser {
   role: GovernanceRole;
   allowedCountryCodes: string[];
   allowedCityIds: string[];
+  allowedSubdivisionIds?: string[];
 }
+
+type AdminVehicleRow = RegisteredVehicle & {
+  accessibilitySource: 'verified' | 'operator_declared' | 'driver_declared' | 'unknown';
+  assignedDriverIds?: string[];
+};
+
+const ACCESSIBILITY_SOURCE_LABEL: Record<string, { label: string; tone: string }> = {
+  verified: { label: 'OPD verified', tone: 'green' },
+  operator_declared: { label: 'Operator declared', tone: 'blue' },
+  driver_declared: { label: 'Driver declared', tone: '' },
+  unknown: { label: 'Unknown', tone: 'red' },
+};
 
 interface CountryPlaceCandidate {
   cityId: string;
@@ -142,40 +159,46 @@ const SECTION_META: Record<
     roles: ['super_admin'],
   },
   regions: {
-    title: 'Country Regions & Policy',
-    subtitle: 'Register cities, states & regional operators; compare inclusivity',
+    title: 'Regions & Cities',
+    subtitle: 'States / regions / counties, their cities and operators; compare inclusivity',
     Icon: Building2,
-    roles: ['super_admin', 'country_admin'],
+    roles: ['super_admin', 'country_admin', 'region_admin'],
   },
   overview: {
     title: 'City Overview & SDG',
     subtitle: 'Citywide accessibility readiness, network coverage & UN SDG metrics',
     Icon: LayoutDashboard,
-    roles: ['super_admin', 'country_admin', 'city_operator', 'opd_auditor'],
+    roles: ['super_admin', 'country_admin', 'region_admin', 'city_operator', 'opd_auditor'],
   },
   fleet: {
     title: 'Live Fleet & Dispatch',
     subtitle: 'Real-time bus telemetry, rider ramp requests & driver provisioning',
     Icon: Bus,
-    roles: ['super_admin', 'country_admin', 'city_operator'],
+    roles: ['super_admin', 'country_admin', 'region_admin', 'city_operator'],
+  },
+  vehicles: {
+    title: 'Vehicle Registry',
+    subtitle: 'Registered buses, declared accessibility features & OPD verification',
+    Icon: Accessibility,
+    roles: ['super_admin', 'country_admin', 'region_admin', 'city_operator', 'opd_auditor'],
   },
   stops: {
     title: 'Stops & OPD Audits',
     subtitle: 'Verify curb ramps, tactile paving, and wheelchair boarding per stop',
     Icon: MapPin,
-    roles: ['super_admin', 'country_admin', 'city_operator', 'opd_auditor'],
+    roles: ['super_admin', 'country_admin', 'region_admin', 'city_operator', 'opd_auditor'],
   },
   routes: {
     title: 'Routes & Hazards',
     subtitle: 'Corridor schedules, vehicle accessibility & rider-reported barriers',
     Icon: Route,
-    roles: ['super_admin', 'country_admin', 'city_operator', 'opd_auditor'],
+    roles: ['super_admin', 'country_admin', 'region_admin', 'city_operator', 'opd_auditor'],
   },
   subsidies: {
     title: 'Subsidies & *889# USSD',
     subtitle: 'Simulated concession voucher ledger & feature-phone USSD tester',
     Icon: Ticket,
-    roles: ['super_admin', 'country_admin', 'city_operator'],
+    roles: ['super_admin', 'country_admin', 'region_admin', 'city_operator'],
   },
   system: {
     title: 'System SLA & Security',
@@ -187,7 +210,8 @@ const SECTION_META: Record<
 
 function defaultSectionForRole(role: GovernanceRole): AdminSection {
   if (role === 'super_admin') return 'global';
-  if (role === 'country_admin') return 'regions';
+  if (role === 'country_admin' || role === 'region_admin') return 'regions';
+  if (role === 'opd_auditor') return 'vehicles';
   return 'overview';
 }
 
@@ -263,8 +287,28 @@ export function App() {
   // Region / City registration form (Country Admin)
   const [newRegionCityId, setNewRegionCityId] = useState('');
   const [newRegionCityName, setNewRegionCityName] = useState('');
-  const [newRegionLat, setNewRegionLat] = useState('9.03');
-  const [newRegionLon, setNewRegionLon] = useState('38.75');
+  const [newRegionLat, setNewRegionLat] = useState('');
+  const [newRegionLon, setNewRegionLon] = useState('');
+  const [newRegionSubdivisionId, setNewRegionSubdivisionId] = useState('');
+  const [subdivisionsOverview, setSubdivisionsOverview] = useState<SubdivisionInclusivityOverview[]>([]);
+  const [subdivisionLabel, setSubdivisionLabel] = useState('Region');
+  const [newSubdivisionName, setNewSubdivisionName] = useState('');
+  const [newSubdivisionCode, setNewSubdivisionCode] = useState('');
+  const [newSubdivisionAdminPin, setNewSubdivisionAdminPin] = useState('4321');
+  const [subdivisionFeedback, setSubdivisionFeedback] = useState<string | null>(null);
+  const [newCountrySubdivisionLabel, setNewCountrySubdivisionLabel] = useState('Region');
+  const [vehicles, setVehicles] = useState<AdminVehicleRow[]>([]);
+  const [vehiclePlateInput, setVehiclePlateInput] = useState('');
+  const [vehicleOperatorInput, setVehicleOperatorInput] = useState('');
+  const [vehicleCapacityInput, setVehicleCapacityInput] = useState('');
+  const [vehicleFeatures, setVehicleFeatures] = useState({
+    wheelchairRamp: false,
+    lowFloor: false,
+    audioAnnouncements: false,
+    visualDisplay: false,
+  });
+  const [vehicleFeedback, setVehicleFeedback] = useState<string | null>(null);
+  const [driverVehicleInput, setDriverVehicleInput] = useState('');
   const [newRegionOpName, setNewRegionOpName] = useState('');
   const [newRegionOpRole, setNewRegionOpRole] = useState<'city_operator' | 'opd_auditor'>('city_operator');
   const [newRegionOpPin, setNewRegionOpPin] = useState('4321');
@@ -377,42 +421,60 @@ export function App() {
   };
 
   const effectiveCountryCode =
-    sessionUser?.role === 'country_admin'
-      ? (sessionUser.allowedCountryCodes[0] ?? 'ET')
+    sessionUser && sessionUser.role !== 'super_admin'
+      ? (sessionUser.allowedCountryCodes[0] ?? '')
       : selectedCountryCode;
+  const isGovernmentRole =
+    sessionUser?.role === 'super_admin' ||
+    sessionUser?.role === 'country_admin' ||
+    sessionUser?.role === 'region_admin';
 
   const loadGovernanceData = useCallback(async () => {
-    if (!sessionUser || !sessionToken) return;
+    if (!sessionUser || !sessionToken || !effectiveCountryCode) return;
     const hdrs = authHeaders(false);
+    const role = sessionUser.role;
+    if (role !== 'super_admin' && role !== 'country_admin' && role !== 'region_admin') return;
     try {
-      if (sessionUser.role === 'super_admin' || sessionUser.role === 'country_admin') {
-        const [countriesRes, regionsRes, placesRes] = await Promise.all([
-          fetch(`${API_BASE}/v1/admin/governance/countries`, { headers: hdrs }),
-          fetch(
-            `${API_BASE}/v1/admin/governance/regions?countryCode=${encodeURIComponent(effectiveCountryCode)}`,
-            { headers: hdrs },
-          ),
-          fetch(
-            `${API_BASE}/v1/admin/governance/country-places?countryCode=${encodeURIComponent(effectiveCountryCode)}&q=${encodeURIComponent(placeSearchQuery)}`,
-            { headers: hdrs },
-          ),
-        ]);
-        if (countriesRes.ok) {
-          const body = (await countriesRes.json()) as { countries: CountryInclusivityOverview[] };
-          setCountriesOverview(body.countries);
-        }
-        if (regionsRes.ok) {
-          const body = (await regionsRes.json()) as {
-            regions: RegionInclusivityOverview[];
-            operators: RegionalOperatorRow[];
-          };
-          setRegionsOverview(body.regions);
-          setRegionalOperators(body.operators);
-        }
-        if (placesRes.ok) {
-          const body = (await placesRes.json()) as { places: CountryPlaceCandidate[] };
-          setPlaceCandidates(body.places);
-        }
+      const national = role === 'super_admin' || role === 'country_admin';
+      const [countriesRes, regionsRes, placesRes] = await Promise.all([
+        national
+          ? fetch(`${API_BASE}/v1/admin/governance/countries`, { headers: hdrs })
+          : Promise.resolve(null),
+        fetch(
+          `${API_BASE}/v1/admin/governance/regions?countryCode=${encodeURIComponent(effectiveCountryCode)}`,
+          { headers: hdrs },
+        ),
+        national
+          ? fetch(
+              `${API_BASE}/v1/admin/governance/country-places?countryCode=${encodeURIComponent(effectiveCountryCode)}&q=${encodeURIComponent(placeSearchQuery)}`,
+              { headers: hdrs },
+            )
+          : Promise.resolve(null),
+      ]);
+      if (countriesRes?.ok) {
+        const body = (await countriesRes.json()) as { countries: CountryInclusivityOverview[] };
+        setCountriesOverview(body.countries);
+      }
+      if (regionsRes.ok) {
+        const body = (await regionsRes.json()) as {
+          regions: RegionInclusivityOverview[];
+          operators: RegionalOperatorRow[];
+          subdivisions?: SubdivisionInclusivityOverview[];
+          subdivisionLabel?: string;
+        };
+        setRegionsOverview(body.regions);
+        setRegionalOperators(body.operators);
+        setSubdivisionsOverview(body.subdivisions ?? []);
+        setSubdivisionLabel(body.subdivisionLabel ?? 'Region');
+        setNewRegionSubdivisionId((prev) =>
+          prev && (body.subdivisions ?? []).some((d) => d.subdivisionId === prev)
+            ? prev
+            : (body.subdivisions?.[0]?.subdivisionId ?? ''),
+        );
+      }
+      if (placesRes?.ok) {
+        const body = (await placesRes.json()) as { places: CountryPlaceCandidate[] };
+        setPlaceCandidates(body.places);
       }
     } catch {
       // ignore governance fetch error when offline
@@ -461,7 +523,7 @@ export function App() {
           return;
         }
 
-        const [packRes, etaRes, driversRes, liveDrvRes, reqRes] = await Promise.all([
+        const [packRes, etaRes, driversRes, liveDrvRes, reqRes, vehiclesRes] = await Promise.all([
           fetch(`${API_BASE}/v1/cities/${activeCid}/pack`),
           fetch(`${API_BASE}/v1/cities/${activeCid}/eta`),
           fetch(`${API_BASE}/v1/admin/drivers?cityId=${encodeURIComponent(activeCid)}`, {
@@ -469,6 +531,10 @@ export function App() {
           }),
           fetch(`${API_BASE}/v1/cities/${encodeURIComponent(activeCid)}/drivers`),
           fetch(`${API_BASE}/v1/drivers/boarding-requests?cityId=${encodeURIComponent(activeCid)}`),
+          // Optional panel: a failure here must not take the whole dashboard offline.
+          fetch(`${API_BASE}/v1/admin/vehicles?cityId=${encodeURIComponent(activeCid)}`, {
+            headers: hdrs,
+          }).catch(() => null),
         ]);
 
         if (packRes.ok && sdgRes.ok) {
@@ -490,6 +556,16 @@ export function App() {
           if (driversRes.ok) {
             const drvBody = (await driversRes.json()) as { drivers?: RegisteredDriver[] };
             setRegisteredDrivers(drvBody.drivers ?? []);
+          }
+          if (vehiclesRes?.ok) {
+            const vehBody = (await vehiclesRes.json()) as { vehicles?: AdminVehicleRow[] };
+            const list = vehBody.vehicles ?? [];
+            setVehicles(list);
+            setDriverVehicleInput((prev) =>
+              prev && list.some((v) => v.vehicleId === prev && v.active) ? prev : '',
+            );
+          } else {
+            setVehicles([]);
           }
           if (liveDrvRes.ok) {
             const liveBody = (await liveDrvRes.json()) as { drivers?: LiveBusMarker[] };
@@ -637,6 +713,7 @@ export function App() {
         authorityName: newCountryAuthority.trim(),
         currency: newCountryCurrency.trim().toUpperCase() || 'USD',
         distanceUnit: newCountryUnit,
+        subdivisionLabel: newCountrySubdivisionLabel.trim() || 'Region',
         adminUserId: newCountryAdminId.trim() || undefined,
         adminPin: newCountryAdminPin.trim() || '4321',
       }),
@@ -670,9 +747,12 @@ export function App() {
 
   const registerRegionAndOperator = async () => {
     if (!newRegionCityName.trim()) {
-      setRegionFormFeedback('Select or enter a City / State / Region name.');
+      setRegionFormFeedback('Select or enter a city name.');
       return;
     }
+    const latNum = Number.parseFloat(newRegionLat);
+    const lonNum = Number.parseFloat(newRegionLon);
+    const hasCoords = Number.isFinite(latNum) && Number.isFinite(lonNum);
     const res = await fetch(`${API_BASE}/v1/admin/governance/regions`, {
       method: 'POST',
       headers: authHeaders(),
@@ -680,8 +760,8 @@ export function App() {
         countryCode: effectiveCountryCode,
         cityId: newRegionCityId.trim() || undefined,
         cityName: newRegionCityName.trim(),
-        lat: Number.parseFloat(newRegionLat) || 9.03,
-        lon: Number.parseFloat(newRegionLon) || 38.75,
+        subdivisionId: newRegionSubdivisionId || undefined,
+        ...(hasCoords ? { lat: latNum, lon: lonNum } : {}),
         operatorName: newRegionOpName.trim() || undefined,
         operatorRole: newRegionOpRole,
         operatorPin: newRegionOpPin.trim() || '4321',
@@ -701,6 +781,8 @@ export function App() {
     );
     setNewRegionCityId('');
     setNewRegionCityName('');
+    setNewRegionLat('');
+    setNewRegionLon('');
     setNewRegionOpName('');
     await loadGovernanceData();
     await loadData(body.city?.id ?? cityId);
@@ -715,6 +797,106 @@ export function App() {
     await loadGovernanceData();
   };
 
+  const registerSubdivision = async () => {
+    if (newSubdivisionName.trim().length < 2) {
+      setSubdivisionFeedback(`Enter the ${subdivisionLabel.toLowerCase()} name.`);
+      return;
+    }
+    const res = await fetch(`${API_BASE}/v1/admin/governance/subdivisions`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        countryCode: effectiveCountryCode,
+        name: newSubdivisionName.trim(),
+        subdivisionId: newSubdivisionCode.trim() || undefined,
+        adminPin: newSubdivisionAdminPin.trim() || undefined,
+      }),
+    });
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      subdivision?: { subdivisionId: string; name: string };
+      adminUser?: { userId: string; pin: string };
+    };
+    if (!res.ok) {
+      setSubdivisionFeedback(body.error ?? `Failed to create ${subdivisionLabel.toLowerCase()}.`);
+      return;
+    }
+    setSubdivisionFeedback(
+      `Created ${body.subdivision?.name} (${body.subdivision?.subdivisionId}) · ${subdivisionLabel} Admin: ${body.adminUser?.userId} (PIN ${body.adminUser?.pin})`,
+    );
+    setNewSubdivisionName('');
+    setNewSubdivisionCode('');
+    await loadGovernanceData();
+  };
+
+  const toggleSubdivisionStatus = async (subdivisionId: string, nextStatus: 'active' | 'suspended') => {
+    await fetch(`${API_BASE}/v1/admin/governance/subdivisions/${encodeURIComponent(subdivisionId)}`, {
+      method: 'PATCH',
+      headers: authHeaders(),
+      body: JSON.stringify({ status: nextStatus }),
+    });
+    await loadGovernanceData();
+  };
+
+  const registerVehicle = async () => {
+    if (!vehiclePlateInput.trim()) {
+      setVehicleFeedback('Enter the vehicle plate number.');
+      return;
+    }
+    const capacity = Number.parseInt(vehicleCapacityInput, 10);
+    const res = await fetch(`${API_BASE}/v1/admin/vehicles`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        cityId,
+        plate: vehiclePlateInput.trim(),
+        operatorName: vehicleOperatorInput.trim() || undefined,
+        ...(Number.isFinite(capacity) && capacity > 0 ? { capacity } : {}),
+        accessibility: { ...vehicleFeatures, prioritySeatingAvailable: true },
+      }),
+    });
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      vehicle?: AdminVehicleRow;
+    };
+    if (!res.ok) {
+      setVehicleFeedback(body.error ?? 'Failed to register vehicle.');
+      return;
+    }
+    setVehicleFeedback(
+      `Registered ${body.vehicle?.plate} as ${body.vehicle?.vehicleId}. Features are "operator declared" until an OPD auditor verifies them.`,
+    );
+    setVehiclePlateInput('');
+    setVehicleOperatorInput('');
+    setVehicleCapacityInput('');
+    setVehicleFeatures({ wheelchairRamp: false, lowFloor: false, audioAnnouncements: false, visualDisplay: false });
+    await loadData(cityId);
+  };
+
+  const verifyVehicle = async (vehicleId: string, verified: boolean) => {
+    const res = await fetch(`${API_BASE}/v1/admin/vehicles/${encodeURIComponent(vehicleId)}/verify`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ verified }),
+    });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      setVehicleFeedback(err.error ?? 'Verification failed.');
+      return;
+    }
+    setVehicleFeedback(null);
+    await loadData(cityId);
+  };
+
+  const toggleVehicleActive = async (vehicleId: string, active: boolean) => {
+    await fetch(`${API_BASE}/v1/admin/vehicles/${encodeURIComponent(vehicleId)}`, {
+      method: 'PATCH',
+      headers: authHeaders(),
+      body: JSON.stringify({ active }),
+    });
+    await loadData(cityId);
+  };
+
   const registerDriver = async () => {
     if (!driverNameInput.trim()) {
       setDriverFeedback('Please enter the bus driver full name.');
@@ -727,7 +909,8 @@ export function App() {
         body: JSON.stringify({
           name: driverNameInput.trim(),
           phone: driverPhoneInput.trim() || undefined,
-          vehiclePlate: driverPlateInput.trim() || undefined,
+          vehiclePlate: driverVehicleInput ? undefined : driverPlateInput.trim() || undefined,
+          assignedVehicleId: driverVehicleInput || undefined,
           cityId,
           assignedRouteId: driverRouteInput || pack.routes[0]?.id,
           pin: driverPinInput.trim() || '1234',
@@ -927,7 +1110,7 @@ export function App() {
             <div>
               <h1 className="login-title">Inclusive Mobility Governance</h1>
               <div className="login-sub">
-                3-Tier Role-Based Access · Global, Country &amp; Regional Operations
+                UN → Country → Region → City Role-Based Access
               </div>
             </div>
           </div>
@@ -941,7 +1124,7 @@ export function App() {
               className="input-field"
               value={loginUserId}
               onChange={(e) => setLoginUserId(e.target.value)}
-              placeholder="e.g. UN-SUPER-01, ET-ADMIN-01, ADDIS-OP-01"
+              placeholder="e.g. UN-SUPER-01, ET-ADMIN-01, ET-AA-ADMIN-01"
             />
             <label htmlFor="gov-pin" style={{ fontSize: 12, fontWeight: 700 }}>
               PIN
@@ -1016,6 +1199,28 @@ export function App() {
               >
                 Addis City Operator
               </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setLoginUserId('ET-AA-ADMIN-01');
+                  setLoginPin('4321');
+                  void handleLoginSubmit('ET-AA-ADMIN-01', '4321');
+                }}
+              >
+                Addis Ababa Region Admin
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setLoginUserId('ET-OPD-01');
+                  setLoginPin('4321');
+                  void handleLoginSubmit('ET-OPD-01', '4321');
+                }}
+              >
+                OPD Accessibility Auditor
+              </button>
             </div>
           </div>
         </div>
@@ -1049,7 +1254,12 @@ export function App() {
   const sampleStopName = pack.stops[0]?.name.split('(')[0].trim() || 'Central';
   const showCitySelector =
     sessionUser.role === 'super_admin' ||
-    (sessionUser.role === 'country_admin' && availableCities.length > 0);
+    ((sessionUser.role === 'country_admin' || sessionUser.role === 'region_admin') &&
+      availableCities.length > 0) ||
+    availableCities.length > 1;
+  const canVerifyVehicles = sessionUser.role === 'super_admin' || sessionUser.role === 'opd_auditor';
+  const canManageVehicles = sessionUser.role !== 'opd_auditor';
+  const activeVehicles = vehicles.filter((v) => v.active);
 
   return (
     <div className="admin-shell">
@@ -1075,7 +1285,9 @@ export function App() {
               ? String(countriesOverview.length)
               : key === 'regions'
                 ? String(regionsOverview.length)
-                : key === 'fleet'
+                : key === 'vehicles'
+                  ? String(vehicles.length)
+                  : key === 'fleet'
                   ? cityLiveDrivers.length > 0
                     ? `${cityLiveDrivers.length} live`
                     : String(registeredDrivers.length)
@@ -1226,8 +1438,10 @@ export function App() {
                       <div className="chart-row-head">
                         <span>
                           <strong>{cnt.countryName}</strong> ({cnt.countryCode}) ·{' '}
-                          {cnt.registeredCityCount} region(s) · {cnt.totalStops} stops ·{' '}
-                          {cnt.verifiedStopsPct}% OPD verified
+                          {cnt.subdivisionCount ?? 0}{' '}
+                          {(cnt.subdivisionLabel ?? 'Region').toLowerCase()}(s) ·{' '}
+                          {cnt.registeredCityCount} cities · {cnt.totalStops} stops ·{' '}
+                          {cnt.verifiedStopsPct}% OPD verified · {cnt.accessibleVehiclesPct ?? 0}% step-free fleet
                         </span>
                         <span className="badge green">{cnt.inclusivityScore} / 100</span>
                       </div>
@@ -1288,6 +1502,15 @@ export function App() {
                     <option value="miles">miles</option>
                   </select>
                   <input
+                    aria-label="Subdivision Label"
+                    className="input-field"
+                    value={newCountrySubdivisionLabel}
+                    onChange={(e) => setNewCountrySubdivisionLabel(e.target.value)}
+                    placeholder="State / Region / County"
+                    title="What this country calls its first-level subdivision"
+                    style={{ width: 150 }}
+                  />
+                  <input
                     aria-label="National Admin ID"
                     className="input-field"
                     value={newCountryAdminId}
@@ -1322,8 +1545,10 @@ export function App() {
                       <tr>
                         <th>Country</th>
                         <th>Authority</th>
+                        <th>Subdivisions</th>
                         <th>Cities</th>
                         <th>Stops (Verified %)</th>
+                        <th>Fleet (Step-free %)</th>
                         <th>Hazards Resolved</th>
                         <th>Status</th>
                         <th>Action</th>
@@ -1336,9 +1561,16 @@ export function App() {
                             <strong>{cnt.countryName}</strong> ({cnt.countryCode})
                           </td>
                           <td>{cnt.authorityName}</td>
+                          <td>
+                            {cnt.subdivisionCount ?? 0}{' '}
+                            {(cnt.subdivisionLabel ?? 'Region').toLowerCase()}(s)
+                          </td>
                           <td>{cnt.registeredCityCount}</td>
                           <td>
                             {cnt.totalStops.toLocaleString()} ({cnt.verifiedStopsPct}%)
+                          </td>
+                          <td>
+                            {cnt.registeredVehiclesCount ?? 0} ({cnt.accessibleVehiclesPct ?? 0}%)
                           </td>
                           <td>{cnt.hazardsResolvedPct}%</td>
                           <td>
@@ -1379,24 +1611,166 @@ export function App() {
             </>
           )}
 
-          {activeSection === 'regions' &&
-            (sessionUser.role === 'super_admin' || sessionUser.role === 'country_admin') && (
+          {activeSection === 'regions' && isGovernmentRole && (
               <>
+                {sessionUser.role === 'super_admin' && countriesOverview.length > 0 && (
+                  <div className="form-row" style={{ marginBottom: 12 }}>
+                    <label htmlFor="country-scope-select" style={{ fontWeight: 600 }}>
+                      Country
+                    </label>
+                    <select
+                      id="country-scope-select"
+                      className="input-field"
+                      value={selectedCountryCode}
+                      onChange={(e) => setSelectedCountryCode(e.target.value)}
+                    >
+                      {countriesOverview.map((c) => (
+                        <option key={c.countryCode} value={c.countryCode}>
+                          {c.countryName} ({c.countryCode})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <section className="panel-card">
                   <div className="panel-header">
                     <h2 className="panel-title">
-                      Cross-Region Inclusivity Comparison ({effectiveCountryCode})
+                      {subdivisionLabel}s in {effectiveCountryCode} ({subdivisionsOverview.length})
+                    </h2>
+                    <span className="badge blue">Country → {subdivisionLabel} → City</span>
+                  </div>
+                  {subdivisionsOverview.length === 0 ? (
+                    <div className="empty-state">
+                      <Inbox size={16} aria-hidden="true" />
+                      <span>
+                        No {subdivisionLabel.toLowerCase()}s yet. Create one below, then add its
+                        cities and operators.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="table-wrap" style={{ marginBottom: 12 }}>
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>{subdivisionLabel}</th>
+                            <th>Cities</th>
+                            <th>Stops (OPD Verified)</th>
+                            <th>Vehicles (Step-free / Verified)</th>
+                            <th>Drivers</th>
+                            <th>Open Hazards</th>
+                            <th>Admins</th>
+                            <th>Status</th>
+                            {sessionUser.role !== 'region_admin' && <th>Action</th>}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {subdivisionsOverview.map((sub) => (
+                            <tr key={sub.subdivisionId}>
+                              <td>
+                                <strong>{sub.name}</strong>
+                                <br />
+                                <span style={{ fontSize: 11, color: '#64748b' }}>{sub.subdivisionId}</span>
+                              </td>
+                              <td>{sub.cityCount}</td>
+                              <td>
+                                {sub.totalStops} ({sub.verifiedStopsPct}%)
+                              </td>
+                              <td>
+                                {sub.registeredVehiclesCount} ({sub.accessibleVehiclesPct}% /{' '}
+                                {sub.verifiedVehiclesPct}%)
+                              </td>
+                              <td>{sub.registeredDriversCount}</td>
+                              <td>{sub.openHazardsCount}</td>
+                              <td>{sub.adminCount}</td>
+                              <td>
+                                <span className={`badge ${sub.status === 'active' ? 'green' : 'red'}`}>
+                                  {sub.status}
+                                </span>
+                              </td>
+                              {sessionUser.role !== 'region_admin' && (
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="btn"
+                                    onClick={() =>
+                                      void toggleSubdivisionStatus(
+                                        sub.subdivisionId,
+                                        sub.status === 'active' ? 'suspended' : 'active',
+                                      )
+                                    }
+                                  >
+                                    {sub.status === 'active' ? 'Suspend' : 'Activate'}
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {sessionUser.role !== 'region_admin' && (
+                    <>
+                      <div className="form-row">
+                        <input
+                          aria-label={`${subdivisionLabel} Name`}
+                          className="input-field"
+                          value={newSubdivisionName}
+                          onChange={(e) => setNewSubdivisionName(e.target.value)}
+                          placeholder={`${subdivisionLabel} name`}
+                          style={{ minWidth: 200 }}
+                        />
+                        <input
+                          aria-label={`${subdivisionLabel} Code`}
+                          className="input-field"
+                          value={newSubdivisionCode}
+                          onChange={(e) => setNewSubdivisionCode(e.target.value)}
+                          placeholder={`Code (${effectiveCountryCode}-XX, optional)`}
+                          style={{ width: 190 }}
+                        />
+                        <input
+                          aria-label={`${subdivisionLabel} Admin PIN`}
+                          className="input-field"
+                          value={newSubdivisionAdminPin}
+                          onChange={(e) => setNewSubdivisionAdminPin(e.target.value)}
+                          placeholder="Admin PIN"
+                          style={{ width: 100 }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => void registerSubdivision()}
+                        >
+                          Create {subdivisionLabel} &amp; Admin
+                        </button>
+                      </div>
+                      {subdivisionFeedback && (
+                        <div
+                          className="badge green"
+                          style={{ padding: '8px 12px', borderRadius: 6, marginTop: 12 }}
+                        >
+                          {subdivisionFeedback}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </section>
+
+                <section className="panel-card">
+                  <div className="panel-header">
+                    <h2 className="panel-title">
+                      City Inclusivity Comparison ({effectiveCountryCode})
                     </h2>
                     <span className="badge blue">
-                      {regionsOverview.length} Registered Cities / States / Regions
+                      {regionsOverview.length} Registered Cities
                     </span>
                   </div>
                   {regionsOverview.length === 0 ? (
                     <div className="empty-state">
                       <Inbox size={16} aria-hidden="true" />
                       <span>
-                        No cities or states registered yet in {effectiveCountryCode}. Search and
-                        register your first region below.
+                        No cities registered yet in your jurisdiction. Register the first one
+                        below.
                       </span>
                     </div>
                   ) : (
@@ -1405,7 +1779,9 @@ export function App() {
                         <div key={reg.cityId} className="chart-row">
                           <div className="chart-row-head">
                             <span>
-                              <strong>{reg.cityName}</strong> · {reg.totalStops} stops ·{' '}
+                              <strong>{reg.cityName}</strong>
+                              {reg.subdivisionName ? ` (${reg.subdivisionName})` : ''} ·{' '}
+                              {reg.totalStops} stops ·{' '}
                               {reg.verifiedStopsPct}% OPD verified · {reg.registeredDriversCount}{' '}
                               drivers · {reg.openHazardsCount} open hazard(s)
                             </span>
@@ -1426,7 +1802,7 @@ export function App() {
                 <section className="panel-card">
                   <div className="panel-header">
                     <h2 className="panel-title">
-                      Register City / State / Region &amp; Operator ({effectiveCountryCode} Only)
+                      Register City &amp; Operator ({effectiveCountryCode} Only)
                     </h2>
                   </div>
                   <div style={{ marginBottom: 12 }}>
@@ -1469,8 +1845,39 @@ export function App() {
                       className="input-field"
                       value={newRegionCityName}
                       onChange={(e) => setNewRegionCityName(e.target.value)}
-                      placeholder="City / State / Region Name"
+                      placeholder="City name"
                       style={{ minWidth: 220 }}
+                    />
+                    <select
+                      aria-label={`City ${subdivisionLabel}`}
+                      className="input-field"
+                      value={newRegionSubdivisionId}
+                      onChange={(e) => setNewRegionSubdivisionId(e.target.value)}
+                    >
+                      {sessionUser.role !== 'region_admin' && (
+                        <option value="">No {subdivisionLabel.toLowerCase()}</option>
+                      )}
+                      {subdivisionsOverview.map((sub) => (
+                        <option key={sub.subdivisionId} value={sub.subdivisionId}>
+                          {sub.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      aria-label="City Latitude"
+                      className="input-field"
+                      value={newRegionLat}
+                      onChange={(e) => setNewRegionLat(e.target.value)}
+                      placeholder="Lat (optional)"
+                      style={{ width: 110 }}
+                    />
+                    <input
+                      aria-label="City Longitude"
+                      className="input-field"
+                      value={newRegionLon}
+                      onChange={(e) => setNewRegionLon(e.target.value)}
+                      placeholder="Lon (optional)"
+                      style={{ width: 110 }}
                     />
                     <input
                       aria-label="Operator Name"
@@ -1520,9 +1927,11 @@ export function App() {
                       <table className="data-table">
                         <thead>
                           <tr>
-                            <th>City / Region</th>
+                            <th>City</th>
+                            <th>{subdivisionLabel}</th>
                             <th>Stops (OPD Verified)</th>
                             <th>Routes</th>
+                            <th>Vehicles (Step-free)</th>
                             <th>Drivers</th>
                             <th>Operators</th>
                             <th>Action</th>
@@ -1538,10 +1947,14 @@ export function App() {
                                   {reg.cityId}
                                 </span>
                               </td>
+                              <td>{reg.subdivisionName ?? '—'}</td>
                               <td>
                                 {reg.totalStops} ({reg.verifiedStopsPct}%)
                               </td>
                               <td>{reg.totalRoutes}</td>
+                              <td>
+                                {reg.registeredVehiclesCount ?? 0} ({reg.accessibleVehiclesPct ?? 0}%)
+                              </td>
                               <td>{reg.registeredDriversCount}</td>
                               <td>{reg.operatorCount}</td>
                               <td>
@@ -1711,14 +2124,22 @@ export function App() {
                           <th>Driver</th>
                           <th>Route</th>
                           <th>Speed / Heading</th>
-                          <th>Driver-Reported Accessibility</th>
+                          <th>Vehicle Accessibility</th>
                           <th>Last GPS</th>
                         </tr>
                       </thead>
                       <tbody>
                         {cityLiveDrivers.map((drv) => (
                           <tr key={drv.driverId}>
-                            <td><strong>{drv.driverId}</strong></td>
+                            <td>
+                              <strong>{drv.driverId}</strong>
+                              {drv.vehiclePlate && (
+                                <>
+                                  <br />
+                                  <span style={{ fontSize: 11, color: '#64748b' }}>{drv.vehiclePlate}</span>
+                                </>
+                              )}
+                            </td>
                             <td>
                               <span className="badge blue">{drv.routeCode}</span>{' '}
                               {drv.headsign ?? ''}
@@ -1751,6 +2172,13 @@ export function App() {
                                   Visual
                                 </span>
                               )}
+                              <br />
+                              <span
+                                className={`badge ${ACCESSIBILITY_SOURCE_LABEL[drv.accessibilitySource ?? 'unknown'].tone}`}
+                                style={{ marginTop: 4 }}
+                              >
+                                {ACCESSIBILITY_SOURCE_LABEL[drv.accessibilitySource ?? 'unknown'].label}
+                              </span>
                             </td>
                             <td>{new Date(drv.updatedAtIso).toLocaleTimeString()}</td>
                           </tr>
@@ -1822,14 +2250,31 @@ export function App() {
                     placeholder="Phone (optional)"
                     style={{ width: 140 }}
                   />
-                  <input
-                    aria-label="Vehicle Plate"
+                  <select
+                    aria-label="Assigned Vehicle"
                     className="input-field"
-                    value={driverPlateInput}
-                    onChange={(e) => setDriverPlateInput(e.target.value)}
-                    placeholder="Plate (AA-4512)"
-                    style={{ width: 130 }}
-                  />
+                    value={driverVehicleInput}
+                    onChange={(e) => setDriverVehicleInput(e.target.value)}
+                  >
+                    <option value="">No registered vehicle</option>
+                    {activeVehicles.map((v) => (
+                      <option key={v.vehicleId} value={v.vehicleId}>
+                        {v.plate}
+                        {v.accessibility.wheelchairRamp || v.accessibility.lowFloor ? ' · step-free' : ''}
+                        {v.accessibilitySource === 'verified' ? ' (verified)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  {!driverVehicleInput && (
+                    <input
+                      aria-label="Vehicle Plate"
+                      className="input-field"
+                      value={driverPlateInput}
+                      onChange={(e) => setDriverPlateInput(e.target.value)}
+                      placeholder="Plate (unregistered)"
+                      style={{ width: 150 }}
+                    />
+                  )}
                   <select
                     aria-label="Assigned Route"
                     className="input-field"
@@ -1879,9 +2324,8 @@ export function App() {
                         <tr>
                           <th>Driver ID</th>
                           <th>Name</th>
-                          <th>Plate</th>
+                          <th>Vehicle</th>
                           <th>Assigned Route</th>
-                          <th>PIN</th>
                           <th>Status</th>
                           <th>Actions</th>
                         </tr>
@@ -1894,13 +2338,27 @@ export function App() {
                             <tr key={drv.driverId}>
                               <td><strong>{drv.driverId}</strong></td>
                               <td>{drv.name}</td>
-                              <td>{drv.vehiclePlate ?? '—'}</td>
+                              <td>
+                                {drv.vehiclePlate ?? '—'}
+                                {drv.assignedVehicleId ? (
+                                  <>
+                                    <br />
+                                    <span style={{ fontSize: 11, color: '#64748b' }}>
+                                      {drv.assignedVehicleId}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <br />
+                                    <span className="badge" style={{ fontSize: 11 }}>not in registry</span>
+                                  </>
+                                )}
+                              </td>
                               <td>
                                 {routeObj
                                   ? `${routeObj.code} · ${routeObj.name}`
                                   : (drv.assignedRouteId ?? 'Unassigned')}
                               </td>
-                              <td><code>{drv.pin}</code></td>
                               <td>
                                 <span className={`badge ${drv.active ? 'green' : 'red'}`}>
                                   {drv.active ? 'Active' : 'Suspended'}
@@ -1933,6 +2391,200 @@ export function App() {
                 )}
               </section>
             </>
+          )}
+
+          {activeSection === 'vehicles' && (
+            <section className="panel-card">
+              <div className="panel-header">
+                <h2 className="panel-title">
+                  Vehicle Registry ({vehicles.length} in {pack.city.name})
+                </h2>
+                <span className="badge blue">
+                  {vehicles.filter((v) => v.accessibilitySource === 'verified').length} OPD verified
+                </span>
+              </div>
+              <p style={{ marginTop: 0, color: '#475569', fontSize: 13 }}>
+                Riders see ramp and low-floor information from this registry, not from the
+                driver&apos;s phone. Features stay &quot;operator declared&quot; until an OPD auditor
+                checks the vehicle in person; changing a feature clears the verification.
+              </p>
+              {canManageVehicles && (
+                <>
+                  <div className="form-row" style={{ marginBottom: 10 }}>
+                    <input
+                      aria-label="New Vehicle Plate"
+                      className="input-field"
+                      value={vehiclePlateInput}
+                      onChange={(e) => setVehiclePlateInput(e.target.value)}
+                      placeholder="Plate number"
+                      style={{ width: 150 }}
+                    />
+                    <input
+                      aria-label="Vehicle Operator"
+                      className="input-field"
+                      value={vehicleOperatorInput}
+                      onChange={(e) => setVehicleOperatorInput(e.target.value)}
+                      placeholder="Operator (optional)"
+                    />
+                    <input
+                      aria-label="Vehicle Capacity"
+                      className="input-field"
+                      value={vehicleCapacityInput}
+                      onChange={(e) => setVehicleCapacityInput(e.target.value)}
+                      placeholder="Capacity"
+                      style={{ width: 90 }}
+                    />
+                    {(
+                      [
+                        ['wheelchairRamp', 'Wheelchair ramp'],
+                        ['lowFloor', 'Low floor'],
+                        ['audioAnnouncements', 'Audio announcements'],
+                        ['visualDisplay', 'Visual display'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label key={key} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={vehicleFeatures[key]}
+                          onChange={(e) =>
+                            setVehicleFeatures((prev) => ({ ...prev, [key]: e.target.checked }))
+                          }
+                        />
+                        {label}
+                      </label>
+                    ))}
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={!apiConnected || !cityId}
+                      onClick={() => void registerVehicle()}
+                    >
+                      Register Vehicle
+                    </button>
+                  </div>
+                </>
+              )}
+              {vehicleFeedback && (
+                <div
+                  className="badge green"
+                  style={{ padding: '8px 12px', borderRadius: 6, marginBottom: 12 }}
+                >
+                  {vehicleFeedback}
+                </div>
+              )}
+              {vehicles.length === 0 ? (
+                <div className="empty-state">
+                  <Inbox size={16} aria-hidden="true" />
+                  <span>No vehicles registered for {pack.city.name} yet.</span>
+                </div>
+              ) : (
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Vehicle</th>
+                        <th>Operator</th>
+                        <th>Features</th>
+                        <th>Accessibility Status</th>
+                        <th>Drivers</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {vehicles.map((v) => {
+                        const source = ACCESSIBILITY_SOURCE_LABEL[v.accessibilitySource];
+                        return (
+                          <tr key={v.vehicleId}>
+                            <td>
+                              <strong>{v.plate}</strong>
+                              <br />
+                              <span style={{ fontSize: 11, color: '#64748b' }}>{v.vehicleId}</span>
+                            </td>
+                            <td>
+                              {v.operatorName ?? '—'}
+                              {v.capacity ? ` · ${v.capacity} seats` : ''}
+                            </td>
+                            <td>
+                              {v.accessibility.wheelchairRamp && (
+                                <span className="badge green">
+                                  <Accessibility size={12} aria-hidden="true" />
+                                  Ramp
+                                </span>
+                              )}{' '}
+                              {v.accessibility.lowFloor && (
+                                <span className="badge blue">
+                                  <ArrowDownUp size={12} aria-hidden="true" />
+                                  Low-Floor
+                                </span>
+                              )}{' '}
+                              {v.accessibility.audioAnnouncements && (
+                                <span className="badge">
+                                  <Volume2 size={12} aria-hidden="true" />
+                                  Audio
+                                </span>
+                              )}{' '}
+                              {v.accessibility.visualDisplay && (
+                                <span className="badge">
+                                  <Monitor size={12} aria-hidden="true" />
+                                  Visual
+                                </span>
+                              )}
+                              {!v.accessibility.wheelchairRamp && !v.accessibility.lowFloor && (
+                                <span className="badge red">Not step-free</span>
+                              )}
+                            </td>
+                            <td>
+                              <span className={`badge ${source.tone}`}>
+                                {v.accessibilitySource === 'verified' && (
+                                  <BadgeCheck size={12} aria-hidden="true" />
+                                )}
+                                {source.label}
+                              </span>
+                              {v.verification && (
+                                <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+                                  by {v.verification.verifiedBy} ·{' '}
+                                  {new Date(v.verification.verifiedAtIso).toLocaleDateString()}
+                                </div>
+                              )}
+                            </td>
+                            <td>{v.assignedDriverIds?.length ? v.assignedDriverIds.join(', ') : '—'}</td>
+                            <td>
+                              <span className={`badge ${v.active ? 'green' : 'red'}`}>
+                                {v.active ? 'Active' : 'Retired'}
+                              </span>
+                            </td>
+                            <td style={{ display: 'flex', gap: 8 }}>
+                              {canVerifyVehicles && (
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  onClick={() =>
+                                    void verifyVehicle(v.vehicleId, v.accessibilitySource !== 'verified')
+                                  }
+                                >
+                                  <ShieldCheck size={14} aria-hidden="true" />
+                                  {v.accessibilitySource === 'verified' ? 'Revoke' : 'Verify'}
+                                </button>
+                              )}
+                              {canManageVehicles && (
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  onClick={() => void toggleVehicleActive(v.vehicleId, !v.active)}
+                                >
+                                  {v.active ? 'Retire' : 'Reactivate'}
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
           )}
 
           {activeSection === 'stops' && (
