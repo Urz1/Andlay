@@ -7,3 +7,7 @@ ios
 apps/api/data
 *.log
 .DS_Store
+.test-dist
+*.tsbuildinfo
+test-results
+playwright-report

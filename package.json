@@ -9,7 +9,9 @@
     "dev:api": "pnpm --filter @inclusive-mobility/api dev",
     "dev:admin": "pnpm --filter @inclusive-mobility/admin dev",
     "dev:mobile": "pnpm --filter @inclusive-mobility/mobile start",
-    "data:import": "node scripts/import-corridor.mjs"
+    "demo:replay": "pnpm --filter @inclusive-mobility/api demo:replay",
+    "data:import": "node scripts/import-corridor.mjs",
+    "validate:policies": "node scripts/validate-policy-manifests.mjs"
   },
   "devDependencies": {
     "turbo": "^2.5.0",
