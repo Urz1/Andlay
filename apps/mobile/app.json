@@ -4,8 +4,12 @@
     "slug": "inclusive-mobility",
     "scheme": "inclusivemobility",
     "version": "0.1.0",
+    "icon": "./assets/icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
     "plugins": ["./plugins/withAudioFocus", "./plugins/withVoiceLaunch"],
     "android": {
       "package": "org.inclusivemobility.app",

@@ -11,9 +11,15 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { CityPickerModal } from './src/components/CityPickerModal';
 import {
+  TelegramBottomNav,
+  type NavTabItem,
+  type NavTabKey,
+} from './src/components/TelegramBottomNav';
+import {
   AccessibilityProvider,
   useAccessibility,
 } from './src/context/AccessibilityContext';
+import { DriverScreen } from './src/screens/DriverScreen';
 import { OnboardTrackerScreen } from './src/screens/OnboardTrackerScreen';
 import { RoutesScreen } from './src/screens/RoutesScreen';
 import { SafetyAndProfileScreen } from './src/screens/SafetyAndProfileScreen';
@@ -25,9 +31,19 @@ import {
 } from './src/services/wakeWord';
 import { COLORS, FONT, RADIUS, SHADOW, SPACE } from './src/theme/tokens';
 
-type TabKey = 'voice' | 'routes' | 'onboard' | 'safety';
+type TabKey = NavTabKey;
 
 function MainShell() {
+  const driverLaunch = React.useMemo(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      return {
+        isDriver: params.get('mode') === 'driver',
+        driverId: params.get('driverId') ?? '',
+      };
+    }
+    return { isDriver: false, driverId: '' };
+  }, []);
   const [activeTab, setActiveTab] = useState<TabKey>('routes');
   const [cityModalOpen, setCityModalOpen] = useState(false);
 
@@ -66,6 +82,9 @@ function MainShell() {
     setWakeStatus,
     isDictating,
     setPendingVoiceCommand,
+    requestVoiceDictation,
+    detectMyLocation,
+    selectGlobalCityByQuery,
   } = useAccessibility();
 
   useEffect(() => {
@@ -116,11 +135,13 @@ function MainShell() {
           setPendingVoiceCommand(command);
         } else {
           void announceMultimodal({
-            message: "Yes, I'm listening.",
+            message: 'Where would you like to go?',
             profiles,
             language: t.ttsLocale,
             haptic: 'arrival',
+            priority: 'high',
           });
+          requestVoiceDictation();
         }
       },
     });
@@ -128,21 +149,16 @@ function MainShell() {
     return () => {
       controller.stop();
     };
-  }, [wakeWordEnabled, isDictating, wakePhrase, t.ttsLocale, profiles, setWakeStatus, setPendingVoiceCommand]);
+  }, [wakeWordEnabled, isDictating, wakePhrase, t.ttsLocale, profiles, setWakeStatus, setPendingVoiceCommand, requestVoiceDictation]);
 
-  const tabs: {
-    key: TabKey;
-    label: string;
-    icon: keyof typeof Ionicons.glyphMap;
-    activeIcon: keyof typeof Ionicons.glyphMap;
-    hint: string;
-  }[] = [
+  const tabs: NavTabItem[] = [
     {
       key: 'voice',
       label: 'Assistant',
       icon: 'chatbubble-ellipses-outline',
       activeIcon: 'chatbubble-ellipses',
       hint: 'Conversational transit assistant',
+      badgeDot: wakeWordEnabled,
     },
     {
       key: 'routes',
@@ -177,17 +193,33 @@ function MainShell() {
             <View style={styles.brandMark}>
               <Ionicons name="bus" size={16} color={COLORS.white} />
             </View>
-            <Text style={styles.brandTitle}>Inclusive Mobility</Text>
+            <Text style={styles.brandTitle} numberOfLines={1}>
+              Inclusive
+            </Text>
           </View>
 
           <View style={styles.topActions}>
+            {driverLaunch.isDriver && (
+              <View style={[styles.wakePill, styles.wakePillActive]}>
+                <Ionicons name="bus" size={14} color={COLORS.primaryDark} />
+                <Text style={[styles.wakePillText, styles.wakePillTextActive]}>
+                  Driver App
+                </Text>
+              </View>
+            )}
+
             <Pressable
               style={styles.cityPill}
               onPress={() => setCityModalOpen(true)}
               accessibilityRole="button"
-              accessibilityLabel={`Active city ${cityPack.city.name}. Tap to switch city.`}
+              accessibilityLabel={`Active city ${cityPack.city.name} (${dataSource === 'live' ? 'Live' : 'Offline'}). Tap to switch city.`}
             >
-              <Ionicons name="location" size={14} color={COLORS.primary} />
+              <View
+                style={[
+                  styles.statusDot,
+                  { backgroundColor: dataSource === 'live' ? COLORS.success : COLORS.warning },
+                ]}
+              />
               <Text style={styles.cityPillText} numberOfLines={1}>
                 {shortCityName} · {cityPack.city.currency}
               </Text>
@@ -206,8 +238,8 @@ function MainShell() {
             >
               <Ionicons
                 name={wakeWordEnabled ? 'mic' : 'mic-off-outline'}
-                size={13}
-                color={wakeWordEnabled ? COLORS.primary : COLORS.textMuted}
+                size={14}
+                color={wakeWordEnabled ? COLORS.primaryDark : COLORS.textMuted}
               />
               <Text
                 style={[
@@ -223,22 +255,16 @@ function MainShell() {
               </Text>
             </Pressable>
 
-            <View
-              style={[
-                styles.statusDotPill,
-                dataSource === 'live' ? styles.statusLive : styles.statusOffline,
-              ]}
+            <Pressable
+              style={[styles.wakePill, { minHeight: 40, borderColor: COLORS.borderStrong }]}
+              onPress={() => setActiveTab('safety')}
+              accessibilityRole="button"
+              accessibilityLabel="Help and accessibility settings"
+              accessibilityHint="Consistent Help access across all screens (WCAG 3.2.6)"
             >
-              <View
-                style={[
-                  styles.statusDot,
-                  { backgroundColor: dataSource === 'live' ? COLORS.success : COLORS.warning },
-                ]}
-              />
-              <Text style={styles.statusDotText}>
-                {dataSource === 'live' ? 'Live' : 'Offline'}
-              </Text>
-            </View>
+              <Ionicons name="help-circle-outline" size={16} color={COLORS.primaryDark} />
+              <Text style={styles.wakePillText}>Help</Text>
+            </Pressable>
           </View>
         </View>
 
@@ -311,52 +337,42 @@ function MainShell() {
         )}
 
         <View style={styles.content}>
-          {activeTab === 'voice' && (
-            <VoiceAssistantScreen
-              onNavigateToRoutes={() => setActiveTab('routes')}
-              onNavigateToOnboard={() => setActiveTab('onboard')}
-            />
-          )}
-          {activeTab === 'routes' && (
-            <RoutesScreen onNavigateToOnboard={() => setActiveTab('onboard')} />
-          )}
-          {activeTab === 'onboard' && <OnboardTrackerScreen />}
-          {activeTab === 'safety' && (
-            <SafetyAndProfileScreen onOpenCityPicker={() => setCityModalOpen(true)} />
+          {driverLaunch.isDriver ? (
+            <DriverScreen initialDriverId={driverLaunch.driverId} />
+          ) : (
+            <>
+              {activeTab === 'voice' && (
+                <VoiceAssistantScreen
+                  onNavigateToRoutes={() => setActiveTab('routes')}
+                  onNavigateToOnboard={() => setActiveTab('onboard')}
+                />
+              )}
+              {activeTab === 'routes' && (
+                <RoutesScreen onNavigateToOnboard={() => setActiveTab('onboard')} />
+              )}
+              {activeTab === 'onboard' && <OnboardTrackerScreen />}
+              {activeTab === 'safety' && (
+                <SafetyAndProfileScreen onOpenCityPicker={() => setCityModalOpen(true)} />
+              )}
+            </>
           )}
         </View>
 
-        <View style={styles.tabBar} accessibilityRole="tablist">
-          {tabs.map((tab) => {
-            const selected = activeTab === tab.key;
-            return (
-              <Pressable
-                key={tab.key}
-                style={[styles.tabButton, selected && styles.tabSelected]}
-                onPress={() => setActiveTab(tab.key)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={tab.label}
-                accessibilityHint={tab.hint}
-              >
-                <Ionicons
-                  name={selected ? tab.activeIcon : tab.icon}
-                  size={20}
-                  color={selected ? COLORS.primary : COLORS.textMuted}
-                />
-                <Text style={selected ? styles.tabSelectedText : styles.tabText}>
-                  {tab.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        {!driverLaunch.isDriver && (
+          <TelegramBottomNav
+            tabs={tabs}
+            activeTab={activeTab}
+            onSelect={setActiveTab}
+          />
+        )}
 
         <CityPickerModal
           visible={cityModalOpen}
           cities={availableCities}
           selectedCityId={cityId}
           onSelect={setCityId}
+          onDetectLocation={detectMyLocation}
+          onSearchGlobalCity={selectGlobalCityByQuery}
           onClose={() => setCityModalOpen(false)}
         />
       </View>
@@ -412,35 +428,28 @@ const styles = StyleSheet.create({
   cityPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
     backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: RADIUS.pill,
     paddingHorizontal: SPACE.md,
-    paddingVertical: 6,
-    maxWidth: 185,
+    minHeight: 40,
+    maxWidth: 195,
     minWidth: 0,
   },
   cityPillText: { fontSize: 12, fontWeight: '600', color: COLORS.text, flexShrink: 1, fontFamily: FONT.family },
-  statusDotPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
+  statusDot: { width: 8, height: 8, borderRadius: 999 },
   wakePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingHorizontal: 12,
+    minHeight: 40,
   },
   wakePillActive: {
     backgroundColor: COLORS.primaryLight,
@@ -456,10 +465,6 @@ const styles = StyleSheet.create({
     color: COLORS.primaryDark,
     fontWeight: '700',
   },
-  statusLive: { backgroundColor: COLORS.successLight },
-  statusOffline: { backgroundColor: COLORS.warningLight },
-  statusDot: { width: 7, height: 7, borderRadius: 999 },
-  statusDotText: { fontSize: 11, fontWeight: '700', color: COLORS.text },
   loadingBanner: {
     backgroundColor: COLORS.accentLight,
     paddingHorizontal: 14,

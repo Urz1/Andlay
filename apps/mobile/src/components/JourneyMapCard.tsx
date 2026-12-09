@@ -1,16 +1,28 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import type { HazardReport, JourneyLeg, TransitStop } from '@inclusive-mobility/shared';
+import type {
+  AccessibilityProfile,
+  HazardReport,
+  JourneyLeg,
+  LiveBusMarker,
+  TransitStop,
+} from '@inclusive-mobility/shared';
 import { COLORS, RADIUS, SHADOW } from '../theme/tokens';
 
 interface JourneyMapCardProps {
   legs?: JourneyLeg[];
   stops: TransitStop[];
   hazards?: HazardReport[];
+  liveBuses?: LiveBusMarker[];
+  activeProfiles?: AccessibilityProfile[];
+  manualPathPoints?: [number, number][];
+  onMapClick?: (coords: { lat: number; lon: number }) => void;
+  showTraffic?: boolean;
   edgeToEdge?: boolean;
   fullBleed?: boolean;
   height?: number;
+  bottomInset?: number;
   pinningMode?: 'origin' | 'destination' | null;
   onMapPinChange?: (coords: { lat: number; lon: number }) => void;
   onStopSelect?: (stop: TransitStop) => void;
@@ -22,25 +34,37 @@ export function JourneyMapCard({
   legs = [],
   stops,
   hazards = [],
+  liveBuses = [],
+  activeProfiles = [],
+  manualPathPoints = [],
+  onMapClick,
+  showTraffic = false,
   edgeToEdge = false,
   fullBleed = false,
   height,
+  bottomInset,
   pinningMode = null,
   onMapPinChange,
   onStopSelect,
 }: JourneyMapCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const [worldView, setWorldView] = useState(false);
   const [recenterTick, setRecenterTick] = useState(0);
   const [mapError, setMapError] = useState<string | null>(null);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const leafletMapRef = useRef<import('leaflet').Map | null>(null);
+  const leafletModuleRef = useRef<typeof import('leaflet') | null>(null);
+  const liveBusLayerRef = useRef<import('leaflet').LayerGroup | null>(null);
+  const manualPathLayerRef = useRef<import('leaflet').LayerGroup | null>(null);
   const pinningModeRef = useRef(pinningMode);
   const onMapPinChangeRef = useRef(onMapPinChange);
   const onStopSelectRef = useRef(onStopSelect);
+  const onMapClickRef = useRef(onMapClick);
 
   pinningModeRef.current = pinningMode;
   onMapPinChangeRef.current = onMapPinChange;
   onStopSelectRef.current = onStopSelect;
+  onMapClickRef.current = onMapClick;
 
   const geoStops = useMemo(
     () =>
@@ -78,11 +102,11 @@ export function JourneyMapCard({
   const origin = geoStops[0];
   const destination = geoStops[geoStops.length - 1];
   const mapSummary = origin
-    ? `Interactive OpenStreetMap route from ${origin.name} to ${destination?.name ?? origin.name}, ${geoStops.length} stops across ${Math.max(1, legs.length)} leg(s).`
+    ? `Interactive Yandex Maps route from ${origin.name} to ${destination?.name ?? origin.name}, ${geoStops.length} stops across ${Math.max(1, legs.length)} leg(s).`
     : 'Map preview unavailable (stops lack geographic coordinates).';
 
   useEffect(() => {
-    if (Platform.OS !== 'web' || geoStops.length === 0 || !mapContainerRef.current) {
+    if (Platform.OS !== 'web' || !mapContainerRef.current) {
       return;
     }
 
@@ -106,17 +130,34 @@ export function JourneyMapCard({
       }
 
       const map = L.map(mapContainerRef.current, {
+        crs: L.CRS.EPSG3395,
         zoomControl: true,
         attributionControl: true,
       });
       leafletMapRef.current = map;
+      leafletModuleRef.current = L;
+      liveBusLayerRef.current = L.layerGroup().addTo(map);
 
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors',
+      L.tileLayer('https://core-renderer-tiles.maps.yandex.net/tiles?l=map&x={x}&y={y}&z={z}&scale=1&lang=en_US', {
+        attribution: '&copy; Yandex Maps',
         maxZoom: 19,
       }).addTo(map);
 
-      const allBoundsPts: [number, number][] = geoStops.map((s) => [s.lat, s.lon]);
+      if (showTraffic) {
+        L.tileLayer(
+          'https://core-jams-rdr-cache.maps.yandex.net/1.1/tiles?l=trf&x={x}&y={y}&z={z}&scale=1',
+          {
+            maxZoom: 19,
+            opacity: 0.85,
+            attribution: 'Yandex Traffic',
+          },
+        ).addTo(map);
+      }
+
+      manualPathLayerRef.current = L.layerGroup().addTo(map);
+
+      const stopBoundsPts: [number, number][] = geoStops.map((s) => [s.lat, s.lon]);
+      const legFocusPts: [number, number][] = [];
 
       if (legs.length > 0) {
         legs.forEach((leg, idx) => {
@@ -141,7 +182,7 @@ export function JourneyMapCard({
                   `<b>Walking Transfer</b><br/>${leg.fromStop.name} → ${leg.toStop.name}<br/>${leg.distanceMeters ?? '?'}m (~${leg.estimatedMinutes} min) · Accessibility: ${leg.accessibilityStatus}`,
                 )
                 .addTo(map);
-              allBoundsPts.push(...walkPts);
+              legFocusPts.push(...walkPts);
             }
             return;
           }
@@ -161,7 +202,7 @@ export function JourneyMapCard({
               `<b>${leg.route?.code ?? 'Route'} ${leg.route?.name ?? ''}</b><br/>${leg.fromStop.name} → ${leg.toStop.name} (~${leg.estimatedMinutes} min)`,
             )
             .addTo(map);
-          allBoundsPts.push(...rawPts);
+          legFocusPts.push(...rawPts);
         });
       } else if (geoStops.length >= 2) {
         const pts: [number, number][] = geoStops.map((s) => [s.lat, s.lon]);
@@ -211,12 +252,35 @@ export function JourneyMapCard({
         }
       });
 
-      if (allBoundsPts.length >= 2) {
-        map.fitBounds(L.latLngBounds(allBoundsPts), { padding: [26, 26], maxZoom: 16 });
-      } else if (allBoundsPts.length === 1) {
-        map.setView(allBoundsPts[0], 15);
-      }
-      setTimeout(() => map.invalidateSize(), 100);
+      map.on('click', (e: import('leaflet').LeafletMouseEvent) => {
+        onMapClickRef.current?.({ lat: e.latlng.lat, lon: e.latlng.lng });
+      });
+
+      const focusPts = legFocusPts.length >= 2 ? legFocusPts : stopBoundsPts;
+      const fitToVisibleArea = () => {
+        if (worldView || focusPts.length === 0) {
+          map.setView([20, 0], 2);
+          return;
+        }
+        const mapHeight = map.getSize().y || 500;
+        const requestedBottom = bottomInset ?? (fullBleed ? 290 : 26);
+        const padTop = fullBleed ? 56 : 26;
+        const padBottom = Math.max(26, Math.min(requestedBottom, Math.round(mapHeight * 0.56)));
+        if (focusPts.length >= 2) {
+          map.fitBounds(L.latLngBounds(focusPts), {
+            paddingTopLeft: [26, padTop],
+            paddingBottomRight: [26, padBottom],
+            maxZoom: 16,
+          });
+        } else if (focusPts.length === 1) {
+          map.setView(focusPts[0], 15);
+        }
+      };
+
+      setTimeout(() => {
+        map.invalidateSize();
+        fitToVisibleArea();
+      }, 100);
 
       let resizeObserver: ResizeObserver | null = null;
       if (typeof ResizeObserver !== 'undefined' && mapContainerRef.current) {
@@ -229,6 +293,8 @@ export function JourneyMapCard({
       return () => {
         cancelled = true;
         resizeObserver?.disconnect();
+        liveBusLayerRef.current = null;
+        manualPathLayerRef.current = null;
         if (leafletMapRef.current) {
           leafletMapRef.current.remove();
           leafletMapRef.current = null;
@@ -240,12 +306,141 @@ export function JourneyMapCard({
 
     return () => {
       cancelled = true;
+      liveBusLayerRef.current = null;
+      manualPathLayerRef.current = null;
       if (leafletMapRef.current) {
         leafletMapRef.current.remove();
         leafletMapRef.current = null;
       }
     };
-  }, [stopsKey, legsKey, hazardsKey, recenterTick]);
+  }, [stopsKey, legsKey, hazardsKey, recenterTick, worldView, showTraffic]);
+
+  // Update driver's manually plotted road waypoints without recreating the map.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const L = leafletModuleRef.current;
+    const layer = manualPathLayerRef.current;
+    if (!L || !layer) return;
+
+    layer.clearLayers();
+    if (manualPathPoints.length >= 2) {
+      L.polyline(manualPathPoints, {
+        color: '#4F46E5',
+        weight: 5,
+        dashArray: '10, 6',
+        opacity: 0.95,
+      }).addTo(layer);
+    }
+    manualPathPoints.forEach((pt, idx) => {
+      const icon = L.divIcon({
+        className: 'manual-waypoint-icon',
+        html: `<div style="width:22px;height:22px;border-radius:11px;background:#4F46E5;color:#fff;border:2px solid #fff;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.3);transform:translate(-50%,-50%);">${idx + 1}</div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+      L.marker(pt, { icon }).addTo(layer);
+    });
+  }, [manualPathPoints, stopsKey, recenterTick, worldView, showTraffic]);
+
+  // Update live moving bus markers without recreating the map or resetting zoom/pan.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const L = leafletModuleRef.current;
+    const layer = liveBusLayerRef.current;
+    if (!L || !layer) return;
+
+    layer.clearLayers();
+    liveBuses.forEach((bus) => {
+      const toward = bus.headingTowardRider;
+      const bg = toward ? '#047857' : '#64748B';
+      const opacity = toward ? '1' : '0.78';
+      const ring = toward
+        ? '0 0 0 5px rgba(4,120,87,0.28), 0 4px 10px rgba(0,0,0,0.25)'
+        : '0 2px 6px rgba(15,23,42,0.25)';
+      const size = toward ? 32 : 26;
+      const distLabel =
+        bus.distanceMeters !== undefined
+          ? bus.distanceMeters >= 1000
+            ? `${(bus.distanceMeters / 1000).toFixed(1)}km`
+            : `${Math.round(bus.distanceMeters)}m`
+          : '';
+      const etaLabel = bus.etaMinutes !== undefined ? `${bus.etaMinutes}m` : '';
+      const subText = toward
+        ? `<div style="font-size:10px;font-weight:800;color:#064E3B;background:#D1FAE5;border:1.5px solid #047857;border-radius:8px;padding:1px 6px;margin-top:2px;white-space:nowrap;">Heading your way${distLabel ? ` · ${distLabel}` : ''}${etaLabel ? ` (${etaLabel})` : ''}</div>`
+        : '';
+
+      const hasRamp = Boolean(bus.accessibility?.wheelchairRamp);
+      const hasLowFloor = Boolean(bus.accessibility?.lowFloor);
+      const stepFreeActive = activeProfiles.includes('step_free');
+      const noRampExplicit =
+        bus.accessibility !== undefined &&
+        !bus.accessibility.wheelchairRamp &&
+        !bus.accessibility.lowFloor;
+      const accTags: string[] = [];
+      if (hasRamp) accTags.push('♿ Ramp');
+      else if (hasLowFloor) accTags.push('Low-Floor');
+      else if (stepFreeActive && noRampExplicit) accTags.push('No Ramp');
+      else if (stepFreeActive) accTags.push('♿ Unverified');
+      if (bus.accessibility?.audioAnnouncements && activeProfiles.includes('voice_first')) {
+        accTags.push('🔊 Audio');
+      }
+      if (bus.accessibility?.visualDisplay && activeProfiles.includes('visual_haptic')) {
+        accTags.push('📺 Screen');
+      }
+
+      const accFlagHtml =
+        accTags.length > 0
+          ? `<div style="font-size:10px;font-weight:900;color:#fff;background:${hasRamp ? '#0369A1' : noRampExplicit ? '#B45309' : '#475569'};border:1.5px solid #fff;border-radius:8px;padding:1px 6px;margin-top:2px;white-space:nowrap;">${accTags.join(' · ')}</div>`
+          : '';
+
+      const busSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="4" y="3" width="16" height="15" rx="3" stroke="#fff" stroke-width="2.2" fill="rgba(255,255,255,0.18)"/><line x1="4" y1="11" x2="20" y2="11" stroke="#fff" stroke-width="2"/><circle cx="8" cy="14.5" r="1.3" fill="#fff"/><circle cx="16" cy="14.5" r="1.3" fill="#fff"/><path d="M7 18v2M17 18v2" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`;
+
+      const html = `
+        <div style="width:max-content;display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);opacity:${opacity};pointer-events:auto;">
+          <div style="position:relative;width:${size}px;height:${size}px;border-radius:${size / 2}px;background:${bg};color:#fff;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;box-shadow:${ring};">
+            ${busSvg}
+            <span style="position:absolute;top:-7px;right:-6px;width:16px;height:16px;border-radius:8px;background:#0F172A;border:1.5px solid #fff;color:#FACC15;font-size:9px;display:flex;align-items:center;justify-content:center;transform:rotate(${Math.round(bus.headingDeg)}deg);line-height:1;">▲</span>
+          </div>
+          <div style="font-size:11px;font-weight:900;color:#fff;background:${bg};border-radius:6px;padding:1px 6px;margin-top:-3px;border:1.5px solid #fff;white-space:nowrap;">${bus.routeCode}</div>
+          ${accFlagHtml}
+          ${subText}
+        </div>
+      `;
+
+      const icon = L.divIcon({
+        className: 'live-bus-div-icon',
+        html,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+
+      const accBadges: string[] = [];
+      if (bus.accessibility?.wheelchairRamp) accBadges.push('Wheelchair Ramp');
+      if (bus.accessibility?.lowFloor) accBadges.push('Low-Floor');
+      if (bus.accessibility?.audioAnnouncements) accBadges.push('Audio');
+      if (bus.accessibility?.visualDisplay) accBadges.push('Visual');
+
+      const popupLines = [
+        `<b>Bus ${bus.routeCode}</b>${bus.headsign ? ` · ${bus.headsign}` : ''}`,
+        toward
+          ? `<span style="color:#059669;font-weight:700;">Heading your way</span>`
+          : `<span style="color:#64748B;">Heading away / cross-route</span>`,
+        accBadges.length > 0
+          ? `<span style="color:#0369A1;font-weight:700;">${accBadges.join(' · ')}</span>`
+          : '',
+        bus.distanceMeters !== undefined
+          ? `Distance: <b>${Math.round(bus.distanceMeters)} m</b>${bus.etaMinutes !== undefined ? ` (~${bus.etaMinutes} min)` : ''}`
+          : '',
+        `Speed: ${Math.round(bus.speedKmh)} km/h · Heading: ${Math.round(bus.headingDeg)}°`,
+      ]
+        .filter(Boolean)
+        .join('<br/>');
+
+      L.marker([bus.lat, bus.lon], { icon, zIndexOffset: toward ? 900 : 400 })
+        .bindPopup(popupLines)
+        .addTo(layer);
+    });
+  }, [liveBuses, activeProfiles, stopsKey, legsKey, hazardsKey, recenterTick]);
 
   useEffect(() => {
     if (Platform.OS === 'web' && leafletMapRef.current) {
@@ -253,14 +448,14 @@ export function JourneyMapCard({
         leafletMapRef.current?.invalidateSize();
       }, 60);
     }
-  }, [expanded]);
+  }, [expanded, worldView]);
 
-  if (geoStops.length === 0) {
+  if (Platform.OS !== 'web' && geoStops.length === 0) {
     return (
       <View style={styles.emptyBox}>
-        <Ionicons name="map-outline" size={20} color={COLORS.textMuted} />
+        <Ionicons name="globe-outline" size={20} color={COLORS.textMuted} />
         <Text style={styles.emptyText}>
-          Street map unavailable (these stops lack geographic coordinates).
+          Global Yandex map ready — detect GPS location to load nearby stops.
         </Text>
       </View>
     );
@@ -268,7 +463,7 @@ export function JourneyMapCard({
 
   const openExternalMap = () => {
     if (!origin) return;
-    const url = `https://www.openstreetmap.org/?mlat=${origin.lat}&mlon=${origin.lon}#map=15/${origin.lat}/${origin.lon}`;
+    const url = `https://yandex.com/maps/?pt=${origin.lon},${origin.lat}&z=15&l=map`;
     void Linking.openURL(url);
   };
 
@@ -293,7 +488,18 @@ export function JourneyMapCard({
               <>
                 <Pressable
                   style={styles.iconBtn}
-                  onPress={() => setRecenterTick((n) => n + 1)}
+                  onPress={() => setWorldView((w) => !w)}
+                  accessibilityRole="button"
+                  accessibilityLabel={worldView ? 'Zoom to local corridor' : 'Show worldwide overall map'}
+                >
+                  <Ionicons name="globe-outline" size={16} color={COLORS.primary} />
+                </Pressable>
+                <Pressable
+                  style={styles.iconBtn}
+                  onPress={() => {
+                    setWorldView(false);
+                    setRecenterTick((n) => n + 1);
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel="Re-center route on map"
                 >
@@ -345,14 +551,27 @@ export function JourneyMapCard({
               }}
             />
             {fullBleed && (
-              <Pressable
-                style={styles.floatingLocateBtn}
-                onPress={() => setRecenterTick((n) => n + 1)}
-                accessibilityRole="button"
-                accessibilityLabel="Re-center route on map"
-              >
-                <Ionicons name="locate" size={18} color={COLORS.text} />
-              </Pressable>
+              <>
+                <Pressable
+                  style={[styles.floatingLocateBtn, { top: 60 }]}
+                  onPress={() => setWorldView((w) => !w)}
+                  accessibilityRole="button"
+                  accessibilityLabel={worldView ? 'Zoom to local corridor' : 'Show worldwide overall map'}
+                >
+                  <Ionicons name="globe-outline" size={18} color={worldView ? COLORS.primary : COLORS.text} />
+                </Pressable>
+                <Pressable
+                  style={styles.floatingLocateBtn}
+                  onPress={() => {
+                    setWorldView(false);
+                    setRecenterTick((n) => n + 1);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Re-center route on map"
+                >
+                  <Ionicons name="locate" size={18} color={COLORS.text} />
+                </Pressable>
+              </>
             )}
             {pinningMode && (
               <View style={styles.centerPinOverlay} pointerEvents="none">
@@ -383,10 +602,10 @@ export function JourneyMapCard({
             style={styles.openMapsBtn}
             onPress={openExternalMap}
             accessibilityRole="button"
-            accessibilityLabel="Open route in OpenStreetMap"
+            accessibilityLabel="Open route in Yandex Maps"
           >
             <Ionicons name="open-outline" size={15} color={COLORS.white} />
-            <Text style={styles.openMapsText}>Open in OpenStreetMap</Text>
+            <Text style={styles.openMapsText}>Open in Yandex Maps</Text>
           </Pressable>
         </View>
       )}
@@ -454,8 +673,8 @@ const styles = StyleSheet.create({
     top: 14,
     right: 14,
     zIndex: 400,
-    width: 40,
-    height: 40,
+    width: 48,
+    height: 48,
     borderRadius: 999,
     backgroundColor: COLORS.surface,
     alignItems: 'center',
@@ -503,6 +722,10 @@ const styles = StyleSheet.create({
   title: { fontSize: 13, fontWeight: '700', color: COLORS.text },
   headerActions: { flexDirection: 'row', gap: 6 },
   iconBtn: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
     padding: 6,
     borderRadius: RADIUS.sm,
     backgroundColor: COLORS.primaryLight,

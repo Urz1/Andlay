@@ -3,6 +3,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -10,25 +11,40 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
+  assessRouteAndFleet,
   buildApproachingBusSummary,
   buildEtaEstimate,
-  CORE_LANGUAGES,
   detectSpokenLanguage,
   filterRoutesForProfiles,
   findApproachingBusesForStop,
   formatEtaSourceLabel,
   formatFareDisplay,
+  getCityQuickLanguages,
   getLanguageMeta,
   getRoutePatterns,
   parseTransitIntent,
+  parseVoiceInterrupt,
   planAccessibleTrip,
   TRANSIT_I18N,
   type ApproachingBusNotice,
+  type CognitiveActionCard,
+  type LiveBusMarker,
   type PlannedTrip,
 } from '@inclusive-mobility/shared';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { JourneyMapCard } from '../components/JourneyMapCard';
 import { announceMultimodal } from '../services/SpeechService';
+import {
+  askAssistantOnlineFirst,
+  createCaregiverShareBeacon,
+  fetchLiveDrivers,
+  subscribeRiderApproachStream,
+} from '../services/TransitApiClient';
+import {
+  buildProactiveAlertFeedback,
+  interpolateScheduleFallbackAlert,
+  processLiveApproachEvent,
+} from '../services/routineRunner';
 import { COLORS, RADIUS, SHADOW } from '../theme/tokens';
 
 interface SpeechRecResultEvent {
@@ -51,9 +67,18 @@ interface ChatMessage {
   text: string;
   detectedLangLabel?: string;
   approachingBuses?: ApproachingBusNotice[];
+  liveBuses?: LiveBusMarker[];
   plan?: PlannedTrip | null;
   fallbackNotice?: string;
 }
+
+export type VoiceRoutineState =
+  | 'IDLE'
+  | 'WAKE_DETECTED'
+  | 'LISTENING_DESTINATION'
+  | 'ASSESSING_FLEET'
+  | 'SPEAKING_SUMMARY'
+  | 'TRACKING_ACTIVE';
 
 interface VoiceAssistantScreenProps {
   onNavigateToRoutes: () => void;
@@ -67,6 +92,7 @@ export function VoiceAssistantScreen({
   const {
     cityPack,
     profiles,
+    routineConfig,
     etas,
     t,
     language,
@@ -75,7 +101,153 @@ export function VoiceAssistantScreen({
     setIsDictating,
     pendingVoiceCommand,
     setPendingVoiceCommand,
+    pendingDictationTick,
   } = useAccessibility();
+
+  const [cognitiveStepIdx, setCognitiveStepIdx] = useState(0);
+  const [activeCognitiveSteps, setActiveCognitiveSteps] = useState<CognitiveActionCard[]>([]);
+  const [trackedPlan, setTrackedPlan] = useState<PlannedTrip | null>(null);
+  const [routineState, setRoutineState] = useState<VoiceRoutineState>('IDLE');
+  const [rehearsingTrip, setRehearsingTrip] = useState(false);
+  const [rehearseStepIdx, setRehearseStepIdx] = useState(0);
+  const [shareBeaconStatus, setShareBeaconStatus] = useState<string | null>(null);
+  const lastApproachStageRef = useRef<string | null>(null);
+
+  const handleShareLiveTrip = async () => {
+    const currentStopName =
+      trackedPlan?.stops[0]?.name ?? cityPack.stops[0]?.name ?? 'Current Stop';
+    const destinationName =
+      trackedPlan?.stops[trackedPlan.stops.length - 1]?.name ?? undefined;
+    const routeCode =
+      trackedPlan?.legs?.find((l) => l.route)?.route?.code ?? trackedPlan?.route?.code;
+    const beacon = await createCaregiverShareBeacon({
+      cityId: cityPack.city.id,
+      routeCode,
+      currentStopName,
+      destinationName,
+      etaMinutes: trackedPlan?.alternatives?.[0]?.totalMinutes,
+      ttlMinutes: 60,
+    });
+    const expTime = new Date(beacon.expiresAtIso).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    setShareBeaconStatus(
+      `Caregiver live beacon active until ${expTime} (zero PII): ${beacon.shareUrl}`,
+    );
+    try {
+      await Share.share({
+        message: `Live trip status (${cityPack.city.name}${routeCode ? `, Route ${routeCode}` : ''}) at ${currentStopName}. Read-only link (expires ${expTime}): ${beacon.shareUrl}`,
+      });
+    } catch {
+      // Share sheet may be unavailable on web/headless
+    }
+  };
+
+  useEffect(() => {
+    const targetStop = trackedPlan?.stops[0];
+    const destName =
+      trackedPlan?.stops[trackedPlan.stops.length - 1]?.name.split('(')[0].trim() ??
+      'your destination';
+    if (!trackedPlan || !targetStop || targetStop.lat === null || targetStop.lon === null) {
+      return;
+    }
+    lastApproachStageRef.current = null;
+    const unsubscribe = subscribeRiderApproachStream({
+      cityId: cityPack.city.id,
+      routeId: trackedPlan.route?.id,
+      stopId: targetStop.id,
+      destination: destName,
+      profile: routineConfig.primaryProfile,
+      connectTimeoutMs: 5000,
+      onProactiveReroute: (evt) => {
+        const fb = buildProactiveAlertFeedback({
+          kind: 'proactive_reroute',
+          message: evt.response.spokenSummary,
+          cognitiveSteps: evt.response.cognitiveSteps,
+          routineConfig,
+        });
+        if (fb.cognitiveSteps) {
+          setActiveCognitiveSteps(fb.cognitiveSteps);
+          setCognitiveStepIdx(0);
+        }
+        void announceMultimodal({
+          message: fb.message,
+          profiles,
+          language: t.ttsLocale,
+          haptic: fb.hapticPattern,
+          priority: fb.priority,
+        });
+      },
+      onMissedBusRecovery: (evt) => {
+        const fb = buildProactiveAlertFeedback({
+          kind: 'missed_bus_recovery',
+          message: evt.spokenSummary,
+          routineConfig,
+        });
+        void announceMultimodal({
+          message: fb.message,
+          profiles,
+          language: t.ttsLocale,
+          haptic: fb.hapticPattern,
+          priority: fb.priority,
+        });
+      },
+      onDriverPosition: (marker) => {
+        const alert = processLiveApproachEvent({
+          marker,
+          targetStop,
+          destinationName: destName,
+          routineConfig,
+          routeStops: trackedPlan.stops,
+          lastAlertStage: lastApproachStageRef.current as
+            | 'approaching'
+            | 'arrival_boarding'
+            | 'two_stops_remaining'
+            | 'next_stop_alight'
+            | 'en_route'
+            | null,
+        });
+        if (!alert) return;
+        lastApproachStageRef.current = alert.stage;
+        void announceMultimodal({
+          message: alert.message,
+          profiles,
+          language: t.ttsLocale,
+          haptic: alert.hapticPattern,
+          priority: alert.priority,
+        });
+      },
+      onCorridorHazard: (hazard) => {
+        void announceMultimodal({
+          message: `Corridor alert: ${hazard.category.replace(/_/g, ' ')} — ${hazard.description}`,
+          profiles,
+          language: t.ttsLocale,
+          haptic: 'hazard_alert',
+          priority: 'high',
+        });
+      },
+      onDisconnectFallback: () => {
+        if (lastApproachStageRef.current !== null) return;
+        const { alert } = interpolateScheduleFallbackAlert({
+          pack: cityPack,
+          plan: trackedPlan,
+          routineConfig,
+        });
+        lastApproachStageRef.current = alert.stage;
+        void announceMultimodal({
+          message: alert.message,
+          profiles,
+          language: t.ttsLocale,
+          haptic: alert.hapticPattern,
+          priority: alert.priority,
+        });
+      },
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [trackedPlan, cityPack.city.id, routineConfig, profiles, t.ttsLocale]);
 
   const [query, setQuery] = useState('');
   const [listening, setListening] = useState(false);
@@ -139,6 +311,51 @@ export function VoiceAssistantScreen({
       text,
     };
     setQuery('');
+    setRoutineState('ASSESSING_FLEET');
+
+    const interrupt = parseVoiceInterrupt(text);
+    if (interrupt) {
+      let intReply = '';
+      if (interrupt.type === 'repeat') {
+        const lastBot = [...messages].reverse().find((m) => m.role === 'assistant');
+        intReply = lastBot?.text ?? t.defaultWelcome;
+      } else if (interrupt.type === 'cancel_trip') {
+        setActiveCognitiveSteps([]);
+        setCognitiveStepIdx(0);
+        setTrackedPlan(null);
+        setRoutineState('IDLE');
+        intReply = 'Trip guidance cancelled. Tell me whenever you want to plan another route.';
+      } else if (interrupt.type === 'where_am_i') {
+        const currentStep = activeCognitiveSteps[cognitiveStepIdx];
+        intReply = currentStep
+          ? `You are in ${cityPack.city.name.split('(')[0].trim()}. Current step ${currentStep.stepNumber}: ${currentStep.instruction}`
+          : `You are in ${cityPack.city.name.split('(')[0].trim()}. Tap or ask for your next bus anytime.`;
+      } else {
+        const live = await fetchLiveDrivers(cityPack.city.id);
+        const assessment = assessRouteAndFleet({
+          pack: cityPack,
+          profiles,
+          originQuery: '',
+          destinationQuery: '',
+          liveDrivers: live,
+          etas,
+        });
+        intReply = assessment.spokenSummary;
+      }
+      const res = await announceMultimodal({
+        message: intReply,
+        profiles,
+        language: t.ttsLocale,
+        haptic: 'bus_approaching',
+        priority: 'critical',
+      });
+      setMessages((prev) => [
+        ...prev,
+        userMsg,
+        { id: `a-${Date.now()}`, role: 'assistant', text: intReply, fallbackNotice: res.fallbackNotice },
+      ]);
+      return;
+    }
 
     const detected = detectSpokenLanguage(text, language);
     const effectiveLang =
@@ -164,7 +381,39 @@ export function VoiceAssistantScreen({
     let reply = '';
     let planResult: PlannedTrip | null = null;
     let approachingBuses: ApproachingBusNotice[] = [];
+    let liveBuses: LiveBusMarker[] = [];
+    let aiModelLabel: string | undefined;
     const isDemo = Boolean((cityPack.city as { demo?: boolean }).demo);
+
+    const refStop = cityPack.stops.find((s) => s.lat !== null && s.lon !== null);
+    const onlineAi = await askAssistantOnlineFirst({
+      cityId: cityPack.city.id,
+      message: text,
+      profiles: activeProfiles,
+      language: effectiveLang,
+      lat: refStop?.lat ?? undefined,
+      lon: refStop?.lon ?? undefined,
+    });
+
+    if (onlineAi?.source === 'ollama' && onlineAi.reply) {
+      reply = onlineAi.reply;
+      planResult = onlineAi.plan ?? null;
+      if (planResult) setTrackedPlan(planResult);
+      approachingBuses = onlineAi.approachingBuses ?? [];
+      liveBuses = onlineAi.liveBuses ?? [];
+      aiModelLabel = onlineAi.model ? `AI · ${onlineAi.model}` : 'AI';
+    } else {
+
+    const buildLiveDriverSummary = (drivers: LiveBusMarker[]): string => {
+      const toward = drivers.filter((d) => d.headingTowardRider);
+      if (toward.length === 0) return '';
+      const closest = toward[0];
+      const dist = Math.round(closest.distanceMeters ?? 0);
+      const eta = closest.etaMinutes ?? 1;
+      return toward.length === 1
+        ? ` Live GPS: Bus ${closest.routeCode} is heading your way, ${dist} meters away, arriving in about ${eta} minute${eta === 1 ? '' : 's'}.`
+        : ` Live GPS: ${toward.length} buses heading your way; closest is Bus ${closest.routeCode}, ${dist} meters away, arriving in about ${eta} minute${eta === 1 ? '' : 's'}.`;
+    };
 
     if (parsed.intent === 'FIND_ROUTE' || parsed.intent === 'ACCESSIBILITY_CHECK') {
       const lower = text.toLowerCase();
@@ -198,29 +447,27 @@ export function VoiceAssistantScreen({
           ? ` ${buildApproachingBusSummary(approachingBuses)}`
           : '';
 
-      if (plan.kind === 'transit_route' && plan.route) {
-        const primaryStopId =
-          getRoutePatterns(plan.route)[0]?.stopIds[0] ?? plan.route.stopIds[0];
-        const liveEta =
-          etaByRouteId.get(plan.route.id) ??
-          buildEtaEstimate({
-            route: plan.route,
-            stopId: primaryStopId,
-            isDemo,
-          });
-        const sourceWords = formatEtaSourceLabel(liveEta.dataSource);
-        const fareInfo =
-          typeof plan.totalFare === 'number'
-            ? ` Fare: ${formatFareDisplay(plan.totalFare, plan.currency ?? cityPack.city.currency, plan.fareSource)}.`
-            : '';
-        const warnInfo =
-          plan.accessibilityStatus === 'unaudited'
-            ? ' Note: stop accessibility is unaudited.'
-            : '';
-        reply = `${plan.recommendationReason ? plan.recommendationReason + ' ' : ''}${plan.guidanceSteps.join(' ')}${fareInfo}${warnInfo} ${activeT.etaSummary(plan.route.code, liveEta.minutesAway, plan.route.vehicleAccessibility.audioStopAnnouncements)} Source: ${sourceWords}.${approachingSummary}`;
-      } else {
-        reply = `${plan.guidanceSteps.join(' ')} (${plan.fallbackModes.join(', ')})${approachingSummary}`;
-      }
+      const refStop =
+        plan.stops.find((s) => s.lat !== null && s.lon !== null) ??
+        cityPack.stops.find((s) => s.lat !== null && s.lon !== null);
+      liveBuses = await fetchLiveDrivers(
+        cityPack.city.id,
+        refStop && refStop.lat !== null && refStop.lon !== null
+          ? { lat: refStop.lat, lon: refStop.lon }
+          : undefined,
+      );
+      const assessment = assessRouteAndFleet({
+        pack: cityPack,
+        profiles: activeProfiles,
+        originQuery: parsed.originQuery ?? '',
+        destinationQuery: parsed.destinationQuery ?? '',
+        liveDrivers: liveBuses,
+        etas,
+      });
+      setActiveCognitiveSteps(assessment.cognitiveSteps);
+      setCognitiveStepIdx(0);
+      setTrackedPlan(assessment.plan);
+      reply = assessment.spokenSummary;
     } else if (parsed.intent === 'NEXT_BUS_ETA') {
       approachingBuses = findApproachingBusesForStop({
         pack: cityPack,
@@ -230,8 +477,19 @@ export function VoiceAssistantScreen({
         profiles: activeProfiles,
         limit: 4,
       });
+      const refStop = cityPack.stops.find((s) => s.lat !== null && s.lon !== null);
+      liveBuses = await fetchLiveDrivers(
+        cityPack.city.id,
+        refStop && refStop.lat !== null && refStop.lon !== null
+          ? { lat: refStop.lat, lon: refStop.lon }
+          : undefined,
+      );
+      const liveSummary = buildLiveDriverSummary(liveBuses);
+
       if (approachingBuses.length > 0) {
-        reply = buildApproachingBusSummary(approachingBuses);
+        reply = `${buildApproachingBusSummary(approachingBuses)}${liveSummary}`;
+      } else if (liveSummary) {
+        reply = liveSummary.trim();
       } else {
         const top = matchingRoutes[0] ?? cityPack.routes[0];
         if (top) {
@@ -261,23 +519,30 @@ export function VoiceAssistantScreen({
     } else {
       reply = `${activeT.defaultWelcome}`;
     }
+    }
 
+    setRoutineState('SPEAKING_SUMMARY');
     const result = await announceMultimodal({
       message: reply,
       profiles: activeProfiles,
       language: activeT.ttsLocale,
       haptic: 'arrival',
     });
+    setRoutineState(planResult ? 'TRACKING_ACTIVE' : 'IDLE');
 
     const botMsg: ChatMessage = {
       id: `a-${Date.now()}`,
       role: 'assistant',
       text: reply,
       detectedLangLabel:
-        detected.confidence !== 'low'
-          ? `${langMeta.nativeName} (${langMeta.code})`
-          : undefined,
+        [
+          aiModelLabel,
+          detected.confidence !== 'low' ? `${langMeta.nativeName} (${langMeta.code})` : undefined,
+        ]
+          .filter(Boolean)
+          .join(' · ') || undefined,
       approachingBuses: approachingBuses.length > 0 ? approachingBuses : undefined,
+      liveBuses: liveBuses.length > 0 ? liveBuses : undefined,
       plan: planResult,
       fallbackNotice: result.fallbackNotice,
     };
@@ -291,12 +556,24 @@ export function VoiceAssistantScreen({
   useEffect(() => {
     if (!pendingVoiceCommand) return;
     const cmd = pendingVoiceCommand;
+    setRoutineState('WAKE_DETECTED');
     setPendingVoiceCommand(null);
     void handleAskRef.current(cmd);
   }, [pendingVoiceCommand, setPendingVoiceCommand]);
 
+  const handleVoiceMicRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (pendingDictationTick === 0) return;
+    setRoutineState('WAKE_DETECTED');
+    const timer = setTimeout(() => {
+      handleVoiceMicRef.current();
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [pendingDictationTick]);
+
   const handleVoiceMic = () => {
     setMicNotice(null);
+    setRoutineState('LISTENING_DESTINATION');
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       const win = window as unknown as {
         SpeechRecognition?: new () => WebSpeechRecognition;
@@ -343,14 +620,242 @@ export function VoiceAssistantScreen({
     setQuery(fallbackPrompt);
     void handleAsk(fallbackPrompt);
   };
+  handleVoiceMicRef.current = handleVoiceMic;
 
   return (
     <View style={styles.root}>
+      <View style={styles.langTopBar}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.langQuickStrip}
+        >
+          {(() => {
+            const quick = getCityQuickLanguages(cityPack.city);
+            const list = quick.some((l) => l.code === language)
+              ? quick
+              : [...quick, getLanguageMeta(language)];
+            return list;
+          })().map((langItem) => {
+            const active = langItem.code === language;
+            return (
+              <Pressable
+                key={langItem.code}
+                style={[styles.langChip, active && styles.langChipActive]}
+                onPress={() => setLanguage(langItem.code as typeof language)}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: active }}
+                accessibilityLabel={`Voice language ${langItem.name}`}
+                accessibilityHint={`Switches voice assistant and audio output to ${langItem.name}`}
+              >
+                <Text style={active ? styles.langChipTextActive : styles.langChipText}>
+                  {langItem.nativeName}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      <View
+        style={{
+          paddingHorizontal: 14,
+          paddingVertical: 6,
+          backgroundColor: COLORS.surfaceMuted,
+          borderBottomWidth: 1,
+          borderBottomColor: COLORS.border,
+          gap: 6,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+          accessible
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={`Voice routine state: ${routineState.replace(/_/g, ' ').toLowerCase()}`}
+        >
+          <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.textMuted }}>
+            MODE: {routineConfig.modeId.replace(/_/g, ' ').toUpperCase()} · STATE: {routineState}
+          </Text>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+          <Pressable
+            onPress={() => void handleAsk('Where am I?')}
+            style={{
+              backgroundColor: '#0F172A',
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: RADIUS.sm,
+              minHeight: 40,
+              justifyContent: 'center',
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Where am I? Help"
+            accessibilityHint="Speaks your current city, active stop, and next step"
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>
+              Where am I? / Help
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => void handleShareLiveTrip()}
+            style={{
+              backgroundColor: '#0D9488',
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: RADIUS.sm,
+              minHeight: 40,
+              justifyContent: 'center',
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Share Live Trip with caregiver"
+            accessibilityHint="Generates a time-bounded read-only trip link with zero permanent PII"
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>
+              Share Live Trip
+            </Text>
+          </Pressable>
+          {activeCognitiveSteps.length > 0 && (
+            <Pressable
+              onPress={() => {
+                setRehearseStepIdx(0);
+                setRehearsingTrip((prev) => !prev);
+              }}
+              style={{
+                backgroundColor: rehearsingTrip ? '#FACC15' : '#E2E8F0',
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                borderRadius: RADIUS.sm,
+                minHeight: 40,
+                justifyContent: 'center',
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={rehearsingTrip ? 'Close Rehearse My Trip' : 'Rehearse My Trip'}
+              accessibilityHint="Walks through your 3 to 4 plain-language steps calmly before leaving home"
+            >
+              <Text style={{ color: '#0F172A', fontSize: 12, fontWeight: '800' }}>
+                {rehearsingTrip ? 'Close Rehearsal' : 'Rehearse My Trip'}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+        {shareBeaconStatus && (
+          <Text style={{ fontSize: 11, fontWeight: '700', color: '#0F766E' }} selectable>
+            {shareBeaconStatus}
+          </Text>
+        )}
+      </View>
+
       <ScrollView
         ref={scrollRef}
         contentContainerStyle={styles.chatList}
         showsVerticalScrollIndicator={false}
       >
+        {rehearsingTrip && activeCognitiveSteps.length > 0 && (
+          <View
+            style={[
+              styles.approachingCard,
+              { borderColor: '#0D9488', borderWidth: 2, backgroundColor: '#ECFDF5' },
+            ]}
+          >
+            <Text style={[styles.approachingTitle, { color: '#0F766E' }]}>
+              REHEARSE MY TRIP (AT-HOME DRY RUN) · STEP {rehearseStepIdx + 1} OF{' '}
+              {Math.min(4, activeCognitiveSteps.length)}
+            </Text>
+            <Text style={{ fontSize: 18, fontWeight: '800', color: COLORS.text, marginTop: 4 }}>
+              {activeCognitiveSteps[rehearseStepIdx]?.title}
+            </Text>
+            <Text style={{ fontSize: 15, color: COLORS.textSecondary, marginTop: 4 }}>
+              {activeCognitiveSteps[rehearseStepIdx]?.instruction}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+              <Pressable
+                style={[styles.planActionBtn, { minHeight: 48, backgroundColor: '#475569' }]}
+                onPress={() => setRehearseStepIdx((i) => Math.max(0, i - 1))}
+                accessibilityRole="button"
+                accessibilityLabel="Previous rehearsal step"
+              >
+                <Text style={styles.planActionText}>Previous</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.planActionBtn, { minHeight: 48, flex: 1 }]}
+                onPress={() => {
+                  const maxIdx = Math.min(4, activeCognitiveSteps.length) - 1;
+                  if (rehearseStepIdx >= maxIdx) {
+                    setRehearsingTrip(false);
+                  } else {
+                    setRehearseStepIdx((i) => i + 1);
+                  }
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  rehearseStepIdx + 1 < Math.min(4, activeCognitiveSteps.length)
+                    ? 'Next rehearsal step'
+                    : 'Finish Rehearsal'
+                }
+              >
+                <Text style={styles.planActionText}>
+                  {rehearseStepIdx + 1 < Math.min(4, activeCognitiveSteps.length)
+                    ? 'Next Step'
+                    : 'Finish Rehearsal'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+        {routineConfig.modeId === 'cognitive_step_by_step' &&
+          activeCognitiveSteps.length > 0 && (
+            <View
+              style={[
+                styles.approachingCard,
+                { borderColor: COLORS.primary, borderWidth: 2, backgroundColor: '#F0FDFA' },
+              ]}
+            >
+              <Text style={styles.approachingTitle}>
+                STEP {cognitiveStepIdx + 1} OF {activeCognitiveSteps.length}
+              </Text>
+              <Text style={{ fontSize: 18, fontWeight: '800', color: COLORS.text, marginTop: 4 }}>
+                {activeCognitiveSteps[cognitiveStepIdx]?.title}
+              </Text>
+              <Text style={{ fontSize: 15, color: COLORS.textSecondary, marginTop: 4 }}>
+                {activeCognitiveSteps[cognitiveStepIdx]?.instruction}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                <Pressable
+                  style={[styles.planActionBtn, { minHeight: 48, flex: 1 }]}
+                  onPress={() =>
+                    setCognitiveStepIdx((i) =>
+                      Math.min(activeCognitiveSteps.length - 1, i + 1),
+                    )
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    cognitiveStepIdx + 1 < activeCognitiveSteps.length ? 'Next Step' : 'Done'
+                  }
+                  accessibilityHint="Advances to the next plain-language trip instruction"
+                >
+                  <Text style={styles.planActionText}>
+                    {cognitiveStepIdx + 1 < activeCognitiveSteps.length ? 'Next Step' : 'Done'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.planActionBtn,
+                    { minHeight: 48, backgroundColor: '#0F172A' },
+                  ]}
+                  onPress={() => void handleAsk('Where am I?')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Where am I? Help"
+                  accessibilityHint="Speaks your current city and active trip step aloud"
+                >
+                  <Text style={styles.planActionText}>Where am I? / Help</Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
         {messages.map((msg) => {
           const isUser = msg.role === 'user';
           return (
@@ -381,6 +886,38 @@ export function VoiceAssistantScreen({
                   <Text style={styles.fallbackNotice}>{msg.fallbackNotice}</Text>
                 )}
               </View>
+
+              {msg.liveBuses && msg.liveBuses.length > 0 && (
+                <View style={styles.approachingCard}>
+                  <Text style={styles.approachingTitle}>
+                    LIVE GPS BUSES ({msg.liveBuses.length})
+                  </Text>
+                  {msg.liveBuses.map((bus) => (
+                    <View key={bus.driverId} style={styles.approachingRow}>
+                      <View
+                        style={[
+                          styles.approachingBadge,
+                          { backgroundColor: bus.headingTowardRider ? '#059669' : '#475569' },
+                        ]}
+                      >
+                        <Text style={styles.approachingBadgeText}>{bus.routeCode}</Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.approachingLine}>
+                          {bus.headingTowardRider ? 'Heading your way' : 'Heading away'}
+                          {bus.etaMinutes !== undefined ? ` · ${bus.etaMinutes} min` : ''}
+                        </Text>
+                        <Text style={styles.approachingSub} numberOfLines={1}>
+                          {bus.distanceMeters !== undefined
+                            ? `${Math.round(bus.distanceMeters)} m away`
+                            : 'Live position'}
+                          {bus.headsign ? ` · ${bus.headsign}` : ''}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              )}
 
               {msg.approachingBuses && msg.approachingBuses.length > 0 && (
                 <View style={styles.approachingCard}>
@@ -416,12 +953,15 @@ export function VoiceAssistantScreen({
                     legs={msg.plan.legs}
                     stops={msg.plan.stops}
                     hazards={cityPack.hazards}
+                    liveBuses={msg.liveBuses}
                   />
                   <View style={styles.planActions}>
                     <Pressable
                       style={styles.planActionBtn}
                       onPress={onNavigateToRoutes}
                       accessibilityRole="button"
+                      accessibilityLabel="Open in Planner"
+                      accessibilityHint="Opens the planned route on the full interactive map"
                     >
                       <Ionicons name="options-outline" size={14} color={COLORS.primary} />
                       <Text style={styles.planActionText}>Open in Planner</Text>
@@ -434,6 +974,8 @@ export function VoiceAssistantScreen({
                         onNavigateToOnboard();
                       }}
                       accessibilityRole="button"
+                      accessibilityLabel="Start Live Trip"
+                      accessibilityHint="Starts live GPS and SSE stop-approach and alighting alerts"
                     >
                       <Ionicons name="navigate" size={14} color={COLORS.white} />
                       <Text style={styles.planActionPrimaryText}>Start Live Trip</Text>
@@ -447,29 +989,6 @@ export function VoiceAssistantScreen({
       </ScrollView>
 
       <View style={styles.composerArea}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.langQuickStrip}
-        >
-          {CORE_LANGUAGES.map((langItem) => {
-            const active = langItem.code === language;
-            return (
-              <Pressable
-                key={langItem.code}
-                style={[styles.langChip, active && styles.langChipActive]}
-                onPress={() => setLanguage(langItem.code)}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: active }}
-                accessibilityLabel={`Voice language ${langItem.name}`}
-              >
-                <Text style={active ? styles.langChipTextActive : styles.langChipText}>
-                  {langItem.nativeName}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
         {micNotice && (
           <Text style={styles.micNoticeText} accessibilityLiveRegion="polite">
             {micNotice}
@@ -487,6 +1006,7 @@ export function VoiceAssistantScreen({
               onPress={() => void handleAsk(prompt)}
               accessibilityRole="button"
               accessibilityLabel={`Ask: ${prompt}`}
+              accessibilityHint="Sends this sample transit question to the voice assistant"
             >
               <Text style={[styles.promptChipText, t.rtl && styles.rtlText]}>
                 {prompt}
@@ -503,6 +1023,7 @@ export function VoiceAssistantScreen({
             placeholder={t.askPlaceholder}
             placeholderTextColor={COLORS.textMuted}
             accessibilityLabel="Transit question input"
+            accessibilityHint="Type your origin and destination or tap the microphone button to speak"
             returnKeyType="send"
             onSubmitEditing={() => void handleAsk(query)}
           />
@@ -511,6 +1032,7 @@ export function VoiceAssistantScreen({
             onPress={handleVoiceMic}
             accessibilityRole="button"
             accessibilityLabel={listening ? 'Listening for voice' : 'Speak question'}
+            accessibilityHint="Activates voice dictation for hands-free destination entry"
           >
             <Ionicons name={listening ? 'radio' : 'mic'} size={18} color={COLORS.white} />
           </Pressable>
@@ -519,6 +1041,7 @@ export function VoiceAssistantScreen({
             onPress={() => void handleAsk(query)}
             accessibilityRole="button"
             accessibilityLabel={t.askButton}
+            accessibilityHint="Submits your transit question and speaks the route summary"
           >
             <Ionicons name="send" size={17} color={COLORS.white} />
           </Pressable>
@@ -622,8 +1145,8 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   iconCircle: {
-    width: 40,
-    height: 40,
+    width: 48,
+    height: 48,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
@@ -674,15 +1197,23 @@ const styles = StyleSheet.create({
   },
   langQuickStrip: {
     paddingHorizontal: 12,
-    gap: 6,
+    paddingVertical: 6,
+    gap: 8,
+  },
+  langTopBar: {
+    backgroundColor: COLORS.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
   },
   langChip: {
     backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
   langChipActive: {
     backgroundColor: COLORS.primaryLight,

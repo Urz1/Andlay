@@ -6,23 +6,29 @@ import React, {
   useMemo,
   useState,
 } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  getAccessibilityRoutineConfig,
   SAMPLE_CITY_PACKS,
   TRANSIT_I18N,
   type AccessibilityProfile,
+  type AccessibilityRoutineConfig,
   type CityConfig,
   type CityPack,
+  type DetectedCountryInfo,
   type EtaEstimate,
   type HazardReport,
   type SupportedLanguage,
   type TransitTranslations,
 } from '@inclusive-mobility/shared';
 import {
+  detectLocationAndCountryOfflineFirst,
   fetchCityPackOfflineFirst,
   fetchCityRegistryOfflineSafe,
   fetchLiveEtasOfflineFirst,
   getSavedCityId,
   saveSelectedCityId,
+  searchAndResolveGlobalCity,
   submitCrowdBeacon,
   submitHazardReport,
 } from '../services/TransitApiClient';
@@ -30,6 +36,7 @@ import type { WakeWordStatus } from '../services/wakeWord';
 
 interface AccessibilityContextValue {
   profiles: AccessibilityProfile[];
+  routineConfig: AccessibilityRoutineConfig;
   toggleProfile: (profile: AccessibilityProfile) => void;
   language: SupportedLanguage;
   setLanguage: (lang: SupportedLanguage) => void;
@@ -60,6 +67,12 @@ interface AccessibilityContextValue {
   setIsDictating: (dictating: boolean) => void;
   pendingVoiceCommand: string | null;
   setPendingVoiceCommand: (cmd: string | null) => void;
+  pendingDictationTick: number;
+  requestVoiceDictation: () => void;
+  userCoords: { lat: number; lon: number } | null;
+  detectedCountry: DetectedCountryInfo | null;
+  detectMyLocation: () => Promise<void>;
+  selectGlobalCityByQuery: (query: string) => Promise<boolean>;
 }
 
 const AccessibilityContext = createContext<AccessibilityContextValue | null>(null);
@@ -67,6 +80,20 @@ const AccessibilityContext = createContext<AccessibilityContextValue | null>(nul
 export function AccessibilityProvider({ children }: { children: React.ReactNode }) {
   const [profiles, setProfiles] = useState<AccessibilityProfile[]>(['voice_first']);
   const [language, setLanguage] = useState<SupportedLanguage>('en');
+
+  useEffect(() => {
+    void AsyncStorage.getItem('@im_accessibility_profiles_v1').then((raw) => {
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw) as AccessibilityProfile[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setProfiles(parsed);
+        }
+      } catch {
+        // ignore corrupt storage
+      }
+    });
+  }, []);
   const defaultCityId = Object.keys(SAMPLE_CITY_PACKS)[0] ?? 'addis-central-spine';
   const [availableCities, setAvailableCities] = useState<CityConfig[]>(() =>
     Object.values(SAMPLE_CITY_PACKS).map((p) => p.city),
@@ -87,13 +114,62 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
   const [wakeStatus, setWakeStatus] = useState<WakeWordStatus>('off');
   const [isDictating, setIsDictating] = useState<boolean>(false);
   const [pendingVoiceCommand, setPendingVoiceCommand] = useState<string | null>(null);
+  const [pendingDictationTick, setPendingDictationTick] = useState<number>(0);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const [detectedCountry, setDetectedCountry] = useState<DetectedCountryInfo | null>(null);
+  const requestVoiceDictation = useCallback(() => {
+    setPendingDictationTick((n) => n + 1);
+  }, []);
+
+  const detectMyLocation = useCallback(async () => {
+    const detected = await detectLocationAndCountryOfflineFirst(SAMPLE_CITY_PACKS);
+    if (!detected) return;
+    setUserCoords(detected.coords);
+    setDetectedCountry(detected.country);
+    setCityPack(detected.pack);
+    setCityIdState(detected.pack.city.id);
+    setNeedsCitySelection(false);
+    setAvailableCities((prev) =>
+      prev.some((c) => c.id === detected.pack.city.id)
+        ? prev
+        : [detected.pack.city, ...prev],
+    );
+    const liveEtas = await fetchLiveEtasOfflineFirst({ pack: detected.pack, profiles });
+    setEtas(liveEtas);
+    setCityLoadError(null);
+    void saveSelectedCityId(detected.pack.city.id);
+  }, [profiles]);
+
+  const selectGlobalCityByQuery = useCallback(
+    async (query: string): Promise<boolean> => {
+      const found = await searchAndResolveGlobalCity(query, SAMPLE_CITY_PACKS);
+      if (!found) return false;
+      setUserCoords(found.coords);
+      setDetectedCountry(found.country);
+      setCityPack(found.pack);
+      setCityIdState(found.pack.city.id);
+      setNeedsCitySelection(false);
+      setAvailableCities((prev) =>
+        prev.some((c) => c.id === found.pack.city.id)
+          ? prev
+          : [found.pack.city, ...prev],
+      );
+      const liveEtas = await fetchLiveEtasOfflineFirst({ pack: found.pack, profiles });
+      setEtas(liveEtas);
+      setCityLoadError(null);
+      void saveSelectedCityId(found.pack.city.id);
+      return true;
+    },
+    [profiles],
+  );
 
   useEffect(() => {
     void getSavedCityId().then((saved) => {
-      if (saved) {
+      if (saved && !saved.startsWith('global-')) {
         setCityIdState(saved);
       } else {
         setNeedsCitySelection(true);
+        void detectMyLocation();
       }
     });
   }, []);
@@ -110,6 +186,9 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
   }, [cityId]);
 
   const refreshData = useCallback(async () => {
+    if (cityId.startsWith('global-') && cityPack.city.id === cityId) {
+      return;
+    }
     setLoadingCity(true);
     try {
       const [registry, packRes] = await Promise.all([
@@ -161,12 +240,20 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
 
   const toggleProfile = (profile: AccessibilityProfile) => {
     setProfiles((prev) => {
-      if (prev.includes(profile)) {
-        return prev.length > 1 ? prev.filter((p) => p !== profile) : prev;
-      }
-      return [...prev, profile];
+      const next = prev.includes(profile)
+        ? prev.length > 1
+          ? prev.filter((p) => p !== profile)
+          : prev
+        : [profile, ...prev];
+      void AsyncStorage.setItem('@im_accessibility_profiles_v1', JSON.stringify(next));
+      return next;
     });
   };
+
+  const routineConfig = useMemo(
+    () => getAccessibilityRoutineConfig(profiles, cityPack.city),
+    [profiles, cityPack.city],
+  );
 
   const t = useMemo(() => TRANSIT_I18N[language], [language]);
 
@@ -184,8 +271,20 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
   const addHazard = async (
     hazard: Omit<HazardReport, 'id' | 'status' | 'createdAtIso'>,
   ) => {
+    // Flag hazard locally immediately so <50ms deterministic rerouting runs without waiting on network
+    const optimisticId = `haz-local-${Date.now()}`;
+    const optimisticHazard: HazardReport = {
+      ...hazard,
+      id: optimisticId,
+      status: 'reported',
+      createdAtIso: new Date().toISOString(),
+    };
+    setExtraHazards((prev) => [optimisticHazard, ...prev]);
+
     const saved = await submitHazardReport(hazard);
-    setExtraHazards((prev) => [saved, ...prev]);
+    setExtraHazards((prev) =>
+      prev.map((item) => (item.id === optimisticId ? saved : item)),
+    );
   };
 
   const cityPackWithHazards = useMemo(
@@ -200,6 +299,7 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
     <AccessibilityContext.Provider
       value={{
         profiles,
+        routineConfig,
         toggleProfile,
         language,
         setLanguage,
@@ -230,6 +330,12 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
         setIsDictating,
         pendingVoiceCommand,
         setPendingVoiceCommand,
+        pendingDictationTick,
+        requestVoiceDictation,
+        userCoords,
+        detectedCountry,
+        detectMyLocation,
+        selectGlobalCityByQuery,
       }}
     >
       {children}

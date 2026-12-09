@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -16,13 +16,21 @@ import {
   type HazardReport,
 } from '@inclusive-mobility/shared';
 import { useAccessibility } from '../context/AccessibilityContext';
+import { ShowDriverCardModal } from '../components/ShowDriverCardModal';
 import { announceMultimodal } from '../services/SpeechService';
-import { queryUssdOfflineSafe } from '../services/TransitApiClient';
+import {
+  flushQueuedHazards,
+  getPendingOutboxCount,
+  queryUssdOfflineSafe,
+} from '../services/TransitApiClient';
 import { COLORS, FONT, RADIUS, SHADOW, SPACE } from '../theme/tokens';
 
 const HAZARD_CATEGORIES: { key: HazardReport['category']; label: string }[] = [
-  { key: 'blocked_sidewalk', label: 'Blocked Sidewalk' },
   { key: 'broken_ramp', label: 'Broken Ramp' },
+  { key: 'blocked_curb_cut', label: 'Blocked Curb Cut' },
+  { key: 'flooded_stop', label: 'Flooded Stop' },
+  { key: 'out_of_service_elevator', label: 'Out-of-Service Elevator' },
+  { key: 'blocked_sidewalk', label: 'Blocked Sidewalk' },
   { key: 'degraded_tactile', label: 'Degraded Tactile' },
   { key: 'missing_lighting', label: 'Missing Lighting' },
   { key: 'dangerous_crossing', label: 'Dangerous Crossing' },
@@ -33,10 +41,19 @@ const HAZARD_CATEGORIES: { key: HazardReport['category']; label: string }[] = [
 ];
 
 const PROFILE_LABELS: Record<AccessibilityProfile, string> = {
-  voice_first: 'Voice-First',
-  visual_haptic: 'Visual & Haptic',
-  step_free: 'Step-Free',
-  simplified: 'Easy Mode',
+  voice_first: 'Voice-First (Blind / Low-Vision)',
+  visual_haptic: 'Visual & Haptic (Deaf / HoH)',
+  step_free: 'Step-Free (Wheelchair)',
+  cognitive: 'Cognitive (Step-by-Step)',
+  simplified: 'Easy Mode (Elderly / USSD)',
+};
+
+const PROFILE_DESCRIPTIONS: Record<AccessibilityProfile, string> = {
+  voice_first: 'Spoken turn-by-turn & stop arrival alerts with haptics',
+  visual_haptic: 'Mutes speech, adds visual fleet radar & driver card',
+  step_free: 'Filters for ramp/low-floor buses, avoids stairs & >8% grades',
+  cognitive: 'Prefers 0-transfer routes, step-by-step cards & Rehearse mode',
+  simplified: 'Prefers 0-transfer routes, oversized buttons & concise USSD',
 };
 
 interface SafetyAndProfileScreenProps {
@@ -48,6 +65,7 @@ export function SafetyAndProfileScreen({
 }: SafetyAndProfileScreenProps) {
   const {
     profiles,
+    routineConfig,
     toggleProfile,
     language,
     setLanguage,
@@ -77,6 +95,21 @@ export function SafetyAndProfileScreen({
   const [shareStatus, setShareStatus] = useState<string | null>(null);
   const [ussdRiderId, setUssdRiderId] = useState<string>('rider-001');
   const [ussdResult, setUssdResult] = useState<string | null>(null);
+  const [pendingOutboxCount, setPendingOutboxCount] = useState(0);
+  const [syncingOutbox, setSyncingOutbox] = useState(false);
+  const [driverCardOpen, setDriverCardOpen] = useState(false);
+
+  useEffect(() => {
+    void getPendingOutboxCount().then(setPendingOutboxCount);
+  }, [localHazards.length]);
+
+  const handleFlushOutbox = async () => {
+    setSyncingOutbox(true);
+    await flushQueuedHazards();
+    const remaining = await getPendingOutboxCount();
+    setPendingOutboxCount(remaining);
+    setSyncingOutbox(false);
+  };
 
   const activeHazardStop =
     cityPack.stops.find((s) => s.id === hazardStopId) ?? cityPack.stops[0];
@@ -188,7 +221,10 @@ export function SafetyAndProfileScreen({
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: active }}
               >
-                <Text style={styles.rowLabelFlex}>{PROFILE_LABELS[profile]}</Text>
+                <View style={styles.rowTextWrap}>
+                  <Text style={styles.rowLabel}>{PROFILE_LABELS[profile]}</Text>
+                  <Text style={styles.rowSub}>{PROFILE_DESCRIPTIONS[profile]}</Text>
+                </View>
                 <Ionicons
                   name={active ? 'checkmark-circle' : 'ellipse-outline'}
                   size={22}
@@ -198,10 +234,41 @@ export function SafetyAndProfileScreen({
             </React.Fragment>
           );
         })}
+        <View style={styles.divider} />
+        <View style={styles.hazardRow}>
+          <Text style={styles.rowSub}>
+            Active Mode: <Text style={{ fontWeight: '800', color: COLORS.primaryDark }}>{routineConfig.modeId.replace(/_/g, ' ').toUpperCase()}</Text> · Routing: {routineConfig.routingPreference} · Target size: {routineConfig.minTouchTargetDp}dp
+          </Text>
+        </View>
       </View>
 
       <Text style={styles.groupHeader}>HANDS-FREE VOICE LAUNCH</Text>
       <View style={styles.groupCard}>
+        <Pressable
+          style={styles.listRow}
+          onPress={() => void handleFlushOutbox()}
+          accessibilityRole="button"
+          accessibilityLabel={`Offline outbox status: ${pendingOutboxCount} pending`}
+        >
+          <View style={styles.rowIconWrap}>
+            <Ionicons
+              name={pendingOutboxCount > 0 ? 'cloud-upload-outline' : 'cloud-done-outline'}
+              size={18}
+              color={pendingOutboxCount > 0 ? '#D97706' : COLORS.primary}
+            />
+          </View>
+          <View style={styles.rowTextWrap}>
+            <Text style={styles.rowLabel}>OPD Offline Outbox</Text>
+            <Text style={styles.rowSub} numberOfLines={1}>
+              {syncingOutbox
+                ? 'Syncing optimistic mutations to OPD...'
+                : pendingOutboxCount > 0
+                  ? `${pendingOutboxCount} pending mutation(s) · Tap to sync`
+                  : 'All hazard & audit reports synced'}
+            </Text>
+          </View>
+        </Pressable>
+        <View style={styles.divider} />
         <Pressable
           style={styles.listRow}
           onPress={() => setWakeWordEnabled(!wakeWordEnabled)}
@@ -292,7 +359,32 @@ export function SafetyAndProfileScreen({
           </View>
           <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
         </Pressable>
+        <View style={styles.divider} />
+        <Pressable
+          style={styles.listRow}
+          onPress={() => setDriverCardOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Open full-screen Show Driver communication card"
+        >
+          <View style={styles.rowIconWrap}>
+            <Ionicons name="card-outline" size={18} color={COLORS.primary} />
+          </View>
+          <View style={styles.rowTextWrap}>
+            <Text style={styles.rowLabel}>Show Driver Card</Text>
+            <Text style={styles.rowSub} numberOfLines={1}>
+              High-contrast boarding &amp; stop request
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+        </Pressable>
       </View>
+
+      <ShowDriverCardModal
+        visible={driverCardOpen}
+        onClose={() => setDriverCardOpen(false)}
+        destinationName={activeHazardStop?.name ?? cityPack.stops[0]?.name ?? 'My Destination Stop'}
+        profiles={profiles}
+      />
 
       {shareStatus && (
         <View style={styles.feedbackCard}>
@@ -709,7 +801,10 @@ const styles = StyleSheet.create({
     fontFamily: FONT.family,
   },
   closeIcon: {
-    padding: 6,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: RADIUS.pill,
     backgroundColor: COLORS.surfaceMuted,
   },

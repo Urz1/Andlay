@@ -102,10 +102,17 @@ module.exports = function withAudioFocus(config) {
   config = withMainApplication(config, (modConfig) => {
     const contents = modConfig.modResults.contents;
     if (!contents.includes('AudioFocusPackage()')) {
-      modConfig.modResults.contents = contents.replace(
-        'packages.apply {',
-        'packages.apply {\n              add(AudioFocusPackage())',
-      );
+      if (contents.includes('packages.apply {')) {
+        modConfig.modResults.contents = contents.replace(
+          'packages.apply {',
+          'packages.apply {\n              add(AudioFocusPackage())',
+        );
+      } else if (contents.includes('val packages = PackageList(this).packages')) {
+        modConfig.modResults.contents = contents.replace(
+          'val packages = PackageList(this).packages',
+          'val packages = PackageList(this).packages\n            packages.add(AudioFocusPackage())',
+        );
+      }
     }
     return modConfig;
   });

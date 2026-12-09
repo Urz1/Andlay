@@ -1,32 +1,14 @@
 import { Platform } from 'react-native';
+import { TRANSIT_PALETTE, WCAG_METRICS } from '@inclusive-mobility/shared';
 
 /**
- * Design system modeled after Transit App's calm, high-legibility minimalist
- * aesthetic: 8pt spacing grid, neutral surfaces, single emerald accent, and
- * Inter / neo-grotesque typography with strict color restraint.
+ * Centralized outdoor-legible daylight & dark palettes, semantic transit
+ * route badges, and WCAG 2.2 touch-target / focus-obscuration metrics.
  */
-export const COLORS = {
-  bg: '#F4F5F7',
-  surface: '#FFFFFF',
-  surfaceMuted: '#F3F4F6',
-  border: '#E5E7EB',
-  borderStrong: '#D1D5DB',
-  text: '#111827',
-  textSecondary: '#4B5563',
-  textMuted: '#6B7280',
-  primary: '#0D9488',
-  primaryLight: '#CCFBF1',
-  primaryDark: '#0F766E',
-  accent: '#0284C7',
-  accentLight: '#E0F2FE',
-  warning: '#D97706',
-  warningLight: '#FEF3C7',
-  danger: '#DC2626',
-  dangerLight: '#FEE2E2',
-  success: '#059669',
-  successLight: '#D1FAE5',
-  white: '#FFFFFF',
-} as const;
+export const COLORS = TRANSIT_PALETTE.daylight;
+export const DARK_COLORS = TRANSIT_PALETTE.dark;
+export const ROUTE_BADGE_COLORS = TRANSIT_PALETTE.routeBadges;
+export { WCAG_METRICS };
 
 export const FONT = {
   family: Platform.OS === 'web'
@@ -57,9 +39,9 @@ export const RADIUS = {
 
 export const SHADOW = {
   card: {
-    shadowColor: '#111827',
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
+    shadowOpacity: 0.06,
     shadowRadius: 6,
     elevation: 1,
   },

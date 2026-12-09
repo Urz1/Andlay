@@ -5,13 +5,22 @@ import type { AccessibilityProfile } from '@inclusive-mobility/shared';
 import { AudioFocusBridge } from '../native/AudioFocusBridge';
 import {
   scheduleSpeechItem,
+  shouldSuppressTts,
   SPEECH_TRANSITION_GAP_MS,
   type QueuedSpeechItem,
   type SpeechPriority,
 } from './speechQueue';
 
 export { SPEECH_TRANSITION_GAP_MS, type SpeechPriority };
-export type HapticPattern = 'arrival' | 'approaching_stop' | 'alight_now' | 'error';
+export type HapticPattern =
+  | 'arrival'
+  | 'approaching_stop'
+  | 'alight_now'
+  | 'error'
+  | 'bus_approaching'
+  | 'bus_arrived'
+  | 'prepare_to_alight'
+  | 'hazard_alert';
 
 export interface MultimodalResult {
   spoken: boolean;
@@ -95,14 +104,25 @@ export async function announceMultimodal(params: {
   const { message, profiles, language = 'en-US', haptic } = params;
   const priority: SpeechPriority =
     params.priority ??
-    (haptic === 'alight_now' || haptic === 'error'
+    (haptic === 'alight_now' ||
+    haptic === 'prepare_to_alight' ||
+    haptic === 'bus_arrived' ||
+    haptic === 'error'
       ? 'critical'
-      : haptic === 'approaching_stop'
+      : haptic === 'approaching_stop' || haptic === 'bus_approaching' || haptic === 'hazard_alert'
         ? 'high'
         : 'normal');
 
   if (haptic) {
     await triggerHapticPattern(haptic);
+  }
+
+  // Zero TTS output is ever triggered when visual_haptic (Deaf/HoH) is active
+  if (shouldSuppressTts(profiles)) {
+    if (!haptic) {
+      await triggerHapticPattern('approaching_stop');
+    }
+    return { spoken: false, ttsAvailable: false };
   }
 
   const screenReaderEnabled = await AudioFocusBridge.isScreenReaderActive();
@@ -124,7 +144,11 @@ export async function announceMultimodal(params: {
     };
   }
 
-  if (profiles.includes('voice_first') || profiles.includes('simplified')) {
+  if (
+    profiles.includes('voice_first') ||
+    profiles.includes('simplified') ||
+    profiles.includes('cognitive')
+  ) {
     await AudioFocusBridge.prepareForAppSpeech();
     speechSeq += 1;
     const incoming: QueuedSpeechItem = {
@@ -173,16 +197,20 @@ export async function triggerHapticPattern(pattern: HapticPattern): Promise<void
   try {
     switch (pattern) {
       case 'arrival':
+      case 'bus_arrived':
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         break;
       case 'approaching_stop':
+      case 'bus_approaching':
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
         break;
       case 'alight_now':
+      case 'prepare_to_alight':
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
         break;
       case 'error':
+      case 'hazard_alert':
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         break;
     }

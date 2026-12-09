@@ -9,7 +9,7 @@
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit",
-    "test": "tsc src/services/packCache.ts src/services/wakeWord.ts src/services/speechQueue.ts --outDir .test-dist --module es2022 --moduleResolution bundler --target es2022 --skipLibCheck --esModuleInterop && echo '{\"type\":\"module\"}' > .test-dist/package.json && node --test src/__tests__/packCache.test.mjs src/__tests__/wakeWord.test.mjs src/__tests__/speechQueue.test.mjs"
+    "test": "tsc src/services/packCache.ts src/services/wakeWord.ts src/services/speechQueue.ts src/services/fieldTelemetry.ts src/services/routineRunner.ts --outDir .test-dist --module es2022 --moduleResolution bundler --target es2022 --skipLibCheck --esModuleInterop && echo '{\"type\":\"module\"}' > .test-dist/package.json && node --test src/__tests__/packCache.test.mjs src/__tests__/wakeWord.test.mjs src/__tests__/speechQueue.test.mjs src/__tests__/fieldTelemetry.test.mjs src/__tests__/routineFlow.test.mjs"
   },
   "dependencies": {
     "@expo/metro-runtime": "~5.0.5",

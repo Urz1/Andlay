@@ -1,19 +1,35 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Location from 'expo-location';
+import { Platform } from 'react-native';
 import {
   buildEtaEstimate,
+  computeSseReconnectDelayMs,
+  createOutboxMutation,
+  detectCountryFromCoords,
+  enqueueOutboxMutation,
   filterRoutesForProfiles,
   findNearbyStops,
+  flushOutboxQueue,
   getRoutePatterns,
   planAccessibleTrip,
+  resolveCityOrGlobalPack,
   SAMPLE_CITY_PACKS,
+  searchWorldCityDirectory,
   type AccessibilityProfile,
+  type ApproachingBusNotice,
   type CityConfig,
   type CityPack,
+  type DetectedCountryInfo,
+  type DriverBoardingRequest,
+  type DriverPositionUpdate,
   type EtaEstimate,
   type HazardReport,
   type JourneyPreference,
+  type LiveBusMarker,
   type NearbyStopResult,
+  type OutboxMutation,
   type PlannedTrip,
+  type RegisteredDriver,
 } from '@inclusive-mobility/shared';
 
 import {
@@ -29,6 +45,18 @@ const API_BASE_URL =
   process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000';
 
 const HAZARD_QUEUE_KEY = 'im_queued_hazards_v1';
+const OUTBOX_VECTOR_CLOCK_KEY = 'im_outbox_vector_clock_v1';
+const MOBILE_NODE_ID = 'mobile-rider';
+
+async function nextOutboxVectorClock(): Promise<Record<string, number>> {
+  const current = (await readJson<Record<string, number>>(OUTBOX_VECTOR_CLOCK_KEY)) ?? {};
+  const next: Record<string, number> = {
+    ...current,
+    [MOBILE_NODE_ID]: (current[MOBILE_NODE_ID] ?? 0) + 1,
+  };
+  await writeJson(OUTBOX_VECTOR_CLOCK_KEY, next);
+  return next;
+}
 
 export async function getSavedCityId(): Promise<string | null> {
   return readJson<string>(SELECTED_CITY_KEY);
@@ -53,24 +81,44 @@ export { PACK_LRU_KEY, PACK_STORAGE_PREFIX };
 /**
  * Flushes any offline-queued barrier reports once the API is reachable.
  */
-export async function flushQueuedHazards(): Promise<void> {
-  const queue = (await readJson<PendingHazard[]>(HAZARD_QUEUE_KEY)) ?? [];
-  if (queue.length === 0) return;
+let activeHazardFlush: Promise<void> | null = null;
 
-  const remaining: PendingHazard[] = [];
-  for (const item of queue) {
-    try {
+export async function getPendingOutboxCount(): Promise<number> {
+  const queue = (await readJson<OutboxMutation[]>(HAZARD_QUEUE_KEY)) ?? [];
+  return queue.filter((m) => m.status === 'pending').length;
+}
+
+export async function flushQueuedHazards(): Promise<void> {
+  if (activeHazardFlush) {
+    return activeHazardFlush;
+  }
+  activeHazardFlush = (async () => {
+    const queue = (await readJson<OutboxMutation[]>(HAZARD_QUEUE_KEY)) ?? [];
+    if (queue.length === 0) return;
+
+    const result = await flushOutboxQueue(queue, async (item) => {
       const res = await fetch(`${API_BASE_URL}/v1/hazards`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(item),
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': item.idempotencyKey,
+        },
+        body: JSON.stringify({
+          ...item.payload,
+          idempotencyKey: item.idempotencyKey,
+        }),
       });
-      if (!res.ok) remaining.push(item);
-    } catch {
-      remaining.push(item);
-    }
-  }
-  await writeJson(HAZARD_QUEUE_KEY, remaining);
+      // 200/201 OK or 409 Conflict (already synced) both resolve cleanly without duplicating
+      if (!res.ok && res.status !== 409) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+    });
+
+    await writeJson(HAZARD_QUEUE_KEY, result.queue);
+  })().finally(() => {
+    activeHazardFlush = null;
+  });
+  return activeHazardFlush;
 }
 
 export async function fetchCityRegistryOfflineSafe(): Promise<CityConfig[]> {
@@ -262,26 +310,490 @@ export async function recordCompletedAccessibleTrip(): Promise<number | null> {
 export async function submitHazardReport(
   payload: PendingHazard,
 ): Promise<HazardReport> {
+  const versionVector = await nextOutboxVectorClock();
+  const mutation = createOutboxMutation({
+    type: 'hazard_report',
+    cityId: payload.cityId,
+    payload: payload as unknown as Record<string, unknown>,
+    versionVector,
+  });
+
   try {
     const res = await fetch(`${API_BASE_URL}/v1/hazards`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': mutation.idempotencyKey,
+      },
+      body: JSON.stringify({
+        ...payload,
+        idempotencyKey: mutation.idempotencyKey,
+        versionVector: mutation.versionVector,
+      }),
     });
     if (res.ok) {
       return (await res.json()) as HazardReport;
     }
   } catch {
-    // Queue locally for background sync when back online
+    // Queue locally in store-and-forward outbox for background sync when back online
   }
 
-  const existing = (await readJson<PendingHazard[]>(HAZARD_QUEUE_KEY)) ?? [];
-  await writeJson(HAZARD_QUEUE_KEY, [...existing, payload]);
+  const existing = (await readJson<OutboxMutation[]>(HAZARD_QUEUE_KEY)) ?? [];
+  await writeJson(HAZARD_QUEUE_KEY, enqueueOutboxMutation(existing, mutation));
 
   return {
     ...payload,
-    id: `haz-local-${Date.now()}`,
+    id: `haz-pending-${mutation.id.slice(0, 8)}`,
     status: 'reported',
-    createdAtIso: new Date().toISOString(),
+    createdAtIso: mutation.createdAtIso,
+  };
+}
+
+export async function loginBusDriver(
+  driverId: string,
+  pin: string,
+): Promise<{ driver?: RegisteredDriver; error?: string }> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/v1/drivers/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ driverId: driverId.trim(), pin: pin.trim() }),
+    });
+    const body = (await res.json().catch(() => ({}))) as {
+      driver?: RegisteredDriver;
+      error?: string;
+    };
+    if (res.ok && body.driver) {
+      return { driver: body.driver };
+    }
+    return { error: body.error ?? 'Invalid Driver ID or PIN' };
+  } catch {
+    return { error: 'Cannot reach transit server. Check connection.' };
+  }
+}
+
+export async function postDriverPosition(
+  update: DriverPositionUpdate,
+): Promise<LiveBusMarker | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/v1/drivers/position`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(update),
+    });
+    if (res.ok) {
+      const body = (await res.json()) as { driver?: LiveBusMarker };
+      return body.driver ?? null;
+    }
+  } catch {
+    // Offline or API unreachable
+  }
+  return null;
+}
+
+export async function sendDriverBoardingRequest(params: {
+  cityId: string;
+  driverId?: string;
+  routeId?: string;
+  stopId: string;
+  stopName: string;
+  profiles: AccessibilityProfile[];
+  note?: string;
+}): Promise<DriverBoardingRequest | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/v1/drivers/boarding-request`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    if (res.ok) {
+      const body = (await res.json()) as { request?: DriverBoardingRequest };
+      return body.request ?? null;
+    }
+  } catch {
+    // Offline or API unreachable
+  }
+  return null;
+}
+
+export async function fetchDriverBoardingRequests(
+  cityId: string,
+  driverId?: string,
+): Promise<DriverBoardingRequest[]> {
+  try {
+    const qs = new URLSearchParams({ cityId });
+    if (driverId) qs.set('driverId', driverId);
+    const res = await fetch(`${API_BASE_URL}/v1/drivers/boarding-requests?${qs.toString()}`);
+    if (res.ok) {
+      const body = (await res.json()) as { requests?: DriverBoardingRequest[] };
+      return body.requests ?? [];
+    }
+  } catch {
+    // Offline or API unreachable
+  }
+  return [];
+}
+
+export interface AssistantChatResponse {
+  reply: string;
+  source: 'ollama' | 'deterministic_fallback';
+  model?: string;
+  plan?: PlannedTrip | null;
+  approachingBuses?: ApproachingBusNotice[];
+  liveBuses?: LiveBusMarker[];
+}
+
+export async function askAssistantOnlineFirst(params: {
+  cityId: string;
+  message: string;
+  profiles: AccessibilityProfile[];
+  language: string;
+  lat?: number;
+  lon?: number;
+}): Promise<AssistantChatResponse | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 16_000);
+  try {
+    const res = await fetch(`${API_BASE_URL}/v1/assistant/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify(params),
+    });
+    if (res.ok) {
+      return (await res.json()) as AssistantChatResponse;
+    }
+  } catch {
+    // Offline or timeout -> caller falls back to local deterministic planner
+  } finally {
+    clearTimeout(timer);
+  }
+  return null;
+}
+
+export interface ProactiveRerouteEvent {
+  type: 'proactive_reroute';
+  hazardId: string;
+  category: string;
+  stopId?: string;
+  routeId?: string;
+  response: {
+    spokenSummary: string;
+    visualCard: { title: string; subtitle: string; routeCode?: string };
+    cognitiveSteps?: Array<{ stepNumber: number; title: string; instruction: string }>;
+    activeAlerts: string[];
+  };
+  latencyMs: number;
+}
+
+export interface MissedBusRecoveryEvent {
+  type: 'missed_bus_recovery';
+  missedDriverId: string;
+  routeCode: string;
+  stopId: string;
+  spokenSummary: string;
+}
+
+export function subscribeRiderApproachStream(params: {
+  cityId: string;
+  routeId?: string;
+  stopId?: string;
+  destination?: string;
+  profile?: string;
+  connectTimeoutMs?: number;
+  onDriverPosition: (marker: LiveBusMarker) => void;
+  onDriverOffline?: (payload: { driverId: string; cityId: string; routeId?: string }) => void;
+  onCorridorHazard?: (hazard: HazardReport) => void;
+  onProactiveReroute?: (event: ProactiveRerouteEvent) => void;
+  onMissedBusRecovery?: (event: MissedBusRecoveryEvent) => void;
+  onDisconnectFallback?: () => void;
+}): () => void {
+  const {
+    cityId,
+    routeId,
+    stopId,
+    destination,
+    profile,
+    connectTimeoutMs = 5000,
+    onDriverPosition,
+    onDriverOffline,
+    onCorridorHazard,
+    onProactiveReroute,
+    onMissedBusRecovery,
+    onDisconnectFallback,
+  } = params;
+  let active = true;
+  let attempt = 0;
+  let lastEventId = '';
+  let controller: AbortController | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const connect = async () => {
+    if (!active) return;
+    controller = new AbortController();
+    const connectTimer = setTimeout(() => {
+      controller?.abort();
+    }, connectTimeoutMs);
+    try {
+      const qs = new URLSearchParams({ cityId });
+      if (routeId) qs.set('routeId', routeId);
+      if (stopId) qs.set('stopId', stopId);
+      if (destination) qs.set('destination', destination);
+      if (profile) qs.set('profile', profile);
+      const res = await fetch(`${API_BASE_URL}/v1/rider/events?${qs.toString()}`, {
+        headers: lastEventId ? { 'Last-Event-ID': lastEventId } : {},
+        signal: controller.signal,
+      });
+      clearTimeout(connectTimer);
+      if (!res.ok || !res.body) {
+        throw new Error(`Rider SSE HTTP ${res.status}`);
+      }
+      attempt = 0;
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (active) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop() ?? '';
+
+        for (const frame of frames) {
+          let evtId = '';
+          let evtName = '';
+          let evtData = '';
+          for (const line of frame.split('\n')) {
+            if (line.startsWith('id:')) evtId = line.slice(3).trim();
+            else if (line.startsWith('event:')) evtName = line.slice(6).trim();
+            else if (line.startsWith('data:')) evtData = line.slice(5).trim();
+          }
+          if (evtId) lastEventId = evtId;
+          if (!evtData) continue;
+          try {
+            if (evtName === 'driver_position') {
+              onDriverPosition(JSON.parse(evtData) as LiveBusMarker);
+            } else if (evtName === 'driver_offline') {
+              onDriverOffline?.(
+                JSON.parse(evtData) as { driverId: string; cityId: string; routeId?: string },
+              );
+            } else if (evtName === 'corridor_hazard') {
+              onCorridorHazard?.(JSON.parse(evtData) as HazardReport);
+            } else if (evtName === 'proactive_reroute') {
+              onProactiveReroute?.(JSON.parse(evtData) as ProactiveRerouteEvent);
+            } else if (evtName === 'missed_bus_recovery') {
+              onMissedBusRecovery?.(JSON.parse(evtData) as MissedBusRecoveryEvent);
+            }
+          } catch {
+            // ignore malformed frame
+          }
+        }
+      }
+    } catch {
+      clearTimeout(connectTimer);
+      // Disconnected or 5s timeout -> trigger local schedule interpolation fallback
+    }
+
+    if (!active) return;
+    onDisconnectFallback?.();
+    const delayMs = computeSseReconnectDelayMs(attempt++);
+    retryTimer = setTimeout(() => {
+      void connect();
+    }, delayMs);
+  };
+
+  void connect();
+  return () => {
+    active = false;
+    controller?.abort();
+    if (retryTimer) clearTimeout(retryTimer);
+  };
+}
+
+export async function fetchLiveDrivers(
+  cityId: string,
+  coords?: { lat: number; lon: number },
+): Promise<LiveBusMarker[]> {
+  try {
+    const params = new URLSearchParams();
+    if (coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lon)) {
+      params.set('lat', String(coords.lat));
+      params.set('lon', String(coords.lon));
+    }
+    const qs = params.toString();
+    const res = await fetch(
+      `${API_BASE_URL}/v1/cities/${encodeURIComponent(cityId)}/drivers${qs ? `?${qs}` : ''}`,
+    );
+    if (res.ok) {
+      const body = (await res.json()) as { drivers?: LiveBusMarker[] };
+      return body.drivers ?? [];
+    }
+  } catch {
+    // Offline or API unreachable
+  }
+  return [];
+}
+
+export interface CaregiverShareBeaconResult {
+  token: string;
+  shareUrl: string;
+  expiresAtIso: string;
+  source: 'live' | 'offline_token';
+}
+
+export async function createCaregiverShareBeacon(params: {
+  cityId: string;
+  routeCode?: string;
+  currentStopName: string;
+  destinationName?: string;
+  etaMinutes?: number;
+  ttlMinutes?: number;
+}): Promise<CaregiverShareBeaconResult> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/v1/trips/share`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    if (res.ok) {
+      const body = (await res.json()) as {
+        token: string;
+        sharePath: string;
+        expiresAtIso: string;
+      };
+      return {
+        token: body.token,
+        shareUrl: `${API_BASE_URL}${body.sharePath}`,
+        expiresAtIso: body.expiresAtIso,
+        source: 'live',
+      };
+    }
+  } catch {
+    // Offline fallback: time-bounded local token without PII
+  }
+  const fallbackToken = `offline-${Date.now().toString(36)}`;
+  return {
+    token: fallbackToken,
+    shareUrl: `${API_BASE_URL}/v1/trips/share/${fallbackToken}`,
+    expiresAtIso: new Date(Date.now() + (params.ttlMinutes ?? 60) * 60_000).toISOString(),
+    source: 'offline_token',
+  };
+}
+
+export async function getDeviceCoordinates(): Promise<{ lat: number; lon: number } | null> {
+  if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.geolocation) {
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+        () => resolve(null),
+        { enableHighAccuracy: false, timeout: 4000, maximumAge: 60_000 },
+      );
+    });
+  }
+  try {
+    const perm = await Location.requestForegroundPermissionsAsync();
+    if (perm.status !== 'granted') return null;
+    const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+    return { lat: pos.coords.latitude, lon: pos.coords.longitude };
+  } catch {
+    return null;
+  }
+}
+
+export async function detectLocationAndCountryOfflineFirst(
+  existingPacks: Record<string, CityPack> = SAMPLE_CITY_PACKS,
+): Promise<{
+  coords: { lat: number; lon: number };
+  country: DetectedCountryInfo;
+  pack: CityPack;
+  matchedPreloaded: boolean;
+} | null> {
+  const coords = await getDeviceCoordinates();
+  if (!coords) return null;
+
+  let cityName: string | undefined;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${coords.lat}&lon=${coords.lon}`,
+      { signal: ctrl.signal, headers: { Accept: 'application/json' } },
+    );
+    if (res.ok) {
+      const geo = (await res.json()) as {
+        address?: { city?: string; town?: string; village?: string; state?: string; country?: string };
+      };
+      cityName =
+        geo.address?.city ?? geo.address?.town ?? geo.address?.village ?? geo.address?.state;
+    }
+  } catch {
+    // Offline or reverse geocode timeout -> deterministic coordinate detection
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const resolved = resolveCityOrGlobalPack({
+    lat: coords.lat,
+    lon: coords.lon,
+    packs: existingPacks,
+    cityName,
+  });
+  return {
+    coords,
+    country: resolved.country ?? detectCountryFromCoords(coords.lat, coords.lon),
+    pack: resolved.pack,
+    matchedPreloaded: resolved.matchedPreloaded,
+  };
+}
+
+export async function searchAndResolveGlobalCity(
+  query: string,
+  existingPacks: Record<string, CityPack> = SAMPLE_CITY_PACKS,
+): Promise<{
+  coords: { lat: number; lon: number };
+  country: DetectedCountryInfo;
+  pack: CityPack;
+} | null> {
+  const trimmed = query.trim();
+  if (!trimmed) return null;
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3000);
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(trimmed)}`,
+      { signal: ctrl.signal, headers: { Accept: 'application/json' } },
+    );
+    if (res.ok) {
+      const items = (await res.json()) as Array<{ lat: string; lon: string; name?: string; display_name?: string }>;
+      if (items[0]) {
+        const lat = Number.parseFloat(items[0].lat);
+        const lon = Number.parseFloat(items[0].lon);
+        if (Number.isFinite(lat) && Number.isFinite(lon)) {
+          const label = items[0].name ?? items[0].display_name?.split(',')[0] ?? trimmed;
+          const resolved = resolveCityOrGlobalPack({ lat, lon, packs: existingPacks, cityName: label });
+          return { coords: { lat, lon }, country: resolved.country, pack: resolved.pack };
+        }
+      }
+    }
+  } catch {
+    // Offline -> fall back to bundled world city directory
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const localMatch = searchWorldCityDirectory(trimmed)[0];
+  if (!localMatch) return null;
+  const resolved = resolveCityOrGlobalPack({
+    lat: localMatch.lat,
+    lon: localMatch.lon,
+    packs: existingPacks,
+    cityName: localMatch.name,
+  });
+  return {
+    coords: { lat: localMatch.lat, lon: localMatch.lon },
+    country: resolved.country,
+    pack: resolved.pack,
   };
 }

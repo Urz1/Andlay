@@ -62,3 +62,11 @@ export function scheduleSpeechItem(params: {
 
   return { action: 'queued', nextQueue: bounded };
 }
+
+/**
+ * Deaf (visual_haptic) mode must never emit TTS or screen-reader speech output;
+ * all feedback routes strictly through visual banners and haptic signatures.
+ */
+export function shouldSuppressTts(profiles: readonly string[]): boolean {
+  return profiles.includes('visual_haptic');
+}

@@ -14,22 +14,28 @@ import {
   buildEtaEstimate,
   filterRoutesForProfiles,
   findApproachingBusesForStop,
+  formatDistanceForUnit,
   formatFareDisplay,
   getRoutePatterns,
   haversineMeters,
   planAccessibleTrip,
+  type HazardReport,
   type JourneyPreference,
+  type LiveBusMarker,
   type NearbyStopResult,
   type TransitStop,
 } from '@inclusive-mobility/shared';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { JourneyMapCard } from '../components/JourneyMapCard';
+import { ShowDriverCardModal } from '../components/ShowDriverCardModal';
+import { fieldTelemetry } from '../services/fieldTelemetry';
 import { announceMultimodal } from '../services/SpeechService';
 import {
+  fetchLiveDrivers,
   findNearbyStopsOnlineFirst,
   planTripOnlineFirst,
 } from '../services/TransitApiClient';
-import { COLORS, FONT, RADIUS, SHADOW, SPACE } from '../theme/tokens';
+import { COLORS, FONT, RADIUS, SHADOW, SPACE, WCAG_METRICS } from '../theme/tokens';
 
 interface RoutesScreenProps {
   onNavigateToOnboard: () => void;
@@ -47,14 +53,24 @@ const PREFERENCES: { key: JourneyPreference; label: string }[] = [
   { key: 'fastest', label: 'Fastest' },
 ];
 
+const ONE_TAP_BARRIERS: { category: HazardReport['category']; label: string }[] = [
+  { category: 'broken_ramp', label: 'Broken Ramp' },
+  { category: 'blocked_curb_cut', label: 'Blocked Curb Cut' },
+  { category: 'flooded_stop', label: 'Flooded Stop' },
+  { category: 'out_of_service_elevator', label: 'Out-of-Service Elevator' },
+];
+
 export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
   const {
     cityPack,
     profiles,
+    routineConfig,
     etas,
     refreshData,
+    addHazard,
     setSelectedStopId,
     reportBusBeacon,
+    requestVoiceDictation,
     t,
   } = useAccessibility();
 
@@ -106,6 +122,11 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
   const [searchFilter, setSearchFilter] = useState<string>('');
   const [nearbyStops, setNearbyStops] = useState<NearbyStopResult[]>([]);
   const [selectedMapRouteId, setSelectedMapRouteId] = useState<string | null>(null);
+  const [liveDrivers, setLiveDrivers] = useState<LiveBusMarker[]>([]);
+  const [driverCardOpen, setDriverCardOpen] = useState(false);
+  const [barrierRerouteBanner, setBarrierRerouteBanner] = useState<string | null>(null);
+  const [rehearseOpen, setRehearseOpen] = useState(false);
+  const [rehearseIdx, setRehearseIdx] = useState(0);
 
   useEffect(() => {
     setOriginQuery(defaultCorridor.orig);
@@ -148,13 +169,23 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
 
   const localJourneyPlan = useMemo(() => {
     if (!debouncedOrigin.trim() && !debouncedDest.trim()) return null;
-    return planAccessibleTrip({
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const result = planAccessibleTrip({
       pack: cityPack,
       profiles,
       originQuery: debouncedOrigin.trim() || undefined,
       destinationQuery: debouncedDest.trim() || undefined,
       preference,
     });
+    const elapsedMs = Math.round(
+      (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0,
+    );
+    fieldTelemetry.record({
+      kind: 'routing_latency',
+      durationMs: Math.max(0, elapsedMs),
+      meta: { cityId: cityPack.city.id, kind: result.kind, preference },
+    });
+    return result;
   }, [cityPack, profiles, debouncedOrigin, debouncedDest, preference]);
 
   const [apiJourneyPlan, setApiJourneyPlan] = useState<{
@@ -183,6 +214,197 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
   }, [cityPack, profiles, debouncedOrigin, debouncedDest, preference]);
 
   const journeyPlan = apiJourneyPlan ? apiJourneyPlan.plan : localJourneyPlan;
+
+  const handleOneTapBarrierReport = (
+    category: HazardReport['category'],
+    label: string,
+  ) => {
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const targetStop = journeyPlan?.stops[0] ?? cityPack.stops[0];
+    const optimisticHazard: HazardReport = {
+      id: `haz-reroute-${Date.now()}`,
+      cityId: cityPack.city.id,
+      stopId: targetStop?.id,
+      lat: targetStop?.lat ?? undefined,
+      lon: targetStop?.lon ?? undefined,
+      severity: 'high',
+      category,
+      description: `${label} reported via 1-tap barrier alert`,
+      status: 'reported',
+      createdAtIso: new Date().toISOString(),
+    };
+
+    const stepFreeProfiles = profiles.includes('step_free')
+      ? profiles
+      : [...profiles, 'step_free' as const];
+    const rerouted = planAccessibleTrip({
+      pack: {
+        ...cityPack,
+        hazards: [optimisticHazard, ...cityPack.hazards],
+      },
+      profiles: stepFreeProfiles,
+      originQuery: debouncedOrigin.trim() || undefined,
+      destinationQuery: debouncedDest.trim() || undefined,
+      preference: 'accessibility',
+    });
+    const elapsedMs = Math.max(
+      1,
+      Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0),
+    );
+    setApiJourneyPlan({ plan: rerouted, source: 'offline_cache' });
+    setBarrierRerouteBanner(
+      `${label} flagged locally & queued to outbox · Barrier-free reroute (<8% grade) in ${elapsedMs}ms`,
+    );
+
+    void addHazard({
+      cityId: cityPack.city.id,
+      stopId: targetStop?.id,
+      lat: targetStop?.lat ?? undefined,
+      lon: targetStop?.lon ?? undefined,
+      severity: 'high',
+      category,
+      description: `${label} reported via 1-tap barrier alert`,
+    });
+
+    void announceMultimodal({
+      message: `${label} reported. Barrier-free route recalculated in ${elapsedMs} milliseconds.`,
+      profiles,
+      language: t.ttsLocale,
+      haptic: 'hazard_alert',
+    });
+  };
+
+  const riderReferenceCoords = useMemo(() => {
+    const firstLegStop = journeyPlan?.stops.find(
+      (s) => s.lat !== null && s.lon !== null,
+    );
+    if (firstLegStop && firstLegStop.lat !== null && firstLegStop.lon !== null) {
+      return { lat: firstLegStop.lat, lon: firstLegStop.lon };
+    }
+    const fallback = cityPack.stops.find((s) => s.lat !== null && s.lon !== null);
+    return fallback && fallback.lat !== null && fallback.lon !== null
+      ? { lat: fallback.lat, lon: fallback.lon }
+      : undefined;
+  }, [journeyPlan, cityPack.stops]);
+
+  // Show live GPS buses on the active path/route, or synthesize clear schedule-based
+  // directional bus icons along the selected route/path before a trip starts.
+  const displayedBuses = useMemo<LiveBusMarker[]>(() => {
+    const activeRouteIds = new Set<string>();
+    if (selectedMapRoute) {
+      activeRouteIds.add(selectedMapRoute.id);
+    } else if (journeyPlan) {
+      for (const leg of journeyPlan.legs ?? []) {
+        if (leg.route) activeRouteIds.add(leg.route.id);
+      }
+      if (journeyPlan.route) activeRouteIds.add(journeyPlan.route.id);
+    }
+
+    const matchingLive =
+      activeRouteIds.size > 0
+        ? liveDrivers.filter((d) => activeRouteIds.has(d.routeId))
+        : liveDrivers;
+
+    if (matchingLive.length > 0) {
+      return matchingLive;
+    }
+
+    const targetRoutes =
+      activeRouteIds.size > 0
+        ? cityPack.routes.filter((r) => activeRouteIds.has(r.id))
+        : cityPack.routes.slice(0, 2);
+
+    const synthetic: LiveBusMarker[] = [];
+    const nowIso = new Date().toISOString();
+
+    for (const route of targetRoutes) {
+      const stopIds = getRoutePatterns(route)[0]?.stopIds ?? route.stopIds;
+      const geo = stopIds
+        .map((id) => stopsById.get(id))
+        .filter((s): s is TransitStop & { lat: number; lon: number } => Boolean(s && s.lat !== null && s.lon !== null));
+      if (geo.length < 2) continue;
+
+      const anchor = riderReferenceCoords ?? { lat: geo[0].lat, lon: geo[0].lon };
+      const computeDeg = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+        const dLon = ((lon2 - lon1) * Math.PI) / 180;
+        const r1 = (lat1 * Math.PI) / 180;
+        const r2 = (lat2 * Math.PI) / 180;
+        const y = Math.sin(dLon) * Math.cos(r2);
+        const x = Math.cos(r1) * Math.sin(r2) - Math.sin(r1) * Math.cos(r2) * Math.cos(dLon);
+        return (Math.round((Math.atan2(y, x) * 180) / Math.PI) + 360) % 360;
+      };
+
+      const acc = {
+        wheelchairRamp: Boolean(route.vehicleAccessibility.rampOrLift),
+        lowFloor: route.vehicleAccessibility.floorType === 'low_floor_kneeling',
+        audioAnnouncements: Boolean(route.vehicleAccessibility.audioStopAnnouncements),
+        visualDisplay: Boolean(route.vehicleAccessibility.visualStopDisplays),
+        prioritySeatingAvailable: true,
+      };
+
+      const b1Lat = geo[0].lat + (geo[1].lat - geo[0].lat) * 0.35;
+      const b1Lon = geo[0].lon + (geo[1].lon - geo[0].lon) * 0.35;
+      const b1Dist = Math.round(haversineMeters(b1Lat, b1Lon, anchor.lat, anchor.lon));
+      synthetic.push({
+        driverId: `sched-${route.id}-1`,
+        cityId: cityPack.city.id,
+        routeId: route.id,
+        routeCode: route.code,
+        directionId: '0',
+        headsign: route.name,
+        lat: b1Lat,
+        lon: b1Lon,
+        headingDeg: computeDeg(geo[0].lat, geo[0].lon, geo[1].lat, geo[1].lon),
+        speedKmh: 24,
+        distanceMeters: b1Dist,
+        etaMinutes: Math.max(1, Math.round(b1Dist / 400)),
+        headingTowardRider: true,
+        updatedAtIso: nowIso,
+        accessibility: acc,
+      });
+
+      const lastIdx = geo.length - 1;
+      const prevIdx = Math.max(0, lastIdx - 1);
+      const b2Lat = geo[prevIdx].lat + (geo[lastIdx].lat - geo[prevIdx].lat) * 0.65;
+      const b2Lon = geo[prevIdx].lon + (geo[lastIdx].lon - geo[prevIdx].lon) * 0.65;
+      const b2Dist = Math.round(haversineMeters(b2Lat, b2Lon, anchor.lat, anchor.lon));
+      synthetic.push({
+        driverId: `sched-${route.id}-2`,
+        cityId: cityPack.city.id,
+        routeId: route.id,
+        routeCode: route.code,
+        directionId: '1',
+        headsign: route.name,
+        lat: b2Lat,
+        lon: b2Lon,
+        headingDeg: computeDeg(geo[lastIdx].lat, geo[lastIdx].lon, geo[prevIdx].lat, geo[prevIdx].lon),
+        speedKmh: 22,
+        distanceMeters: b2Dist,
+        etaMinutes: Math.max(2, Math.round(b2Dist / 380)),
+        headingTowardRider: false,
+        updatedAtIso: nowIso,
+        accessibility: acc,
+      });
+    }
+
+    return synthetic;
+  }, [liveDrivers, selectedMapRoute, journeyPlan, cityPack, stopsById, riderReferenceCoords]);
+
+  useEffect(() => {
+    let active = true;
+    const poll = async () => {
+      const drivers = await fetchLiveDrivers(cityPack.city.id, riderReferenceCoords);
+      if (active) setLiveDrivers(drivers);
+    };
+    void poll();
+    const timer = setInterval(() => {
+      void poll();
+    }, 2500);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [cityPack.city.id, riderReferenceCoords?.lat, riderReferenceCoords?.lon]);
 
   const approachingBuses = useMemo(
     () =>
@@ -409,8 +631,11 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
           legs={selectedMapRoute ? undefined : journeyPlan?.legs}
           stops={mapStops}
           hazards={cityPack.hazards}
+          liveBuses={displayedBuses}
+          activeProfiles={profiles}
           edgeToEdge
           fullBleed
+          bottomInset={sheetSnap === 'peek' ? 140 : 320}
           pinningMode={pinningMode}
           onMapPinChange={({ lat, lon }) => {
             const { nearest, distanceMeters } = findNearestStopToCoords(lat, lon);
@@ -461,6 +686,54 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                 : 'Full Map'}
           </Text>
         </Pressable>
+
+        {/* Active Accessibility Profile Floating Pill (top-right) */}
+        <View
+          style={[
+            styles.floatingProfilePill,
+            {
+              backgroundColor:
+                routineConfig.modeId === 'wheelchair_barrier_free'
+                  ? '#0369A1'
+                  : routineConfig.modeId === 'deaf_visual_haptic'
+                    ? '#0F172A'
+                    : routineConfig.modeId === 'cognitive_step_by_step'
+                      ? '#6D28D9'
+                      : routineConfig.modeId === 'elderly_simplified'
+                        ? '#0F766E'
+                        : '#047857',
+              borderColor:
+                routineConfig.modeId === 'deaf_visual_haptic' ? '#38BDF8' : '#FFFFFF',
+            },
+          ]}
+        >
+          <Ionicons
+            name={
+              routineConfig.modeId === 'wheelchair_barrier_free'
+                ? 'accessibility'
+                : routineConfig.modeId === 'deaf_visual_haptic'
+                  ? 'eye'
+                  : routineConfig.modeId === 'cognitive_step_by_step'
+                    ? 'list'
+                    : routineConfig.modeId === 'elderly_simplified'
+                      ? 'sunny'
+                      : 'volume-high'
+            }
+            size={14}
+            color="#FFFFFF"
+          />
+          <Text style={styles.floatingProfilePillText}>
+            {routineConfig.modeId === 'wheelchair_barrier_free'
+              ? 'Step-Free (Wheelchair)'
+              : routineConfig.modeId === 'deaf_visual_haptic'
+                ? 'Visual & Haptic'
+                : routineConfig.modeId === 'cognitive_step_by_step'
+                  ? 'Cognitive Mode'
+                  : routineConfig.modeId === 'elderly_simplified'
+                    ? 'Easy Mode'
+                    : 'Voice-First'}
+          </Text>
+        </View>
       </View>
 
       {/* Floating Draggable-Style Bottom Sheet */}
@@ -513,6 +786,58 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
           </View>
         ) : (
           <>
+        {/* Active Accessibility Mode Banner */}
+        <View
+          style={[
+            styles.modeBanner,
+            {
+              backgroundColor:
+                routineConfig.modeId === 'wheelchair_barrier_free'
+                  ? '#E0F2FE'
+                  : routineConfig.modeId === 'deaf_visual_haptic'
+                    ? '#0F172A'
+                    : routineConfig.modeId === 'cognitive_step_by_step'
+                      ? '#F3E8FF'
+                      : routineConfig.modeId === 'elderly_simplified'
+                        ? '#CCFBF1'
+                        : '#ECFDF5',
+              borderColor:
+                routineConfig.modeId === 'wheelchair_barrier_free'
+                  ? '#0284C7'
+                  : routineConfig.modeId === 'deaf_visual_haptic'
+                    ? '#38BDF8'
+                    : routineConfig.modeId === 'cognitive_step_by_step'
+                      ? '#7C3AED'
+                      : routineConfig.modeId === 'elderly_simplified'
+                        ? '#0D9488'
+                        : '#059669',
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.modeBannerText,
+              {
+                color:
+                  routineConfig.modeId === 'deaf_visual_haptic'
+                    ? '#F8FAFC'
+                    : COLORS.text,
+                fontSize: routineConfig.modeId === 'elderly_simplified' ? 14 : 12,
+              },
+            ]}
+          >
+            {routineConfig.modeId === 'wheelchair_barrier_free'
+              ? `Step-Free Active · ${visibleRoutes.length}/${cityPack.routes.length} ramp/low-floor routes · Stairs & >8% grades excluded`
+              : routineConfig.modeId === 'deaf_visual_haptic'
+                ? 'Visual & Haptic Active · Speech muted · Visual fleet radar & vibration alerts on'
+                : routineConfig.modeId === 'cognitive_step_by_step'
+                  ? 'Cognitive Mode Active · 0-transfer routes preferred · Calm step-by-step guidance'
+                  : routineConfig.modeId === 'elderly_simplified'
+                    ? 'Easy Mode Active · 0-transfer routes · Larger buttons & voice shortcut'
+                    : 'Voice-First Active · Spoken turn-by-turn & stop arrival alerts on'}
+          </Text>
+        </View>
+
         {/* Yango / Ride / Uber Pickup & "Where to?" Route Card */}
         <View style={styles.whereRow}>
           <View style={styles.routeBox}>
@@ -542,7 +867,13 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
               accessibilityLabel="Search or pin destination"
             >
               <View style={styles.destSquare} />
-              <Text style={styles.whereText} numberOfLines={1}>
+              <Text
+                style={[
+                  styles.whereText,
+                  routineConfig.modeId === 'elderly_simplified' && { fontSize: 18 },
+                ]}
+                numberOfLines={1}
+              >
                 {destinationQuery || 'Where to?'}
               </Text>
               <Ionicons name="search" size={14} color={COLORS.primary} />
@@ -558,6 +889,14 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
             accessibilityLabel="Swap origin and destination"
           >
             <Ionicons name="swap-vertical" size={18} color={COLORS.text} />
+          </Pressable>
+          <Pressable
+            style={styles.swapCircle}
+            onPress={() => startMapPinning('destination')}
+            accessibilityRole="button"
+            accessibilityLabel="Pin destination on map"
+          >
+            <Ionicons name="map-outline" size={18} color={COLORS.primaryDark} />
           </Pressable>
         </View>
 
@@ -698,19 +1037,105 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                   ))}
 
                   {journeyPlan.stops.length > 0 && (
-                    <Pressable
-                      style={styles.goBtn}
-                      onPress={() => {
-                        const dest = journeyPlan.stops[journeyPlan.stops.length - 1];
-                        if (dest) setSelectedStopId(dest.id);
-                        onNavigateToOnboard();
-                      }}
-                      accessibilityRole="button"
-                    >
-                      <Ionicons name="navigate" size={16} color={COLORS.white} />
-                      <Text style={styles.goBtnText}>GO · Start Live Trip</Text>
-                    </Pressable>
+                    <View style={{ flexDirection: 'row', gap: SPACE.sm, flexWrap: 'wrap' }}>
+                      <Pressable
+                        style={[styles.goBtn, { flex: 1, minWidth: 180 }]}
+                        onPress={() => {
+                          const dest = journeyPlan.stops[journeyPlan.stops.length - 1];
+                          if (dest) setSelectedStopId(dest.id);
+                          onNavigateToOnboard();
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Start live trip"
+                      >
+                        <Ionicons name="navigate" size={16} color={COLORS.white} />
+                        <Text style={styles.goBtnText}>GO · Start Live Trip</Text>
+                      </Pressable>
+                      {(routineConfig.modeId === 'deaf_visual_haptic' ||
+                        routineConfig.modeId === 'wheelchair_barrier_free') && (
+                        <Pressable
+                          style={[
+                            styles.goBtn,
+                            { backgroundColor: '#0F172A', borderWidth: 1.5, borderColor: '#38BDF8' },
+                          ]}
+                          onPress={() => setDriverCardOpen(true)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Show Driver Card"
+                          accessibilityHint="Opens full-screen high-contrast driver communication card with brightness boost"
+                        >
+                          <Ionicons name="card" size={16} color="#FACC15" />
+                          <Text style={[styles.goBtnText, { color: '#FACC15' }]}>Show Driver Card</Text>
+                        </Pressable>
+                      )}
+                      {(routineConfig.modeId === 'cognitive_step_by_step' ||
+                        routineConfig.modeId === 'elderly_simplified') && (
+                        <Pressable
+                          style={[
+                            styles.goBtn,
+                            { backgroundColor: '#0F766E', flex: 1, minWidth: 170 },
+                          ]}
+                          onPress={() => {
+                            setRehearseIdx(0);
+                            setRehearseOpen(true);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel="Rehearse My Trip"
+                          accessibilityHint="Calm step-by-step dry-run preview before leaving home"
+                        >
+                          <Ionicons name="walk" size={16} color="#FFFFFF" />
+                          <Text style={styles.goBtnText}>Rehearse My Trip</Text>
+                        </Pressable>
+                      )}
+                    </View>
                   )}
+
+                  <View style={{ marginTop: SPACE.sm, paddingTop: SPACE.sm, borderTopWidth: 1, borderTopColor: COLORS.border }}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.textMuted, letterSpacing: 0.6, marginBottom: 6 }}>
+                      1-TAP REPORT BARRIER &amp; STEP-FREE REROUTE (&lt;8% GRADE)
+                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {ONE_TAP_BARRIERS.map((b) => (
+                        <Pressable
+                          key={b.category}
+                          onPress={() => handleOneTapBarrierReport(b.category, b.label)}
+                          style={{
+                            backgroundColor: '#FEF2F2',
+                            borderColor: '#B91C1C',
+                            borderWidth: 1.5,
+                            borderRadius: 999,
+                            paddingHorizontal: 12,
+                            paddingVertical: 10,
+                            minHeight: Math.max(WCAG_METRICS.touchTargetStandardDp, routineConfig.minTouchTargetDp),
+                            justifyContent: 'center',
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Report ${b.label} and reroute step-free`}
+                          accessibilityHint="Flags barrier locally, queues outbox with vector clock, and recalculates barrier-free route"
+                        >
+                          <Text style={{ color: '#991B1B', fontSize: 12, fontWeight: '800' }}>
+                            {b.label}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                    {barrierRerouteBanner && (
+                      <View
+                        style={{
+                          marginTop: 8,
+                          backgroundColor: '#0F172A',
+                          borderRadius: RADIUS.sm,
+                          padding: 10,
+                          borderLeftWidth: 4,
+                          borderLeftColor: '#22C55E',
+                        }}
+                        accessibilityLiveRegion="polite"
+                      >
+                        <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
+                          {barrierRerouteBanner}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
                 </View>
               )}
 
@@ -729,6 +1154,213 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                       <Text style={styles.altEta}>~{alt.totalMinutes} min</Text>
                     </View>
                   ))}
+                </View>
+              )}
+
+              {routineConfig.modeId === 'elderly_simplified' && (
+                <View style={{ gap: SPACE.sm, marginBottom: SPACE.sm }}>
+                  <Pressable
+                    style={{
+                      minHeight: 56,
+                      backgroundColor: '#0F766E',
+                      borderRadius: RADIUS.md,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 10,
+                      paddingHorizontal: 16,
+                    }}
+                    onPress={requestVoiceDictation}
+                    accessibilityRole="button"
+                    accessibilityLabel="Tap to Speak Your Trip"
+                  >
+                    <Ionicons name="mic" size={22} color="#FFFFFF" />
+                    <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 16 }}>
+                      Tap to Speak Your Trip
+                    </Text>
+                  </Pressable>
+                  <View style={{ flexDirection: 'row', gap: SPACE.sm }}>
+                  {[
+                    { label: 'Home', icon: 'home' as const, dest: defaultCorridor.orig },
+                    { label: 'Clinic', icon: 'medkit' as const, dest: defaultCorridor.dest },
+                    { label: 'Market', icon: 'basket' as const, dest: cityPack.stops[2]?.name.split('(')[0].trim() || defaultCorridor.dest },
+                  ].map((q) => (
+                    <Pressable
+                      key={q.label}
+                      style={{
+                        flex: 1,
+                        minHeight: 58,
+                        backgroundColor: '#0F172A',
+                        borderRadius: RADIUS.md,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        paddingVertical: 10,
+                        gap: 4,
+                      }}
+                      onPress={() => setDestinationQuery(q.dest)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Quick destination ${q.label}`}
+                    >
+                      <Ionicons name={q.icon} size={20} color="#FFFFFF" />
+                      <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>
+                        {q.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                  </View>
+                </View>
+              )}
+
+              {routineConfig.modeId === 'deaf_visual_haptic' && displayedBuses.length > 0 && (
+                <View
+                  style={{
+                    backgroundColor: '#0F172A',
+                    borderRadius: RADIUS.md,
+                    padding: SPACE.md,
+                    marginBottom: SPACE.sm,
+                    borderWidth: 2,
+                    borderColor: '#38BDF8',
+                    gap: 10,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Text style={{ color: '#38BDF8', fontSize: 11, fontWeight: '800', letterSpacing: 0.7 }}>
+                      VISUAL FLEET RADAR · NON-FLASHING
+                    </Text>
+                    <View style={{ backgroundColor: '#22C55E', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 }}>
+                      <Text style={{ color: '#000000', fontSize: 11, fontWeight: '900' }}>
+                        {displayedBuses.filter((d) => d.headingTowardRider).length} APPROACHING
+                      </Text>
+                    </View>
+                  </View>
+
+                  {displayedBuses
+                    .slice()
+                    .sort((a, b) => (a.distanceMeters ?? 9999) - (b.distanceMeters ?? 9999))
+                    .slice(0, 3)
+                    .map((bus) => {
+                      const dist = bus.distanceMeters ?? 1500;
+                      const progressPct = Math.max(8, Math.min(100, Math.round((1 - Math.min(dist, 2000) / 2000) * 100)));
+                      return (
+                        <View key={bus.driverId} style={{ gap: 4 }}>
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
+                              Route {bus.routeCode} · {bus.headingTowardRider ? 'Approaching' : 'Nearby'}
+                            </Text>
+                            <Text style={{ color: '#FACC15', fontSize: 13, fontWeight: '800' }}>
+                              {formatDistanceForUnit(dist, routineConfig.distanceUnit)} · {bus.etaMinutes ?? 1} min
+                            </Text>
+                          </View>
+                          <View
+                            style={{
+                              height: 10,
+                              backgroundColor: '#1E293B',
+                              borderRadius: 999,
+                              overflow: 'hidden',
+                              borderWidth: 1,
+                              borderColor: '#475569',
+                            }}
+                            accessibilityRole="progressbar"
+                            accessibilityValue={{ min: 0, max: 100, now: progressPct }}
+                          >
+                            <View
+                              style={{
+                                width: `${progressPct}%`,
+                                height: '100%',
+                                backgroundColor: bus.headingTowardRider ? '#22C55E' : '#38BDF8',
+                              }}
+                            />
+                          </View>
+                        </View>
+                      );
+                    })}
+
+                  <Pressable
+                    onPress={() => setDriverCardOpen(true)}
+                    style={{
+                      backgroundColor: '#FACC15',
+                      borderRadius: RADIUS.sm,
+                      paddingVertical: 12,
+                      alignItems: 'center',
+                      minHeight: 48,
+                      justifyContent: 'center',
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Show Driver Card"
+                    accessibilityHint="Opens full-screen high-contrast driver communication card"
+                  >
+                    <Text style={{ color: '#000000', fontSize: 15, fontWeight: '900' }}>
+                      SHOW DRIVER CARD (FULL SCREEN)
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
+
+              {displayedBuses.length > 0 && (
+                <View style={styles.tripCard}>
+                  <View style={styles.tripTop}>
+                    <Text style={styles.altHeader}>BUSES ON SELECTED PATH ({displayedBuses.length})</Text>
+                    <Pressable
+                      onPress={() => {
+                        const toward = displayedBuses.filter((d) => d.headingTowardRider);
+                        const summary =
+                          toward.length > 0
+                            ? `${toward.length} bus${toward.length === 1 ? '' : 'es'} heading your way. Closest is Bus ${toward[0].routeCode}, ${Math.round(toward[0].distanceMeters ?? 0)} meters away, arriving in about ${toward[0].etaMinutes ?? 1} minutes.`
+                            : `${displayedBuses.length} buses active nearby, none currently heading toward your stop.`;
+                        void announceMultimodal({
+                          message: summary,
+                          profiles,
+                          language: t.ttsLocale,
+                          haptic: 'arrival',
+                        });
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Speak live bus distances and direction"
+                    >
+                      <Text style={styles.linkText}>Speak</Text>
+                    </Pressable>
+                  </View>
+                  {displayedBuses.map((bus) => {
+                    const distText =
+                      bus.distanceMeters !== undefined
+                        ? `${formatDistanceForUnit(bus.distanceMeters, routineConfig.distanceUnit)} away`
+                        : 'Distance unavailable';
+                    return (
+                      <View key={bus.driverId} style={styles.altRow}>
+                        <View
+                          style={[
+                            styles.lineBadge,
+                            {
+                              backgroundColor: bus.headingTowardRider ? '#059669' : '#475569',
+                            },
+                          ]}
+                        >
+                          <Text style={styles.lineBadgeText}>{bus.routeCode}</Text>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.altText} numberOfLines={1}>
+                            {bus.headingTowardRider ? 'Heading your way' : 'Heading away'}
+                            {bus.headsign ? ` · ${bus.headsign}` : ''}
+                          </Text>
+                          <Text style={styles.lineMeta} numberOfLines={1}>
+                            {distText} · {Math.round(bus.speedKmh)} km/h
+                            {bus.accessibility?.wheelchairRamp ? ' · Wheelchair Ramp' : ''}
+                            {bus.accessibility?.lowFloor ? ' · Low-Floor' : ''}
+                            {bus.accessibility?.audioAnnouncements ? ' · Audio' : ''}
+                            {bus.accessibility?.visualDisplay ? ' · Visual' : ''}
+                          </Text>
+                        </View>
+                        <Text
+                          style={[
+                            styles.altEta,
+                            { color: bus.headingTowardRider ? '#059669' : COLORS.textMuted },
+                          ]}
+                        >
+                          {bus.etaMinutes !== undefined ? `${bus.etaMinutes} min` : 'Live'}
+                        </Text>
+                      </View>
+                    );
+                  })}
                 </View>
               )}
 
@@ -953,6 +1585,16 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                 placeholder="From (stop or area)..."
                 placeholderTextColor={COLORS.textMuted}
               />
+              {originQuery.length > 0 && (
+                <Pressable
+                  onPress={() => setOriginQuery('')}
+                  style={styles.clearInlineBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear pickup"
+                >
+                  <Ionicons name="close-circle" size={16} color={COLORS.textMuted} />
+                </Pressable>
+              )}
               <Pressable
                 onPress={handleUseCurrentLocation}
                 style={styles.gpsInlineBtn}
@@ -977,6 +1619,16 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                 placeholder="Where to?"
                 placeholderTextColor={COLORS.textMuted}
               />
+              {destinationQuery.length > 0 && (
+                <Pressable
+                  onPress={() => setDestinationQuery('')}
+                  style={styles.clearInlineBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear destination"
+                >
+                  <Ionicons name="close-circle" size={16} color={COLORS.textMuted} />
+                </Pressable>
+              )}
             </View>
 
             <Pressable
@@ -1084,6 +1736,70 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
           </View>
         </View>
       </Modal>
+
+      <ShowDriverCardModal
+        visible={driverCardOpen}
+        onClose={() => setDriverCardOpen(false)}
+        destinationName={
+          journeyPlan?.stops[journeyPlan.stops.length - 1]?.name ??
+          destinationQuery ??
+          cityPack.stops[0]?.name ??
+          'Destination Stop'
+        }
+        routeCode={journeyPlan?.legs?.find((l) => l.route)?.route?.code}
+        profiles={profiles}
+      />
+
+      <Modal visible={rehearseOpen} transparent animationType={routineConfig.reducedMotion ? 'none' : 'fade'} onRequestClose={() => setRehearseOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { gap: 14 }]}>
+            <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F766E', letterSpacing: 0.6 }}>
+              REHEARSE MY TRIP · AT-HOME DRY RUN
+            </Text>
+            {(() => {
+              const steps = (journeyPlan?.guidanceSteps ?? []).slice(0, 4);
+              const total = Math.max(1, steps.length);
+              const text = steps[rehearseIdx] ?? 'Follow your planned accessible route.';
+              return (
+                <>
+                  <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textMuted }}>
+                    STEP {rehearseIdx + 1} OF {total}
+                  </Text>
+                  <Text style={{ fontSize: 18, fontWeight: '800', color: COLORS.text, lineHeight: 26 }}>
+                    {text}
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <Pressable
+                      style={[styles.goBtn, { flex: 1, backgroundColor: '#475569' }]}
+                      onPress={() => setRehearseIdx((i) => Math.max(0, i - 1))}
+                      accessibilityRole="button"
+                      accessibilityLabel="Previous rehearsal step"
+                    >
+                      <Text style={styles.goBtnText}>Previous</Text>
+                    </Pressable>
+                    <Pressable
+                      style={[styles.goBtn, { flex: 1 }]}
+                      onPress={() => {
+                        if (rehearseIdx + 1 >= total) {
+                          setRehearseOpen(false);
+                        } else {
+                          setRehearseIdx((i) => i + 1);
+                        }
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={rehearseIdx + 1 >= total ? 'Finish Rehearsal' : 'Next Step'}
+                    >
+                      <Text style={styles.goBtnText}>
+                        {rehearseIdx + 1 >= total ? 'Finish Rehearsal' : 'Next Step'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </>
+              );
+            })()}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1117,6 +1833,38 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: COLORS.text,
+    fontFamily: FONT.family,
+  },
+  floatingProfilePill: {
+    position: 'absolute',
+    top: 14,
+    left: 118,
+    zIndex: 400,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1.5,
+    ...SHADOW.card,
+  },
+  floatingProfilePillText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    fontFamily: FONT.family,
+  },
+  modeBanner: {
+    marginHorizontal: SPACE.md,
+    marginBottom: SPACE.xs,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1.5,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  modeBannerText: {
+    fontWeight: '700',
     fontFamily: FONT.family,
   },
   sheet: {
@@ -1192,8 +1940,8 @@ const styles = StyleSheet.create({
     fontFamily: FONT.family,
   },
   swapCircle: {
-    width: 40,
-    height: 40,
+    width: 48,
+    height: 48,
     borderRadius: 999,
     backgroundColor: COLORS.surfaceMuted,
     alignItems: 'center',
@@ -1457,9 +2205,18 @@ const styles = StyleSheet.create({
     fontFamily: FONT.family,
   },
   gpsInlineBtn: {
-    padding: 6,
+    minWidth: WCAG_METRICS.touchTargetStandardDp,
+    minHeight: WCAG_METRICS.touchTargetStandardDp,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 8,
     borderRadius: RADIUS.sm,
     backgroundColor: COLORS.primaryLight,
+  },
+  clearInlineBtn: {
+    padding: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   gpsStatusText: {
     ...FONT.micro,
