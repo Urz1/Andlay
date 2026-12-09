@@ -46,6 +46,8 @@ import {
   isCityAllowedForClaims,
   resolveAdminAuth,
   signAdminJwt,
+  signDriverToken,
+  verifyDriverToken,
   type AdminAction,
   type AdminAuthClaims,
 } from './auth.js';
@@ -157,6 +159,11 @@ export function createAppServer(options: AppServerOptions = {}) {
       ? 'im-dev-session-secret'
       : undefined;
   const loginSigningSecret = adminJwtSecret ?? devSessionJwtSecret;
+  const driverTokenSecret = loginSigningSecret ?? crypto.randomBytes(32).toString('hex');
+  const bearerOf = (req: IncomingMessage): string | undefined => {
+    const h = req.headers.authorization;
+    return typeof h === 'string' && h.startsWith('Bearer ') ? h.slice(7).trim() : undefined;
+  };
   const revokedKeyIds = new Set<string>();
   const revokedSubjects = new Set<string>();
   const centralPolicyStore = new CentralPolicyStore({
@@ -2512,6 +2519,7 @@ export function createAppServer(options: AppServerOptions = {}) {
         : undefined;
       sendJson(res, 200, {
         driver: publicDriver(driver),
+        sessionToken: signDriverToken(driver.driverId, driverTokenSecret),
         vehicle: vehicle
           ? { ...vehicle, accessibilitySource: resolveVehicleAccessibilitySource(vehicle) }
           : null,
@@ -2540,6 +2548,11 @@ export function createAppServer(options: AppServerOptions = {}) {
         return;
       }
       const canonicalId = registered.driverId;
+      const tokenDriver = verifyDriverToken(bearerOf(req), driverTokenSecret);
+      if (!tokenDriver || tokenDriver.toLowerCase() !== canonicalId.toLowerCase()) {
+        sendJson(res, 401, { error: 'Driver session required. Sign in again.' });
+        return;
+      }
       if (d.cityId !== registered.cityId) {
         sendJson(res, 403, {
           error: `Driver ${canonicalId} is registered in ${registered.cityId}, not ${d.cityId}.`,
@@ -2698,9 +2711,13 @@ export function createAppServer(options: AppServerOptions = {}) {
       }
       if (req.method === 'POST' && action === 'ack') {
         const body = (await readJsonBody(req)) as { driverId?: string; pin?: string };
-        const idNorm = (body.driverId ?? '').trim().toLowerCase();
+        const tokenDriver = verifyDriverToken(bearerOf(req), driverTokenSecret);
+        const idNorm = (tokenDriver ?? body.driverId ?? '').trim().toLowerCase();
         const driver = state.registeredDrivers.find(
-          (d) => d.driverId.toLowerCase() === idNorm && d.pin === (body.pin ?? '').trim() && d.active,
+          (d) =>
+            d.driverId.toLowerCase() === idNorm &&
+            d.active &&
+            (tokenDriver !== null || d.pin === (body.pin ?? '').trim()),
         );
         if (!driver) {
           sendJson(res, 401, { error: 'Invalid Driver ID or PIN.' });

@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { installDriverAuth } from './driverAuth.js';
 import type { AddressInfo } from 'node:net';
 import { createAppServer } from '../app.js';
 
 const TEST_JWT_SECRET = 'hierarchy-test-jwt-secret-key';
+installDriverAuth(TEST_JWT_SECRET);
 
 async function startServer(dataFilePath: string) {
   const server = createAppServer({ dataFilePath, adminJwtSecret: TEST_JWT_SECRET });

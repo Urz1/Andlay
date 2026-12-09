@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { installDriverAuth } from './driverAuth.js';
+
+installDriverAuth();
 import type { AddressInfo } from 'node:net';
 import { SAMPLE_CITY_PACKS } from '@inclusive-mobility/shared';
 import { OllamaPool } from '../agent/ollamaPool.js';

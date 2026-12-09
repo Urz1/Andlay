@@ -359,3 +359,26 @@ export function canPerformAdminAction(
   }
   return action === 'audit_stop' || action === 'verify_hazard';
 }
+
+const DRIVER_TOKEN_TTL_MS = 12 * 60 * 60_000;
+
+/** Short-lived, HMAC-signed proof that a driver signed in with their PIN. */
+export function signDriverToken(driverId: string, secret: string, ttlMs = DRIVER_TOKEN_TTL_MS): string {
+  const body = Buffer.from(`${driverId}|${Date.now() + ttlMs}`).toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+/** Returns the driverId the token was issued to, or null when it is forged or expired. */
+export function verifyDriverToken(token: string | undefined, secret: string): string | null {
+  if (!token) return null;
+  const [body, sig] = token.split('.');
+  if (!body || !sig) return null;
+  const expected = crypto.createHmac('sha256', secret).update(body).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  const [driverId, exp] = Buffer.from(body, 'base64url').toString().split('|');
+  if (!driverId || !Number.isFinite(Number(exp)) || Number(exp) < Date.now()) return null;
+  return driverId;
+}

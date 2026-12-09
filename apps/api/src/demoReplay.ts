@@ -49,7 +49,11 @@ function computeHeadingDeg(lat1: number, lon1: number, lat2: number, lon2: numbe
  * demo driver (see DEMO_REPLAY_DRIVERS in store.ts) bound to a verified
  * step-free vehicle; other cities get one registered on first run and reused.
  */
-async function ensureDemoDriver(cityId: string, routeId: string): Promise<string> {
+async function ensureDemoDriver(
+  cityId: string,
+  routeId: string,
+): Promise<{ driverId: string; pin: string }> {
+  const seededPin = process.env.DEMO_DRIVER_PIN ?? '1234';
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (ADMIN_TOKEN) headers['x-admin-token'] = ADMIN_TOKEN;
   const seededId = DEMO_REPLAY_DRIVERS[cityId];
@@ -62,10 +66,10 @@ async function ensureDemoDriver(cityId: string, routeId: string): Promise<string
     const existing = body.drivers?.find(
       (d) => d.active && (d.driverId === seededId || d.name === DEMO_DRIVER_NAME),
     );
-    if (existing) return existing.driverId;
+    if (existing) return { driverId: existing.driverId, pin: seededPin };
   } else if (seededId) {
     // Admin list needs auth in strict mode; seeded drivers exist regardless.
-    return seededId;
+    return { driverId: seededId, pin: seededPin };
   }
 
   const regRes = await fetch(`${API_URL}/v1/admin/drivers`, {
@@ -84,8 +88,8 @@ async function ensureDemoDriver(cityId: string, routeId: string): Promise<string
     );
     process.exit(1);
   }
-  const created = (await regRes.json()) as { driver: { driverId: string } };
-  return created.driver.driverId;
+  const created = (await regRes.json()) as { driver: { driverId: string; pin?: string } };
+  return { driverId: created.driver.driverId, pin: created.driver.pin ?? seededPin };
 }
 
 async function runReplay() {
@@ -115,7 +119,18 @@ async function runReplay() {
     process.exit(1);
   }
 
-  const driverId = await ensureDemoDriver(cityId, route.id);
+  const demoDriver = await ensureDemoDriver(cityId, route.id);
+  const driverId = demoDriver.driverId;
+  const loginRes = await fetch(`${API_URL}/v1/drivers/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ driverId, pin: demoDriver.pin }),
+  });
+  if (!loginRes.ok) {
+    console.error(`[demo:replay] Driver sign-in failed (HTTP ${loginRes.status}). Set DEMO_DRIVER_PIN.`);
+    process.exit(1);
+  }
+  const sessionToken = ((await loginRes.json()) as { sessionToken?: string }).sessionToken ?? '';
   const waypoints: Array<{ lat: number; lon: number; label: string }> = [];
   for (let i = 0; i < corridorStops.length - 1; i += 1) {
     waypoints.push(...interpolateCoords(corridorStops[i], corridorStops[i + 1], 4));
@@ -133,7 +148,7 @@ async function runReplay() {
 
       const res = await fetch(`${API_URL}/v1/drivers/position`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionToken}` },
         body: JSON.stringify({
           driverId,
           cityId,

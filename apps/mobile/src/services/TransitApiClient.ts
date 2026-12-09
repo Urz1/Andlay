@@ -356,6 +356,19 @@ export interface DriverVehicleInfo {
   accessibilitySource: 'verified' | 'operator_declared' | 'unknown';
 }
 
+// Driver session token from the last sign-in; sent as a bearer token on driver-only calls.
+let driverSessionToken: string | null = null;
+
+export function clearDriverSession(): void {
+  driverSessionToken = null;
+}
+
+function driverHeaders(): Record<string, string> {
+  return driverSessionToken
+    ? { 'Content-Type': 'application/json', Authorization: `Bearer ${driverSessionToken}` }
+    : { 'Content-Type': 'application/json' };
+}
+
 export async function loginBusDriver(
   driverId: string,
   pin: string,
@@ -369,9 +382,11 @@ export async function loginBusDriver(
     const body = (await res.json().catch(() => ({}))) as {
       driver?: RegisteredDriver;
       vehicle?: DriverVehicleInfo | null;
+      sessionToken?: string;
       error?: string;
     };
     if (res.ok && body.driver) {
+      driverSessionToken = body.sessionToken ?? null;
       return { driver: body.driver, vehicle: body.vehicle ?? null };
     }
     return { error: body.error ?? 'Invalid Driver ID or PIN' };
@@ -386,7 +401,7 @@ export async function postDriverPosition(
   try {
     const res = await fetch(`${API_BASE_URL}/v1/drivers/position`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: driverHeaders(),
       body: JSON.stringify(update),
     });
     if (res.ok) {
@@ -851,7 +866,7 @@ export async function acknowledgeBoardingRequest(
   try {
     const res = await fetch(`${API_BASE_URL}/v1/drivers/boarding-requests/${encodeURIComponent(id)}/ack`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: driverHeaders(),
       body: JSON.stringify({ driverId, pin }),
     });
     if (res.ok) return ((await res.json()) as { request?: DriverBoardingRequest }).request ?? null;

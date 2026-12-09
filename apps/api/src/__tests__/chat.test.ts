@@ -3,6 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { installDriverAuth } from './driverAuth.js';
+
+installDriverAuth();
 import type { AddressInfo } from 'node:net';
 import { OllamaPool } from '../agent/ollamaPool.js';
 import { createAppServer } from '../app.js';
@@ -248,7 +251,7 @@ test('agent tool endpoint lists shared tools, enforces tenant isolation, and rep
 
 test('wheelchair boarding request round trip: request, duplicate guard, driver ack, rider cancel', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'im-boarding-'));
-  const server = createAppServer({ dataFilePath: path.join(tmpDir, 'state.json'), adminJwtSecret: 'boarding-test-secret-key' });
+  const server = createAppServer({ dataFilePath: path.join(tmpDir, 'state.json') });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = async (method: string, p: string, body?: unknown) => {
@@ -300,7 +303,7 @@ test('wheelchair boarding request round trip: request, duplicate guard, driver a
 
 test('driver cannot broadcast a route that does not exist or is not assigned to them', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'im-route-'));
-  const server = createAppServer({ dataFilePath: path.join(tmpDir, 'state.json'), adminJwtSecret: 'route-test-secret-key' });
+  const server = createAppServer({ dataFilePath: path.join(tmpDir, 'state.json') });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const post = async (p: string, body: unknown) => {
@@ -324,6 +327,51 @@ test('driver cannot broadcast a route that does not exist or is not assigned to 
     if (otherRoute) {
       assert.equal((await post('/v1/drivers/position', { ...pos, routeId: otherRoute.id })).status, 403);
     }
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('driver position and acknowledge require a signed driver session', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'im-driver-auth-'));
+  const server = createAppServer({ dataFilePath: path.join(tmpDir, 'state.json'), adminJwtSecret: 'driver-auth-secret-key' });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const post = async (p: string, body: unknown, token?: string) => {
+    const res = await fetch(`${base}${p}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  const pos = {
+    driverId: 'DEMO-ADDIS-01', cityId: 'addis-piassa-corridor', routeId: 'sheger-piassa-yeka-abado',
+    routeCode: 'SH-YA', lat: 9.03, lon: 38.75,
+  };
+  try {
+    assert.equal((await post('/v1/drivers/position', pos)).status, 401, 'no token');
+    assert.equal((await post('/v1/drivers/position', pos, 'forged.token')).status, 401, 'forged token');
+
+    assert.equal((await post('/v1/drivers/login', { driverId: 'DEMO-ADDIS-01', pin: '0000' })).status, 401);
+    const login = await post('/v1/drivers/login', { driverId: 'DEMO-ADDIS-01', pin: '1234' });
+    const token = login.body.sessionToken as string;
+    assert.ok(token);
+    assert.equal((await post('/v1/drivers/position', pos, token)).status, 200);
+
+    // A token for one driver cannot move another driver's bus.
+    const other = await post('/v1/drivers/login', { driverId: 'DEMO-PDX-01', pin: '1234' });
+    assert.equal((await post('/v1/drivers/position', pos, other.body.sessionToken)).status, 401);
+
+    // The token alone acknowledges a request; no PIN needs to be re-sent.
+    const req = await post('/v1/drivers/boarding-request', {
+      cityId: pos.cityId, stopId: 's1', stopName: 'Piassa', driverId: 'DEMO-ADDIS-01',
+    });
+    const ack = await post(`/v1/drivers/boarding-requests/${req.body.request.id}/ack`, {}, token);
+    assert.equal(ack.status, 200);
+    assert.equal(ack.body.request.acknowledgedBy, 'DEMO-ADDIS-01');
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));

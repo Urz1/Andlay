@@ -4,6 +4,9 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import readline from 'node:readline';
 import test from 'node:test';
+import { installDriverAuth } from './driverAuth.js';
+
+installDriverAuth();
 import { fileURLToPath } from 'node:url';
 import { createAppServer } from '../app.js';
 import { AGENT_TOOL_DEFINITIONS } from '../agent/tools/index.js';
