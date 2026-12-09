@@ -85,8 +85,43 @@ export function getAccessibilityRoutineConfig(
   profiles: AccessibilityProfile[],
   city?: Partial<CityConfig>,
 ): AccessibilityRoutineConfig {
+  const config = getBaseRoutineConfig(profiles, city);
+  // Step-free is a hard safety requirement, not an interaction style: when a rider combines it
+  // with another profile (e.g. blind + wheelchair), keep that profile's input/alert style but
+  // never lose step-free routing, boarding lead time or large touch targets.
+  if (profiles.includes('step_free') && config.primaryProfile !== 'step_free') {
+    return {
+      ...config,
+      routingPreference: 'accessibility',
+      boardingLeadTimeMultiplier: Math.max(config.boardingLeadTimeMultiplier, 1.5),
+      minTouchTargetDp: Math.max(config.minTouchTargetDp, 56),
+    };
+  }
+  return config;
+}
+
+/**
+ * The profile that decides how the app talks to the rider. Step-free never takes this role
+ * when it is combined with another profile; it is applied as an overlay instead.
+ */
+export function resolvePrimaryProfile(profiles: AccessibilityProfile[]): AccessibilityProfile {
+  return profiles.find((p) => p !== 'step_free') ?? profiles[0] ?? 'voice_first';
+}
+
+/**
+ * The single profile to hand to tools that take one profile (routing, fleet filtering).
+ * Step-free wins whenever it is active so a wheelchair rider is never shown an unusable bus.
+ */
+export function resolveToolProfile(profiles: AccessibilityProfile[]): AccessibilityProfile {
+  return profiles.includes('step_free') ? 'step_free' : resolvePrimaryProfile(profiles);
+}
+
+function getBaseRoutineConfig(
+  profiles: AccessibilityProfile[],
+  city?: Partial<CityConfig>,
+): AccessibilityRoutineConfig {
   const distanceUnit = resolveCityDistanceUnit(city);
-  const primary = profiles[0] ?? 'voice_first';
+  const primary = resolvePrimaryProfile(profiles);
 
   if (primary === 'visual_haptic') {
     return {

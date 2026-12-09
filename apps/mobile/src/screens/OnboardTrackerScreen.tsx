@@ -6,6 +6,7 @@ import {
   haversineMeters,
   type LiveBusMarker,
   type TransitStop,
+  resolveToolProfile,
 } from '@inclusive-mobility/shared';
 import { JourneyMapCard } from '../components/JourneyMapCard';
 import { ShowDriverCardModal } from '../components/ShowDriverCardModal';
@@ -211,7 +212,7 @@ export function OnboardTrackerScreen() {
     const unsubscribe = subscribeRiderApproachStream({
       cityId: cityPack.city.id,
       stopId: targetStop?.id,
-      profile: profiles[0],
+      profile: resolveToolProfile(profiles),
       connectTimeoutMs: 6000,
       onDriverPosition: (marker) => {
         if (!active) return;

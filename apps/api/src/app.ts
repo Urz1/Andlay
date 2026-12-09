@@ -39,6 +39,7 @@ import {
   type LiveBusMarker,
   type RegisteredDriver,
   type RegisteredVehicle,
+  resolveToolProfile,
 } from '@inclusive-mobility/shared';
 import {
   canPerformAdminAction,
@@ -2150,7 +2151,7 @@ export function createAppServer(options: AppServerOptions = {}) {
         pool: options.assistantPool,
         toolCtx: buildAgentToolCtx({
           tenantCityId: cityId,
-          defaultProfile: profiles[0],
+          defaultProfile: resolveToolProfile(profiles),
           etasByCity: new Map([[cityId, etas]]),
           ...(hasGps ? { rider: { lat: body.lat!, lon: body.lon! } } : {}),
         }),

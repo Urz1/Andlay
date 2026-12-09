@@ -7,6 +7,8 @@ import {
   type AccessibilityProfile,
   type AgentActionResponse,
   type CityPack,
+  resolvePrimaryProfile,
+  resolveToolProfile,
 } from '@inclusive-mobility/shared';
 import { defaultOllamaPool, type OllamaMessage, type OllamaPool } from './ollamaPool.js';
 import { buildOpenClawSystemPrompt } from './prompts.js';
@@ -240,7 +242,7 @@ export async function runOpenClawAgentLoop(params: {
   const toolCtx: ToolExecutionContext = {
     ...params.toolCtx,
     tenantCityId: params.toolCtx.tenantCityId ?? pack.city.id,
-    defaultProfile: params.toolCtx.defaultProfile ?? profiles[0] ?? 'voice_first',
+    defaultProfile: params.toolCtx.defaultProfile ?? resolveToolProfile(profiles),
   };
   const pool = params.pool ?? defaultOllamaPool;
   const budgetMs = params.budgetMs ?? EXECUTOR_BUDGET_MS;
@@ -257,7 +259,7 @@ export async function runOpenClawAgentLoop(params: {
   let turnsUsed = 0;
   let dedupShortCircuited = false;
 
-  const activeProfile: AccessibilityProfile = profiles[0] ?? 'voice_first';
+  const activeProfile: AccessibilityProfile = resolvePrimaryProfile(profiles);
   const traceCtx = createTraceContext();
   let lastOllamaNodeId = 'none';
   let fallbackReason = 'none';

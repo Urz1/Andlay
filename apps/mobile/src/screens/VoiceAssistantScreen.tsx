@@ -92,6 +92,7 @@ export function VoiceAssistantScreen({
   const {
     cityPack,
     profiles,
+    userCoords,
     routineConfig,
     etas,
     t,
@@ -450,11 +451,13 @@ export function VoiceAssistantScreen({
       const refStop =
         plan.stops.find((s) => s.lat !== null && s.lon !== null) ??
         cityPack.stops.find((s) => s.lat !== null && s.lon !== null);
+      // The rider's own GPS is the origin when we have it; otherwise fall back to the stop.
       liveBuses = await fetchLiveDrivers(
         cityPack.city.id,
-        refStop && refStop.lat !== null && refStop.lon !== null
-          ? { lat: refStop.lat, lon: refStop.lon }
-          : undefined,
+        userCoords ??
+          (refStop && refStop.lat !== null && refStop.lon !== null
+            ? { lat: refStop.lat, lon: refStop.lon }
+            : undefined),
       );
       const assessment = assessRouteAndFleet({
         pack: cityPack,
@@ -478,11 +481,13 @@ export function VoiceAssistantScreen({
         limit: 4,
       });
       const refStop = cityPack.stops.find((s) => s.lat !== null && s.lon !== null);
+      // The rider's own GPS is the origin when we have it; otherwise fall back to the stop.
       liveBuses = await fetchLiveDrivers(
         cityPack.city.id,
-        refStop && refStop.lat !== null && refStop.lon !== null
-          ? { lat: refStop.lat, lon: refStop.lon }
-          : undefined,
+        userCoords ??
+          (refStop && refStop.lat !== null && refStop.lon !== null
+            ? { lat: refStop.lat, lon: refStop.lon }
+            : undefined),
       );
       const liveSummary = buildLiveDriverSummary(liveBuses);
 
