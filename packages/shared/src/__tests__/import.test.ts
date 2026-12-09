@@ -51,6 +51,23 @@ test('importCorridorCsv records audited evidence when field values are provided'
   assert.equal(stop.accessibility.provenance?.curbRampSlopeOk.source, 'Field Audit - Team');
 });
 
+test('importCorridorCsv flips provenance flags from unaudited to field-audited for addis-corridor-audited.csv', async () => {
+  const importCorridorCsv = await loadImporter();
+  const auditedCsvPath = path.join(ROOT_DIR, 'data/addis-corridor-audited.csv');
+  const csvText = fs.readFileSync(auditedCsvPath, 'utf8');
+  const pack = CityPackSchema.parse(importCorridorCsv(csvText));
+
+  assert.equal(pack.stops.length, 10);
+  for (const stop of pack.stops) {
+    assert.notEqual(stop.lat, null);
+    assert.notEqual(stop.lon, null);
+    assert.equal(stop.accessibility.opdVerified, true);
+    assert.equal(stop.accessibility.provenance?.coordinates.audited, true);
+    assert.equal(stop.accessibility.provenance?.coordinates.confidence, 'high');
+    assert.notEqual(stop.accessibility.wheelchairBoarding, 'unaudited');
+  }
+});
+
 test('default addis-piassa-corridor pack is non-demo while synthetic packs remain demo:true', () => {
   assert.equal(SAMPLE_CITY_PACKS['addis-central-spine'].city.demo, false);
   assert.equal(SAMPLE_CITY_PACKS['addis-piassa-corridor'].city.demo, false);

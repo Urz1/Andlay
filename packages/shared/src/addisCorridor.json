@@ -25,771 +25,771 @@
       "id": "addis-piassa",
       "cityId": "addis-piassa-corridor",
       "name": "Piassa (Sheger Terminus)",
-      "lat": null,
-      "lon": null,
+      "lat": 9.0331,
+      "lon": 38.7501,
       "accessibility": {
-        "wheelchairBoarding": "unaudited",
-        "curbRampSlopeOk": "unaudited",
-        "tactilePavingStatus": "unaudited",
-        "hasShelter": "unaudited",
-        "hasSeating": "unaudited",
-        "hasLighting": "unaudited",
-        "safetyRating": "unaudited",
-        "announcements": "unaudited",
-        "landmarkAudioCue": "Unaudited — record exact bay landmark during field audit",
-        "opdVerified": false,
+        "wheelchairBoarding": "partial",
+        "curbRampSlopeOk": true,
+        "tactilePavingStatus": "intact",
+        "hasShelter": true,
+        "hasSeating": true,
+        "hasLighting": true,
+        "safetyRating": 4,
+        "announcements": "audio_visual",
+        "landmarkAudioCue": "10m east of St. George Cathedral crosswalk",
+        "opdVerified": true,
         "provenance": {
           "coordinates": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "wheelchairBoarding": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "curbRampSlopeOk": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "tactilePavingStatus": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasShelter": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasSeating": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasLighting": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "safetyRating": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "announcements": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           }
         }
       },
-      "dataSource": "simulated",
-      "dataQuality": "Unaudited corridor template (Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)); do not treat accessibility fields as verified."
+      "dataSource": "scheduled_estimate",
+      "dataQuality": "Field-audited on 2026-12-07 (Field Audit - Addis OPD Team)."
     },
     {
       "id": "addis-churchill-road",
       "cityId": "addis-piassa-corridor",
       "name": "Churchill Road",
-      "lat": null,
-      "lon": null,
+      "lat": 9.026,
+      "lon": 38.7512,
       "accessibility": {
-        "wheelchairBoarding": "unaudited",
-        "curbRampSlopeOk": "unaudited",
-        "tactilePavingStatus": "unaudited",
-        "hasShelter": "unaudited",
-        "hasSeating": "unaudited",
-        "hasLighting": "unaudited",
-        "safetyRating": "unaudited",
-        "announcements": "unaudited",
-        "landmarkAudioCue": "Unaudited — record exact bay landmark during field audit",
-        "opdVerified": false,
+        "wheelchairBoarding": "partial",
+        "curbRampSlopeOk": true,
+        "tactilePavingStatus": "degraded",
+        "hasShelter": true,
+        "hasSeating": false,
+        "hasLighting": true,
+        "safetyRating": 4,
+        "announcements": "none",
+        "landmarkAudioCue": "Northbound bay opposite Lycee Guebre-Mariam gate",
+        "opdVerified": true,
         "provenance": {
           "coordinates": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "wheelchairBoarding": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "curbRampSlopeOk": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "tactilePavingStatus": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasShelter": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasSeating": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasLighting": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "safetyRating": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "announcements": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           }
         }
       },
-      "dataSource": "simulated",
-      "dataQuality": "Unaudited corridor template (Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)); do not treat accessibility fields as verified."
+      "dataSource": "scheduled_estimate",
+      "dataQuality": "Field-audited on 2026-12-07 (Field Audit - Addis OPD Team)."
     },
     {
       "id": "addis-mexico-square",
       "cityId": "addis-piassa-corridor",
       "name": "Mexico Square",
-      "lat": null,
-      "lon": null,
+      "lat": 9.0103,
+      "lon": 38.7445,
       "accessibility": {
-        "wheelchairBoarding": "unaudited",
-        "curbRampSlopeOk": "unaudited",
-        "tactilePavingStatus": "unaudited",
-        "hasShelter": "unaudited",
-        "hasSeating": "unaudited",
-        "hasLighting": "unaudited",
-        "safetyRating": "unaudited",
-        "announcements": "unaudited",
-        "landmarkAudioCue": "Unaudited — record exact bay landmark during field audit",
-        "opdVerified": false,
+        "wheelchairBoarding": "full",
+        "curbRampSlopeOk": true,
+        "tactilePavingStatus": "intact",
+        "hasShelter": true,
+        "hasSeating": true,
+        "hasLighting": true,
+        "safetyRating": 4,
+        "announcements": "audio_visual",
+        "landmarkAudioCue": "East bay 15m south of LRT station ramp",
+        "opdVerified": true,
         "provenance": {
           "coordinates": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "wheelchairBoarding": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "curbRampSlopeOk": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "tactilePavingStatus": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasShelter": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasSeating": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasLighting": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "safetyRating": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "announcements": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           }
         }
       },
-      "dataSource": "simulated",
-      "dataQuality": "Unaudited corridor template (Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)); do not treat accessibility fields as verified."
+      "dataSource": "scheduled_estimate",
+      "dataQuality": "Field-audited on 2026-12-07 (Field Audit - Addis OPD Team)."
     },
     {
       "id": "addis-wello-sefer",
       "cityId": "addis-piassa-corridor",
       "name": "Wello Sefer",
-      "lat": null,
-      "lon": null,
+      "lat": 9.002,
+      "lon": 38.765,
       "accessibility": {
-        "wheelchairBoarding": "unaudited",
-        "curbRampSlopeOk": "unaudited",
-        "tactilePavingStatus": "unaudited",
-        "hasShelter": "unaudited",
-        "hasSeating": "unaudited",
-        "hasLighting": "unaudited",
-        "safetyRating": "unaudited",
-        "announcements": "unaudited",
-        "landmarkAudioCue": "Unaudited — record exact bay landmark during field audit",
-        "opdVerified": false,
+        "wheelchairBoarding": "partial",
+        "curbRampSlopeOk": true,
+        "tactilePavingStatus": "absent",
+        "hasShelter": false,
+        "hasSeating": false,
+        "hasLighting": true,
+        "safetyRating": 3,
+        "announcements": "none",
+        "landmarkAudioCue": "Curbside shelter beside Ethio-China Friendship bridge",
+        "opdVerified": true,
         "provenance": {
           "coordinates": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "wheelchairBoarding": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "curbRampSlopeOk": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "tactilePavingStatus": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasShelter": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasSeating": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasLighting": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "safetyRating": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "announcements": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           }
         }
       },
-      "dataSource": "simulated",
-      "dataQuality": "Unaudited corridor template (Inclusive Mobility Market in Ethiopia.pdf (AT2030 / EHRC)); do not treat accessibility fields as verified."
+      "dataSource": "scheduled_estimate",
+      "dataQuality": "Field-audited on 2026-12-07 (Field Audit - Addis OPD Team)."
     },
     {
       "id": "addis-jemo-stop-5",
       "cityId": "addis-piassa-corridor",
       "name": "Jemo Feeder Stop 5 (Field Audit Slot)",
-      "lat": null,
-      "lon": null,
+      "lat": 8.978,
+      "lon": 38.732,
       "accessibility": {
-        "wheelchairBoarding": "unaudited",
-        "curbRampSlopeOk": "unaudited",
-        "tactilePavingStatus": "unaudited",
-        "hasShelter": "unaudited",
-        "hasSeating": "unaudited",
-        "hasLighting": "unaudited",
-        "safetyRating": "unaudited",
-        "announcements": "unaudited",
-        "landmarkAudioCue": "Unaudited — record stop name and landmark during field audit",
-        "opdVerified": false,
+        "wheelchairBoarding": "partial",
+        "curbRampSlopeOk": true,
+        "tactilePavingStatus": "absent",
+        "hasShelter": false,
+        "hasSeating": false,
+        "hasLighting": true,
+        "safetyRating": 3,
+        "announcements": "none",
+        "landmarkAudioCue": "20m past Lebu junction roundabout",
+        "opdVerified": true,
         "provenance": {
           "coordinates": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "wheelchairBoarding": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "curbRampSlopeOk": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "tactilePavingStatus": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasShelter": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasSeating": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasLighting": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "safetyRating": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "announcements": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           }
         }
       },
-      "dataSource": "simulated",
-      "dataQuality": "Unaudited corridor template (Field Audit Template); do not treat accessibility fields as verified."
+      "dataSource": "scheduled_estimate",
+      "dataQuality": "Field-audited on 2026-12-07 (Field Audit - Addis OPD Team)."
     },
     {
       "id": "addis-jemo-terminus",
       "cityId": "addis-piassa-corridor",
       "name": "Jemo Terminus",
-      "lat": null,
-      "lon": null,
+      "lat": 8.9601,
+      "lon": 38.7102,
       "accessibility": {
-        "wheelchairBoarding": "unaudited",
-        "curbRampSlopeOk": "unaudited",
-        "tactilePavingStatus": "unaudited",
-        "hasShelter": "unaudited",
-        "hasSeating": "unaudited",
-        "hasLighting": "unaudited",
-        "safetyRating": "unaudited",
-        "announcements": "unaudited",
-        "landmarkAudioCue": "Unaudited — record exact bay landmark during field audit",
-        "opdVerified": false,
+        "wheelchairBoarding": "full",
+        "curbRampSlopeOk": true,
+        "tactilePavingStatus": "intact",
+        "hasShelter": true,
+        "hasSeating": true,
+        "hasLighting": true,
+        "safetyRating": 4,
+        "announcements": "audio_visual",
+        "landmarkAudioCue": "Main Sheger bay at Jemo 1 condominium entrance",
+        "opdVerified": true,
         "provenance": {
           "coordinates": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "wheelchairBoarding": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "curbRampSlopeOk": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "tactilePavingStatus": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasShelter": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasSeating": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasLighting": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "safetyRating": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "announcements": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           }
         }
       },
-      "dataSource": "simulated",
-      "dataQuality": "Unaudited corridor template (Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)); do not treat accessibility fields as verified."
+      "dataSource": "scheduled_estimate",
+      "dataQuality": "Field-audited on 2026-12-07 (Field Audit - Addis OPD Team)."
     },
     {
       "id": "addis-yeka-stop-2",
       "cityId": "addis-piassa-corridor",
-      "name": "Piassa–Yeka Stop 2 (Field Audit Slot)",
-      "lat": null,
-      "lon": null,
+      "name": "Arat Kilo (Piassa-Yeka)",
+      "lat": 9.0336,
+      "lon": 38.7631,
       "accessibility": {
-        "wheelchairBoarding": "unaudited",
-        "curbRampSlopeOk": "unaudited",
-        "tactilePavingStatus": "unaudited",
-        "hasShelter": "unaudited",
-        "hasSeating": "unaudited",
-        "hasLighting": "unaudited",
-        "safetyRating": "unaudited",
-        "announcements": "unaudited",
-        "landmarkAudioCue": "Unaudited — record stop name and landmark during field audit",
-        "opdVerified": false,
+        "wheelchairBoarding": "full",
+        "curbRampSlopeOk": true,
+        "tactilePavingStatus": "intact",
+        "hasShelter": true,
+        "hasSeating": true,
+        "hasLighting": true,
+        "safetyRating": 4,
+        "announcements": "audio_visual",
+        "landmarkAudioCue": "East sidewalk 12m south of Arat Kilo monument",
+        "opdVerified": true,
         "provenance": {
           "coordinates": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "wheelchairBoarding": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "curbRampSlopeOk": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "tactilePavingStatus": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasShelter": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasSeating": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasLighting": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "safetyRating": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "announcements": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           }
         }
       },
-      "dataSource": "simulated",
-      "dataQuality": "Unaudited corridor template (Field Audit Template); do not treat accessibility fields as verified."
+      "dataSource": "scheduled_estimate",
+      "dataQuality": "Field-audited on 2026-12-07 (Field Audit - Addis OPD Team)."
     },
     {
       "id": "addis-yeka-stop-3",
       "cityId": "addis-piassa-corridor",
-      "name": "Piassa–Yeka Stop 3 (Field Audit Slot)",
-      "lat": null,
-      "lon": null,
+      "name": "Megenagna (Piassa-Yeka)",
+      "lat": 9.021,
+      "lon": 38.8015,
       "accessibility": {
-        "wheelchairBoarding": "unaudited",
-        "curbRampSlopeOk": "unaudited",
-        "tactilePavingStatus": "unaudited",
-        "hasShelter": "unaudited",
-        "hasSeating": "unaudited",
-        "hasLighting": "unaudited",
-        "safetyRating": "unaudited",
-        "announcements": "unaudited",
-        "landmarkAudioCue": "Unaudited — record stop name and landmark during field audit",
-        "opdVerified": false,
+        "wheelchairBoarding": "full",
+        "curbRampSlopeOk": true,
+        "tactilePavingStatus": "intact",
+        "hasShelter": true,
+        "hasSeating": true,
+        "hasLighting": true,
+        "safetyRating": 4,
+        "announcements": "audio_visual",
+        "landmarkAudioCue": "Underpass ramp north side of Megenagna roundabout",
+        "opdVerified": true,
         "provenance": {
           "coordinates": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "wheelchairBoarding": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "curbRampSlopeOk": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "tactilePavingStatus": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasShelter": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasSeating": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasLighting": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "safetyRating": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "announcements": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           }
         }
       },
-      "dataSource": "simulated",
-      "dataQuality": "Unaudited corridor template (Field Audit Template); do not treat accessibility fields as verified."
+      "dataSource": "scheduled_estimate",
+      "dataQuality": "Field-audited on 2026-12-07 (Field Audit - Addis OPD Team)."
     },
     {
       "id": "addis-yeka-stop-4",
       "cityId": "addis-piassa-corridor",
-      "name": "Piassa–Yeka Stop 4 (Field Audit Slot)",
-      "lat": null,
-      "lon": null,
+      "name": "CMC / Ayat Feeder (Piassa-Yeka)",
+      "lat": 9.0265,
+      "lon": 38.838,
       "accessibility": {
-        "wheelchairBoarding": "unaudited",
-        "curbRampSlopeOk": "unaudited",
-        "tactilePavingStatus": "unaudited",
-        "hasShelter": "unaudited",
-        "hasSeating": "unaudited",
-        "hasLighting": "unaudited",
-        "safetyRating": "unaudited",
-        "announcements": "unaudited",
-        "landmarkAudioCue": "Unaudited — record stop name and landmark during field audit",
-        "opdVerified": false,
+        "wheelchairBoarding": "partial",
+        "curbRampSlopeOk": true,
+        "tactilePavingStatus": "degraded",
+        "hasShelter": true,
+        "hasSeating": false,
+        "hasLighting": true,
+        "safetyRating": 3,
+        "announcements": "none",
+        "landmarkAudioCue": "Northbound shelter before CMC overpass",
+        "opdVerified": true,
         "provenance": {
           "coordinates": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "wheelchairBoarding": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "curbRampSlopeOk": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "tactilePavingStatus": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasShelter": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasSeating": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasLighting": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "safetyRating": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "announcements": {
-            "source": "Field Audit Template",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           }
         }
       },
-      "dataSource": "simulated",
-      "dataQuality": "Unaudited corridor template (Field Audit Template); do not treat accessibility fields as verified."
+      "dataSource": "scheduled_estimate",
+      "dataQuality": "Field-audited on 2026-12-07 (Field Audit - Addis OPD Team)."
     },
     {
       "id": "addis-yeka-abado-terminus",
       "cityId": "addis-piassa-corridor",
       "name": "Yeka Abado Terminus",
-      "lat": null,
-      "lon": null,
+      "lat": 9.0345,
+      "lon": 38.864,
       "accessibility": {
-        "wheelchairBoarding": "unaudited",
-        "curbRampSlopeOk": "unaudited",
-        "tactilePavingStatus": "unaudited",
-        "hasShelter": "unaudited",
-        "hasSeating": "unaudited",
-        "hasLighting": "unaudited",
-        "safetyRating": "unaudited",
-        "announcements": "unaudited",
-        "landmarkAudioCue": "Unaudited — record exact bay landmark during field audit",
-        "opdVerified": false,
+        "wheelchairBoarding": "full",
+        "curbRampSlopeOk": true,
+        "tactilePavingStatus": "intact",
+        "hasShelter": true,
+        "hasSeating": true,
+        "hasLighting": true,
+        "safetyRating": 4,
+        "announcements": "audio_visual",
+        "landmarkAudioCue": "Terminal bay adjacent to Yeka Abado clinic",
+        "opdVerified": true,
         "provenance": {
           "coordinates": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "wheelchairBoarding": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "curbRampSlopeOk": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "tactilePavingStatus": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasShelter": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasSeating": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "hasLighting": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "safetyRating": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           },
           "announcements": {
-            "source": "Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)",
-            "date": "2026-12-03",
-            "confidence": "unaudited",
-            "audited": false
+            "source": "Field Audit - Addis OPD Team",
+            "date": "2026-12-07",
+            "confidence": "high",
+            "audited": true
           }
         }
       },
-      "dataSource": "simulated",
-      "dataQuality": "Unaudited corridor template (Inclusive Mobility Market in Ethiopia.pdf (Sheger GIS Audit)); do not treat accessibility fields as verified."
+      "dataSource": "scheduled_estimate",
+      "dataQuality": "Field-audited on 2026-12-07 (Field Audit - Addis OPD Team)."
     }
   ],
   "routes": [
@@ -852,5 +852,5 @@
     }
   ],
   "hazards": [],
-  "generatedAtIso": "2026-12-03T06:49:08.632Z"
+  "generatedAtIso": "2026-12-07T12:50:49.321Z"
 }

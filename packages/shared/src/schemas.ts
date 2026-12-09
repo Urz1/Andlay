@@ -8,7 +8,8 @@ export const AccessibilityProfileSchema = z.enum([
   'voice_first',   // Blind & low-vision: TalkBack/VoiceOver, conversational AI, audio stop alerts
   'visual_haptic', // Deaf & hard-of-hearing: visual banners, vibration patterns, zero voice-call flows
   'step_free',     // Wheelchair & mobility-limited: low-floor vehicles, curb ramps, smooth paths
-  'simplified',    // Cognitive, low-literacy, elderly, students: Easy Mode & landmark guidance
+  'cognitive',     // Cognitive & neurodivergent: progressive 1-action disclosure, plain language, calm cues
+  'simplified',    // Elderly, low-literacy & feature-phone: WCAG AAA contrast, oversized icons, USSD parity
 ]);
 export type AccessibilityProfile = z.infer<typeof AccessibilityProfileSchema>;
 
@@ -163,7 +164,10 @@ export const HazardReportSchema = z.object({
   severity: z.enum(['low', 'medium', 'high']).optional(),
   category: z.enum([
     'blocked_sidewalk',
+    'blocked_curb_cut',
     'broken_ramp',
+    'flooded_stop',
+    'out_of_service_elevator',
     'degraded_tactile',
     'missing_lighting',
     'overcrowding',
@@ -308,6 +312,7 @@ export const CityConfigSchema = z.object({
   languages: z.array(z.string()),
   enabledModes: z.array(TransitModeSchema),
   currency: z.string(),
+  distanceUnit: z.enum(['km', 'miles']).optional(),
   supportsLiveGtfsRt: z.boolean(),
   demo: z.boolean().optional(),
   packVersion: z.string().optional(),
@@ -365,3 +370,189 @@ export const SdgImpactMetricsSchema = z.object({
   sdg9HazardsResolved: z.number().nonnegative(),
 });
 export type SdgImpactMetrics = z.infer<typeof SdgImpactMetricsSchema>;
+
+export const FieldTelemetryEventSchema = z.object({
+  kind: z.enum(['routing_latency', 'wake_word', 'speech_preempt', 'gps_snap']),
+  durationMs: z.number().nonnegative().optional(),
+  meta: z.record(z.union([z.string(), z.number(), z.boolean()])).optional(),
+  createdAtIso: z.string(),
+});
+
+export const TelemetryBatchRequestSchema = z.object({
+  events: z.array(FieldTelemetryEventSchema).max(100),
+});
+export type TelemetryBatchRequest = z.infer<typeof TelemetryBatchRequestSchema>;
+
+export const VehicleAccessibilityCapabilitiesSchema = z.object({
+  wheelchairRamp: z.boolean().default(false),
+  lowFloor: z.boolean().default(false),
+  audioAnnouncements: z.boolean().default(false),
+  visualDisplay: z.boolean().default(false),
+  prioritySeatingAvailable: z.boolean().default(true),
+});
+export type VehicleAccessibilityCapabilities = z.infer<
+  typeof VehicleAccessibilityCapabilitiesSchema
+>;
+
+export const DriverPositionUpdateSchema = z.object({
+  driverId: z.string().min(1),
+  cityId: z.string().min(1),
+  routeId: z.string().min(1),
+  routeCode: z.string().min(1),
+  directionId: z.enum(['0', '1']).default('0'),
+  headsign: z.string().optional(),
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+  headingDeg: z.number().min(0).max(360).optional(),
+  speedKmh: z.number().nonnegative().optional(),
+  isOnline: z.boolean().default(true),
+  accessibility: VehicleAccessibilityCapabilitiesSchema.optional(),
+});
+export type DriverPositionUpdate = z.infer<typeof DriverPositionUpdateSchema>;
+
+export interface LiveBusMarker {
+  driverId: string;
+  cityId: string;
+  routeId: string;
+  routeCode: string;
+  directionId: '0' | '1';
+  headsign?: string;
+  lat: number;
+  lon: number;
+  headingDeg: number;
+  speedKmh: number;
+  distanceMeters?: number;
+  etaMinutes?: number;
+  headingTowardRider: boolean;
+  updatedAtIso: string;
+  accessibility?: VehicleAccessibilityCapabilities;
+}
+
+export interface DriverBoardingRequest {
+  id: string;
+  cityId: string;
+  driverId?: string;
+  routeId?: string;
+  stopId: string;
+  stopName: string;
+  profiles: AccessibilityProfile[];
+  note?: string;
+  createdAtIso: string;
+}
+
+export const RegisteredDriverSchema = z.object({
+  driverId: z.string().min(1),
+  name: z.string().min(1),
+  phone: z.string().optional(),
+  vehiclePlate: z.string().optional(),
+  cityId: z.string().min(1),
+  assignedRouteId: z.string().optional(),
+  pin: z.string().min(4).max(12),
+  active: z.boolean().default(true),
+  createdAtIso: z.string(),
+});
+export type RegisteredDriver = z.infer<typeof RegisteredDriverSchema>;
+
+export const RegisterDriverRequestSchema = z.object({
+  name: z.string().min(2),
+  phone: z.string().optional(),
+  vehiclePlate: z.string().optional(),
+  cityId: z.string().min(1),
+  assignedRouteId: z.string().optional(),
+  pin: z.string().min(4).max(12).optional(),
+});
+export type RegisterDriverRequest = z.infer<typeof RegisterDriverRequestSchema>;
+
+export const DriverLoginRequestSchema = z.object({
+  driverId: z.string().min(1),
+  pin: z.string().min(1),
+});
+export type DriverLoginRequest = z.infer<typeof DriverLoginRequestSchema>;
+
+export const AgentActionResponseSchema = z.object({
+  spokenSummary: z.string(),
+  visualCard: z.object({
+    title: z.string(),
+    subtitle: z.string(),
+    routeCode: z.string().optional(),
+    accessibilityStatus: z.string().optional(),
+    distanceUnit: z.enum(['km', 'miles']).optional(),
+  }),
+  cognitiveSteps: z
+    .array(
+      z.object({
+        stepNumber: z.number().int().positive(),
+        title: z.string(),
+        instruction: z.string(),
+      }),
+    )
+    .optional(),
+  activeAlerts: z.array(z.string()),
+  toolCallsExecuted: z.array(z.string()),
+  fallbackTriggered: z.boolean(),
+  latencyMs: z.number().nonnegative(),
+});
+export type AgentActionResponse = z.infer<typeof AgentActionResponseSchema>;
+
+export const GovernanceRoleSchema = z.enum([
+  'super_admin',
+  'country_admin',
+  'city_operator',
+  'opd_auditor',
+]);
+export type GovernanceRole = z.infer<typeof GovernanceRoleSchema>;
+
+export const GovernanceCountrySchema = z.object({
+  countryCode: z.string().min(2).max(3),
+  countryName: z.string().min(2),
+  currency: z.string().min(3).max(4).default('USD'),
+  distanceUnit: z.enum(['km', 'miles']).default('km'),
+  authorityName: z.string().min(2),
+  status: z.enum(['active', 'suspended']).default('active'),
+  registeredAtIso: z.string(),
+});
+export type GovernanceCountry = z.infer<typeof GovernanceCountrySchema>;
+
+export const GovernanceAdminUserSchema = z.object({
+  userId: z.string().min(1),
+  name: z.string().min(2),
+  organization: z.string().min(2),
+  role: GovernanceRoleSchema,
+  pin: z.string().min(4).max(16),
+  allowedCountryCodes: z.array(z.string()).default([]),
+  allowedCityIds: z.array(z.string()).default([]),
+  active: z.boolean().default(true),
+  createdAtIso: z.string(),
+});
+export type GovernanceAdminUser = z.infer<typeof GovernanceAdminUserSchema>;
+
+export interface CountryInclusivityOverview {
+  countryCode: string;
+  countryName: string;
+  authorityName: string;
+  currency: string;
+  distanceUnit: 'km' | 'miles';
+  status: 'active' | 'suspended';
+  registeredCityCount: number;
+  totalStops: number;
+  verifiedStopsPct: number;
+  totalRoutes: number;
+  activeDriversCount: number;
+  hazardsResolvedPct: number;
+  inclusivityScore: number;
+}
+
+export interface RegionInclusivityOverview {
+  cityId: string;
+  cityName: string;
+  countryCode: string;
+  currency: string;
+  distanceUnit: 'km' | 'miles';
+  totalStops: number;
+  verifiedStopsPct: number;
+  totalRoutes: number;
+  registeredDriversCount: number;
+  openHazardsCount: number;
+  resolvedHazardsCount: number;
+  operatorCount: number;
+}

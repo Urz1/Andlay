@@ -75,3 +75,48 @@ export function getLanguageMeta(code: SupportedLanguage): LanguageMeta {
 }
 
 export const CORE_LANGUAGES = SUPPORTED_LANGUAGES.filter((l) => l.tier === 'core');
+
+const COUNTRY_LANGUAGE_MAP: Array<{ match: RegExp; codes: SupportedLanguage[] }> = [
+  { match: /rwanda|kigali/i, codes: ['en', 'rw', 'fr', 'sw'] },
+  { match: /kenya|nairobi|mombasa/i, codes: ['en', 'sw'] },
+  { match: /uganda|kampala/i, codes: ['en', 'lg', 'sw'] },
+  { match: /tanzania|dar es salaam|dodoma/i, codes: ['en', 'sw'] },
+  { match: /ethiopia|addis|dire dawa|hawassa|adama|mekelle|bahir dar/i, codes: ['en', 'am', 'om', 'ti', 'so'] },
+  { match: /somalia|mogadishu|hargeisa|djibouti/i, codes: ['en', 'so', 'ar', 'fr'] },
+  { match: /nigeria|lagos|abuja/i, codes: ['en', 'ha', 'yo', 'ig'] },
+  { match: /south africa|johannesburg|cape town|durban/i, codes: ['en', 'zu', 'xh', 'af'] },
+  { match: /egypt|cairo|morocco|tunisia|algeria|sudan|saudi|uae|jordan/i, codes: ['en', 'ar', 'fr'] },
+  { match: /france|paris|senegal|dakar|ivory coast|abidjan|cameroon|benin|togo|mali/i, codes: ['en', 'fr'] },
+  { match: /spain|mexico|colombia|argentina|peru|chile|madrid|bogota/i, codes: ['en', 'es'] },
+  { match: /brazil|portugal|angola|mozambique|sao paulo|lisbon/i, codes: ['en', 'pt'] },
+  { match: /india|delhi|mumbai|bangalore/i, codes: ['en', 'hi', 'ta', 'te', 'mr'] },
+  { match: /malawi|lilongwe|blantyre/i, codes: ['en', 'ny'] },
+];
+
+/**
+ * Returns the region-appropriate quick languages for the active city
+ * so non-Ethiopian cities (e.g. Kigali, Nairobi, Kampala) surface their own local languages first.
+ */
+export function getCityQuickLanguages(city?: {
+  id?: string;
+  name?: string;
+  country?: string;
+  defaultLanguage?: string;
+}): LanguageMeta[] {
+  const haystack = `${city?.id ?? ''} ${city?.name ?? ''} ${city?.country ?? ''}`;
+  const matched = COUNTRY_LANGUAGE_MAP.find((entry) => entry.match.test(haystack));
+  const codes: SupportedLanguage[] = matched
+    ? [...matched.codes]
+    : ['en', 'fr', 'sw', 'ar', 'es'];
+
+  if (city?.defaultLanguage) {
+    const def = city.defaultLanguage as SupportedLanguage;
+    if (!codes.includes(def) && SUPPORTED_LANGUAGES.some((l) => l.code === def)) {
+      codes.splice(1, 0, def);
+    }
+  }
+
+  return codes
+    .map((code) => getLanguageMeta(code))
+    .filter((item, idx, arr) => arr.findIndex((x) => x.code === item.code) === idx);
+}

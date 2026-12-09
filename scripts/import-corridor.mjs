@@ -66,7 +66,7 @@ export function importCorridorCsv(csvText) {
     const makeProv = (isSet) => ({
       source,
       date,
-      confidence: isSet ? confidence : 'unaudited',
+      confidence: isSet ? (confidence === 'unaudited' && audited ? 'high' : confidence) : 'unaudited',
       audited: isSet && audited,
     });
 

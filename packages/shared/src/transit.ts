@@ -369,6 +369,41 @@ export function haversineMeters(
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+/**
+ * Computes compass bearing in degrees [0, 360) from (lat1, lon1) to (lat2, lon2).
+ */
+export function computeBearingDeg(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const toDeg = (rad: number) => (rad * 180) / Math.PI;
+  const dLon = toRad(lon2 - lon1);
+  const y = Math.sin(dLon) * Math.cos(toRad(lat2));
+  const x =
+    Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+    Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+/**
+ * Returns true if a vehicle at (busLat, busLon) moving with headingDeg is
+ * oriented toward (targetLat, targetLon) within +/- 75 degrees.
+ */
+export function isHeadingTowardTarget(
+  busLat: number,
+  busLon: number,
+  headingDeg: number,
+  targetLat: number,
+  targetLon: number,
+): boolean {
+  const bearingToTarget = computeBearingDeg(busLat, busLon, targetLat, targetLon);
+  const diff = Math.abs(((headingDeg - bearingToTarget + 540) % 360) - 180);
+  return diff <= 75;
+}
+
 export interface NearbyStopResult {
   stop: TransitStop;
   distanceMeters: number;
@@ -888,13 +923,13 @@ export const JOURNEY_SCORING_WEIGHTS: Record<
     minutes: 0.8,
   },
   min_transfers: {
-    inaccessible: 1000,
-    unaudited: 40,
-    safety: 100,
+    inaccessible: 1500,
+    unaudited: 80,
+    safety: 350,
     fare: 1.0,
-    walkMeters: 0.05,
-    transfer: 200,
-    minutes: 0.8,
+    walkMeters: 0.08,
+    transfer: 300,
+    minutes: 0.4,
   },
   fastest: {
     inaccessible: 1000,
@@ -1076,7 +1111,12 @@ export function planAccessibleTrip(params: {
     }
   }
 
-  const weights = JOURNEY_SCORING_WEIGHTS[preference];
+  const effectivePreference: JourneyPreference =
+    preference === 'balanced' &&
+    (profiles.includes('cognitive') || profiles.includes('simplified'))
+      ? 'min_transfers'
+      : preference;
+  const weights = JOURNEY_SCORING_WEIGHTS[effectivePreference];
 
   const evaluateOption = (
     legs: JourneyLeg[],
