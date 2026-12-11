@@ -91,6 +91,17 @@ function indexExternalPacks(): {
   return { registry, packFiles };
 }
 
+export interface RiderAccount {
+  riderId: string;
+  name: string;
+  phone: string;
+  /** scrypt hash, hex. The password itself is never stored. */
+  passwordHash: string;
+  salt: string;
+  profiles: string[];
+  createdAtIso: string;
+}
+
 export interface PersistedApiState {
   cityPacks: Record<string, CityPack>;
   cityRegistry: Record<string, CityRegistryEntry>;
@@ -101,6 +112,7 @@ export interface PersistedApiState {
   vouchers: Voucher[];
   voucherLedger: VoucherLedgerEntry[];
   registeredDrivers: RegisteredDriver[];
+  riders: RiderAccount[];
   registeredCountries: GovernanceCountry[];
   adminUsers: GovernanceAdminUser[];
   subdivisions: GovernanceSubdivision[];
@@ -118,6 +130,7 @@ interface OperationalStateSnapshot {
   vouchers?: Voucher[];
   voucherLedger?: VoucherLedgerEntry[];
   registeredDrivers?: RegisteredDriver[];
+  riders?: RiderAccount[];
   registeredCountries?: GovernanceCountry[];
   adminUsers?: GovernanceAdminUser[];
   subdivisions?: GovernanceSubdivision[];
@@ -505,6 +518,7 @@ export function loadApiState(filePath?: string): PersistedApiState {
     vouchers: parsed?.vouchers ?? [],
     voucherLedger: parsed?.voucherLedger ?? [],
     registeredDrivers: mergeMissingById(parsed?.registeredDrivers, DEFAULT_DRIVERS, (d) => d.driverId),
+    riders: parsed?.riders ?? [],
     registeredCountries: mergeMissingById(
       parsed?.registeredCountries,
       DEFAULT_GOVERNANCE_COUNTRIES,
@@ -554,6 +568,7 @@ export function saveApiState(
     vouchers: state.vouchers,
     voucherLedger: state.voucherLedger,
     registeredDrivers: state.registeredDrivers,
+    riders: state.riders,
     registeredCountries: state.registeredCountries,
     adminUsers: state.adminUsers,
     subdivisions: state.subdivisions,

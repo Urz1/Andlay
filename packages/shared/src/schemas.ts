@@ -429,6 +429,8 @@ export interface LiveBusMarker {
   accessibility?: VehicleAccessibilityCapabilities;
   vehicleId?: string;
   vehiclePlate?: string;
+  /** First name of the signed-in driver, shown to riders. */
+  driverName?: string;
   /**
    * Where the accessibility claim comes from. Riders should only rely on
    * `verified` for step-free boarding; the others are displayed with a caveat.

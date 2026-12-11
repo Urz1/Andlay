@@ -73,7 +73,7 @@ import {
 } from './agent/tools/index.js';
 import { sanitizeAgentInput } from './agent/sanitizer.js';
 import { CentralPolicyStore } from './policyStore.js';
-import { getCityPack, loadApiState, saveApiState } from './store.js';
+import { getCityPack, loadApiState, saveApiState, type RiderAccount } from './store.js';
 import {
   createTraceContext,
   getRecentTelemetrySpans,
@@ -2667,6 +2667,122 @@ export function createAppServer(options: AppServerOptions = {}) {
       return;
     }
 
+    // ---- Rider accounts: optional sign-in for a personal, verified profile ----
+    const riderTokenSecret = `${driverTokenSecret}:rider`;
+    const hashRiderPassword = (password: string, salt: string): string =>
+      crypto.scryptSync(password, salt, 32).toString('hex');
+    const publicRider = (r: RiderAccount) => ({
+      riderId: r.riderId,
+      name: r.name,
+      phone: r.phone,
+      profiles: r.profiles,
+      createdAtIso: r.createdAtIso,
+    });
+    const riderFromRequest = (): RiderAccount | null => {
+      const id = verifyDriverToken(bearerOf(req), riderTokenSecret);
+      return id ? (state.riders.find((r) => r.riderId === id) ?? null) : null;
+    };
+    if (req.method === 'POST' && path === '/v1/riders/register') {
+      const body = (await readJsonBody(req)) as { name?: string; phone?: string; password?: string };
+      const name = (body.name ?? '').trim();
+      const phone = (body.phone ?? '').replace(/[\s-]/g, '');
+      const password = body.password ?? '';
+      if (name.length < 2 || name.length > 80) {
+        sendJson(res, 400, { error: 'Enter your name.' });
+        return;
+      }
+      if (!/^\+?\d{7,15}$/.test(phone)) {
+        sendJson(res, 400, { error: 'Enter a phone number with 7 to 15 digits.' });
+        return;
+      }
+      if (password.length < 6 || password.length > 100) {
+        sendJson(res, 400, { error: 'The password needs at least 6 characters.' });
+        return;
+      }
+      if (state.riders.some((r) => r.phone === phone)) {
+        sendJson(res, 409, { error: 'This phone number already has an account. Sign in instead.' });
+        return;
+      }
+      const salt = crypto.randomBytes(16).toString('hex');
+      const rider: RiderAccount = {
+        riderId: `RDR-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+        name,
+        phone,
+        passwordHash: hashRiderPassword(password, salt),
+        salt,
+        profiles: [],
+        createdAtIso: new Date().toISOString(),
+      };
+      state.riders.push(rider);
+      persist();
+      sendJson(res, 201, { rider: publicRider(rider), sessionToken: signDriverToken(rider.riderId, riderTokenSecret) });
+      return;
+    }
+    if (req.method === 'POST' && path === '/v1/riders/login') {
+      const body = (await readJsonBody(req)) as { phone?: string; password?: string };
+      const phone = (body.phone ?? '').replace(/[\s-]/g, '');
+      const rider = state.riders.find((r) => r.phone === phone);
+      const ok =
+        rider &&
+        crypto.timingSafeEqual(
+          Buffer.from(hashRiderPassword(body.password ?? '', rider.salt)),
+          Buffer.from(rider.passwordHash),
+        );
+      if (!rider || !ok) {
+        sendJson(res, 401, { error: 'Wrong phone number or password.' });
+        return;
+      }
+      sendJson(res, 200, { rider: publicRider(rider), sessionToken: signDriverToken(rider.riderId, riderTokenSecret) });
+      return;
+    }
+    if (path === '/v1/riders/me' && (req.method === 'GET' || req.method === 'PATCH')) {
+      const rider = riderFromRequest();
+      if (!rider) {
+        sendJson(res, 401, { error: 'Sign in again.' });
+        return;
+      }
+      if (req.method === 'PATCH') {
+        const body = (await readJsonBody(req)) as { name?: string; profiles?: string[] };
+        if (typeof body.name === 'string' && body.name.trim().length >= 2) rider.name = body.name.trim().slice(0, 80);
+        if (Array.isArray(body.profiles)) {
+          rider.profiles = body.profiles.filter((p) => typeof p === 'string').slice(0, 10);
+        }
+        persist();
+      }
+      sendJson(res, 200, { rider: publicRider(rider) });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/drivers/change-pin') {
+      const tokenDriver = verifyDriverToken(bearerOf(req), driverTokenSecret);
+      if (!tokenDriver) {
+        sendJson(res, 401, { error: 'Sign in again to change your PIN.' });
+        return;
+      }
+      const body = (await readJsonBody(req)) as { currentPin?: string; newPin?: string };
+      const currentPin = (body.currentPin ?? '').trim();
+      const newPin = (body.newPin ?? '').trim();
+      if (!/^\d{4,8}$/.test(newPin)) {
+        sendJson(res, 400, { error: 'The new PIN must be 4 to 8 digits.' });
+        return;
+      }
+      const driver = state.registeredDrivers.find(
+        (d) => d.driverId.toLowerCase() === tokenDriver.toLowerCase() && d.active,
+      );
+      if (!driver || driver.pin !== currentPin) {
+        sendJson(res, 403, { error: 'Your current PIN is not correct.' });
+        return;
+      }
+      if (newPin === currentPin) {
+        sendJson(res, 400, { error: 'Choose a PIN different from the current one.' });
+        return;
+      }
+      driver.pin = newPin;
+      persist();
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
     if (req.method === 'POST' && path === '/v1/drivers/position') {
       const body = await readJsonBody(req);
       const parsed = DriverPositionUpdateSchema.safeParse(body);
@@ -2750,6 +2866,8 @@ export function createAppServer(options: AppServerOptions = {}) {
             ? 'driver_declared'
             : 'unknown',
         ...(vehicle ? { vehicleId: vehicle.vehicleId, vehiclePlate: vehicle.plate } : {}),
+        // Riders see the first name only, so they know who to look for. Never the ID or PIN.
+        driverName: registered.name.trim().split(/\s+/)[0],
       };
       liveDrivers.set(canonicalId, marker);
       emitAdminEvent('driver_position', marker);
