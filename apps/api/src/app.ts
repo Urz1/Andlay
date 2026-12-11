@@ -83,6 +83,10 @@ import {
 
 export interface AppServerOptions {
   dataFilePath?: string;
+  /** Snapshot loaded from Postgres at startup (replaces reading the JSON file). */
+  initialSnapshot?: import('./store.js').OperationalStateSnapshot;
+  /** Called with the snapshot after every change (Postgres write-behind). */
+  onPersist?: (snapshot: import('./store.js').OperationalStateSnapshot) => void;
   adminToken?: string;
   adminJwtSecret?: string;
   adminPublicKeyPem?: string;
@@ -125,7 +129,7 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 }
 
 export function createAppServer(options: AppServerOptions = {}) {
-  const state = loadApiState(options.dataFilePath);
+  const state = loadApiState(options.dataFilePath, options.initialSnapshot);
   rehydrateRegisteredCities(state);
   const loginFailures = new Map<string, { count: number; firstAt: number }>();
   const noteLoginFailure = (key: string): void => {
@@ -366,7 +370,7 @@ export function createAppServer(options: AppServerOptions = {}) {
     string,
     { minutesAway: number; updatedAtMs: number }
   >();
-  const persist = () => saveApiState(state, options.dataFilePath);
+  const persist = () => saveApiState(state, options.dataFilePath, options.onPersist);
   const voiceStore = createVoiceProviderStore(
     options.dataFilePath ? `${options.dataFilePath}.voice-provider.json` : undefined,
   );

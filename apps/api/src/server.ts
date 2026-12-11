@@ -1,10 +1,34 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { createAppServer } from './app.js';
+import { createPgStore, pgUrlFromEnv } from './pgStore.js';
 
 const PORT = Number(process.env.PORT ?? 4000);
 const DATA_FILE =
   process.env.DATA_FILE ?? path.resolve(process.cwd(), 'data/state.json');
-const server = createAppServer({ dataFilePath: DATA_FILE });
+const pgUrl = pgUrlFromEnv();
+const pgStore = pgUrl ? await createPgStore(pgUrl) : undefined;
+if (pgStore) console.log('Andlay API storage: Postgres');
+let initialSnapshot = await pgStore?.load();
+if (pgStore && !initialSnapshot && fs.existsSync(DATA_FILE)) {
+  // First run on Postgres: import the existing JSON state once.
+  try {
+    initialSnapshot = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    pgStore.save(initialSnapshot as never);
+    console.log('Imported existing state file into Postgres');
+  } catch {
+    /* ignore corrupt file */
+  }
+}
+const server = createAppServer({
+  // With Postgres the JSON file is only a first-run import source and is not written.
+  dataFilePath: pgStore ? undefined : DATA_FILE,
+  initialSnapshot,
+  onPersist: pgStore ? (snap) => pgStore.save(snap) : undefined,
+});
+for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(sig, () => void (pgStore ? pgStore.close() : Promise.resolve()).finally(() => process.exit(0)));
+}
 
 server.listen(PORT, () => {
   console.log(`Andlay API listening on http://localhost:${PORT}`);

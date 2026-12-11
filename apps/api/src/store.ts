@@ -125,7 +125,7 @@ export interface PersistedApiState {
   vehicles: RegisteredVehicle[];
 }
 
-interface OperationalStateSnapshot {
+export interface OperationalStateSnapshot {
   stopAudits?: Record<string, Record<string, StopAccessibility>>;
   hazards?: HazardReport[];
   extraAccessibleTrips?: number;
@@ -487,7 +487,7 @@ export function getCityPack(state: PersistedApiState, cityId: string): CityPack 
   }
 }
 
-export function loadApiState(filePath?: string): PersistedApiState {
+export function loadApiState(filePath?: string, snapshot?: OperationalStateSnapshot): PersistedApiState {
   const basePacks = structuredClone(SAMPLE_CITY_PACKS);
   const { registry, packFiles } = indexExternalPacks();
   for (const pack of Object.values(basePacks)) {
@@ -495,8 +495,8 @@ export function loadApiState(filePath?: string): PersistedApiState {
     if (cc && !pack.city.countryCode) pack.city.countryCode = cc;
   }
 
-  let parsed: OperationalStateSnapshot | undefined;
-  if (filePath && fs.existsSync(filePath)) {
+  let parsed: OperationalStateSnapshot | undefined = snapshot;
+  if (!parsed && filePath && fs.existsSync(filePath)) {
     try {
       parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as OperationalStateSnapshot;
     } catch {
@@ -561,8 +561,9 @@ export function atomicWriteFileSync(filePath: string, content: string): void {
 export function saveApiState(
   state: PersistedApiState,
   filePath?: string,
+  sink?: (snapshot: OperationalStateSnapshot) => void,
 ): void {
-  if (!filePath) return;
+  if (!filePath && !sink) return;
   const operationalSnapshot: OperationalStateSnapshot = {
     stopAudits: state.stopAudits,
     hazards: state.hazards,
@@ -578,5 +579,6 @@ export function saveApiState(
     citySubdivisions: state.citySubdivisions,
     vehicles: state.vehicles,
   };
-  atomicWriteFileSync(filePath, JSON.stringify(operationalSnapshot, null, 2));
+  sink?.(operationalSnapshot);
+  if (filePath) atomicWriteFileSync(filePath, JSON.stringify(operationalSnapshot, null, 2));
 }
