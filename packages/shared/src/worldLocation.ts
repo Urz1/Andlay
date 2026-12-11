@@ -375,3 +375,10 @@ export function resolvePackCountryCode(pack: CityPack): string | undefined {
     ? detected.countryCode
     : undefined;
 }
+
+/** All countries the platform knows by name, sorted A–Z (for pickers). */
+export function listKnownCountries(): { countryCode: string; countryName: string }[] {
+  return COUNTRY_GEO_RULES.map((r) => ({ countryCode: r.countryCode, countryName: r.countryName })).sort((a, b) =>
+    a.countryName.localeCompare(b.countryName),
+  );
+}

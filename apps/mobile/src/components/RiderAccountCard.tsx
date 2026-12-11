@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   detectCountryFromCoords,
   getCountryInfoByCode,
+  listKnownCountries,
   type AccessibilityProfile,
 } from '@inclusive-mobility/shared';
 import { useAccessibility } from '../context/AccessibilityContext';
@@ -32,6 +33,8 @@ export function RiderAccountCard() {
   const [busy, setBusy] = useState(false);
   const [countryCode, setCountryCode] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [countryQuery, setCountryQuery] = useState('');
 
   useEffect(() => {
     void restoreRiderSession().then(setRider);
@@ -59,17 +62,18 @@ export function RiderAccountCard() {
 
   const pickPhoto = async () => {
     if (!rider) return;
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      setMessage({ ok: false, text: 'Allow photo access in Settings to add a picture.' });
+    let picked: ImagePicker.ImagePickerResult;
+    try {
+      picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.5,
+      });
+    } catch (e) {
+      setMessage({ ok: false, text: `Could not open your photos: ${e instanceof Error ? e.message : 'unknown error'}` });
       return;
     }
-    const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.5,
-    });
     if (picked.canceled || !picked.assets[0]) return;
     const dest = `${FileSystem.documentDirectory}rider-${rider.riderId}.jpg`;
     try {
@@ -197,20 +201,68 @@ export function RiderAccountCard() {
       )}
       {mode === 'register' && (
         <>
-          <TextInput
-            style={styles.input}
-            value={countryCode}
-            onChangeText={(t) => setCountryCode(t.replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, 2))}
-            placeholder="Country code (for example ET)"
-            placeholderTextColor={COLORS.textMuted}
-            autoCapitalize="characters"
-            maxLength={2}
-            accessibilityLabel="Country code"
-          />
+          <Pressable
+            style={[styles.input, styles.pickerRow]}
+            accessibilityRole="button"
+            accessibilityLabel={`Country: ${countryName ?? 'not chosen'}. Tap to change.`}
+            onPress={() => setPickerOpen((o) => !o)}
+          >
+            <Text style={{ fontSize: 18, color: countryName ? COLORS.text : COLORS.textMuted, flex: 1 }}>
+              {countryName ?? 'Choose your country'}
+            </Text>
+            <Ionicons name={pickerOpen ? 'chevron-up' : 'chevron-down'} size={22} color={COLORS.textSecondary} />
+          </Pressable>
+          {pickerOpen && (
+            <View style={{ gap: 4 }}>
+              <TextInput
+                style={styles.input}
+                value={countryQuery}
+                onChangeText={setCountryQuery}
+                placeholder="Search countries"
+                placeholderTextColor={COLORS.textMuted}
+                accessibilityLabel="Search countries"
+              />
+              {listKnownCountries()
+                .filter((c) => c.countryName.toLowerCase().includes(countryQuery.trim().toLowerCase()))
+                .slice(0, 8)
+                .map((c) => (
+                  <Pressable
+                    key={c.countryCode}
+                    style={styles.countryItem}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setCountryCode(c.countryCode);
+                      setPickerOpen(false);
+                      setCountryQuery('');
+                    }}
+                  >
+                    <Text style={{ fontSize: 18, color: COLORS.text }}>
+                      {c.countryName} ({c.countryCode})
+                    </Text>
+                  </Pressable>
+                ))}
+              <TextInput
+                style={styles.input}
+                value=""
+                onChangeText={(t) => {
+                  const cc = t.replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, 2);
+                  if (cc.length === 2) {
+                    setCountryCode(cc);
+                    setPickerOpen(false);
+                  }
+                }}
+                placeholder="Not listed? Type 2-letter code"
+                placeholderTextColor={COLORS.textMuted}
+                autoCapitalize="characters"
+                maxLength={2}
+                accessibilityLabel="Country code if not listed"
+              />
+            </View>
+          )}
           <Text style={styles.sub}>
             {countryName
-              ? `Country: ${countryName}. Your account counts toward this country.`
-              : 'Type your two-letter country code.'}
+              ? 'Suggested from your location. Change it any time.'
+              : `Country code ${countryCode || 'not set'}.`}
           </Text>
         </>
       )}
@@ -267,5 +319,7 @@ const styles = StyleSheet.create({
   primary: { minHeight: 56, borderRadius: 14, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACE.md },
   primaryText: { fontSize: 18, fontWeight: '800', color: COLORS.white },
   secondary: { minHeight: 56, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACE.md },
+  pickerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  countryItem: { minHeight: 48, justifyContent: 'center', paddingHorizontal: SPACE.md },
   secondaryText: { fontSize: 18, fontWeight: '700', color: COLORS.text },
 });

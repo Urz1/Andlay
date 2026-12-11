@@ -16,7 +16,6 @@ import {
   type HazardReport,
 } from '@inclusive-mobility/shared';
 import { useAccessibility } from '../context/AccessibilityContext';
-import { RiderAccountCard } from '../components/RiderAccountCard';
 import { ShowDriverCardModal } from '../components/ShowDriverCardModal';
 import { announceMultimodal } from '../services/SpeechService';
 import {
@@ -196,7 +195,6 @@ export function SafetyAndProfileScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <RiderAccountCard />
       {onOpenDriver && (
         <Pressable
           style={[styles.listRow, { minHeight: 56 }]}

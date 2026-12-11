@@ -24,6 +24,7 @@ import {
 import { DriverScreen } from './src/screens/DriverScreen';
 import { OnboardTrackerScreen } from './src/screens/OnboardTrackerScreen';
 import { RoutesScreen } from './src/screens/RoutesScreen';
+import { ProfileScreen } from './src/screens/ProfileScreen';
 import { SafetyAndProfileScreen } from './src/screens/SafetyAndProfileScreen';
 import { VoiceAssistantScreen } from './src/screens/VoiceAssistantScreen';
 import { announceMultimodal } from './src/services/SpeechService';
@@ -66,7 +67,12 @@ function MainShell() {
   useEffect(() => {
     if (driverLaunch.isDriver) setDriverMounted(true);
   }, [driverLaunch.isDriver]);
-  const [activeTab, setActiveTab] = useState<TabKey>('voice');
+  const [activeTab, setActiveTabRaw] = useState<TabKey>('voice');
+  const [profileOpen, setProfileOpen] = useState(false);
+  const setActiveTab = (t: TabKey) => {
+    setProfileOpen(false);
+    setActiveTabRaw(t);
+  };
   const [cityModalOpen, setCityModalOpen] = useState(false);
 
   useEffect(() => {
@@ -295,12 +301,12 @@ function MainShell() {
             {!driverLaunch.isDriver && (
             <Pressable
               style={[styles.wakePill, styles.iconBtn, { borderColor: COLORS.borderStrong }]}
-              onPress={() => setActiveTab('safety')}
+              onPress={() => setProfileOpen((o) => !o)}
               accessibilityRole="button"
-              accessibilityLabel="Help and accessibility settings"
-              accessibilityHint="Consistent Help access across all screens (WCAG 3.2.6)"
+              accessibilityLabel="Your profile"
+              accessibilityState={{ selected: profileOpen }}
             >
-              <Ionicons name="help-circle-outline" size={22} color={COLORS.primaryDark} />
+              <Ionicons name={profileOpen ? 'person' : 'person-outline'} size={22} color={COLORS.primaryDark} />
             </Pressable>
             )}
 
@@ -391,7 +397,9 @@ function MainShell() {
               <DriverScreen initialDriverId={driverLaunch.driverId} />
             </View>
           )}
-          {driverLaunch.isDriver ? null : (
+          {driverLaunch.isDriver ? null : profileOpen ? (
+            <ProfileScreen onOpenHelp={() => setActiveTab('safety')} />
+          ) : (
             <>
               {activeTab === 'voice' && (
                 <VoiceAssistantScreen
