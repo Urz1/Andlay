@@ -1,3 +1,7 @@
+import { Globe2, Flag, Building2, Bus, Languages, ShieldCheck, Phone, type LucideIcon } from 'lucide-react';
+const LEVEL_ICONS: LucideIcon[] = [Globe2, Flag, Building2, Bus];
+const FACT_ICONS: Record<string, LucideIcon> = { '5': ShieldCheck, '56': Languages, USSD: Phone };
+
 const LEVELS = [
   { name: 'UN', text: 'Sees everything.' },
   { name: 'Country', text: 'Runs its cities.' },
@@ -20,7 +24,10 @@ export function HowItsRun() {
         <ol className="levels">
           {LEVELS.map((l, i) => (
             <li key={l.name} className="level reveal" style={{ transitionDelay: `${i * 90}ms` }}>
-              <span className="level-node" aria-hidden="true">{i + 1}</span>
+              {(() => {
+                const Icon = LEVEL_ICONS[i];
+                return <Icon className="icon-md" aria-hidden="true" strokeWidth={2.25} />;
+              })()}
               <span className="level-name">{l.name}</span>
               <span className="level-text">{l.text}</span>
             </li>
@@ -29,6 +36,10 @@ export function HowItsRun() {
         <ul className="facts">
           {FACTS.map((f) => (
             <li key={f.big} className="reveal">
+              {(() => {
+                const Icon = FACT_ICONS[f.big];
+                return <Icon className="icon-lg" aria-hidden="true" strokeWidth={2} />;
+              })()}
               <strong>{f.big}</strong>
               <span>{f.label}</span>
             </li>

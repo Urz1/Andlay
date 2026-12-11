@@ -1,3 +1,4 @@
+import { Smartphone, BusFront } from 'lucide-react';
 import { TransitPattern } from './Backgrounds';
 import { ADMIN_LOGIN_URL } from './TopBar';
 // Store links are placeholders until the app is published.
@@ -24,7 +25,7 @@ export function GetApp() {
         </figure>
         <div className="paths">
           <div className="path">
-            <h3>I'm a rider</h3>
+            <h3><Smartphone className="icon-md" aria-hidden="true" strokeWidth={2.25} /> I'm a rider</h3>
             <p>Install. Say where you are going. Add an account if you want your access needs on every phone.</p>
             <div className="badges">
               <Badge store="App Store" line="Download on the" />
@@ -32,7 +33,7 @@ export function GetApp() {
             </div>
           </div>
           <div className="path">
-            <h3>I'm a driver</h3>
+            <h3><BusFront className="icon-md" aria-hidden="true" strokeWidth={2.25} /> I'm a driver</h3>
             <p>Your operator registers you. Sign in with your ID and PIN.</p>
             <div className="badges">
               <a className="btn-outline" href={ADMIN_LOGIN_URL}>Operator log in</a>

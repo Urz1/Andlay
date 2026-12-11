@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Ear, Eye, Accessibility, Brain, Smartphone, type LucideIcon } from 'lucide-react';
 import { Phone } from './Phone';
 import { TransitPattern } from './Backgrounds';
 
@@ -14,6 +15,8 @@ type Chapter = {
   points: string[];
   photo?: { src: string; alt: string; credit: string };
 };
+
+const AREA_ICON: Record<string, LucideIcon> = { voice: Ear, see: Eye, ramp: Accessibility, steps: Brain, any: Smartphone };
 
 const CHAPTERS: Chapter[] = [
   {
@@ -186,7 +189,13 @@ export function Journey() {
                 className={i === active ? 'chapter is-active' : 'chapter'}
                 ref={(el) => { refs.current[i] = el; }}
               >
-                <p className="kicker">{c.area}</p>
+                <p className="kicker">
+                  {(() => {
+                    const Icon = AREA_ICON[c.id];
+                    return Icon ? <Icon className="icon-sm" aria-hidden="true" strokeWidth={2.25} /> : null;
+                  })()}
+                  {c.area}
+                </p>
                 <h3>{c.title}</h3>
                 <p className="ch-body">{c.body}</p>
                 <p className="who">{c.who}</p>

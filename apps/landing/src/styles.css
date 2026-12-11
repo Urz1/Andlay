@@ -382,3 +382,9 @@ table, .num, dd { font-variant-numeric: tabular-nums; }
 
 .driver-head div { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
 .driver-head span { opacity: 0.85; }
+
+/* icons: one stroke set, flat, inherit text colour */
+.icon-sm { width: 20px; height: 20px; flex: none; vertical-align: -3px; margin-right: 8px; }
+.icon-md { width: 28px; height: 28px; flex: none; }
+.icon-lg { width: 44px; height: 44px; margin-bottom: 12px; display: block; }
+.path h3 { display: flex; align-items: center; gap: 12px; }
