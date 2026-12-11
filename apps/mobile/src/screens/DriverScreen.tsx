@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -23,6 +24,7 @@ import {
   type VehicleAccessibilityCapabilities,
 } from '@inclusive-mobility/shared';
 import { BrandLogo } from '../components/BrandLogo';
+import { pickAndSaveProfilePhoto, useProfilePhoto } from '../services/profilePhoto';
 import { JourneyMapCard } from '../components/JourneyMapCard';
 import { useAccessibility } from '../context/AccessibilityContext';
 import {
@@ -583,6 +585,8 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
     pendingSeen.current = pendingCount;
   }, [pendingCount]);
 
+  const driverPhoto = useProfilePhoto(signedDriver ? `driver:${signedDriver.driverId}` : null);
+  const [photoNote, setPhotoNote] = useState('');
   if (!signedDriver) {
     const field = {
       flexDirection: 'row' as const,
@@ -705,8 +709,12 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
       <>
           <View style={styles.heroCard}>
             <View style={styles.heroTop}>
-              <View style={styles.driverAvatar}>
-                <Ionicons name="bus" size={20} color={COLORS.white} />
+              <View style={[styles.driverAvatar, { overflow: 'hidden' }]}>
+                {driverPhoto ? (
+                  <Image source={{ uri: driverPhoto }} style={{ width: 40, height: 40 }} accessibilityIgnoresInvertColors />
+                ) : (
+                  <Ionicons name="bus" size={20} color={COLORS.white} />
+                )}
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.heroTitle}>{signedDriver.name}</Text>
@@ -1063,12 +1071,24 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
       <>
           <View style={styles.card}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACE.md }}>
-              <View style={[styles.driverAvatar, { width: 64, height: 64, borderRadius: 32 }]}>
-                <Ionicons name="person" size={30} color={COLORS.white} />
-              </View>
+              <Pressable
+                style={[styles.driverAvatar, { width: 64, height: 64, borderRadius: 32, overflow: 'hidden' }]}
+                accessibilityRole="button"
+                accessibilityLabel={driverPhoto ? 'Change your profile photo' : 'Add a profile photo'}
+                onPress={() =>
+                  void pickAndSaveProfilePhoto(`driver:${signedDriver.driverId}`).then((r) => setPhotoNote(r.message ?? ''))
+                }
+              >
+                {driverPhoto ? (
+                  <Image source={{ uri: driverPhoto }} style={{ width: 64, height: 64 }} accessibilityIgnoresInvertColors />
+                ) : (
+                  <Ionicons name="camera" size={28} color={COLORS.white} />
+                )}
+              </Pressable>
               <View style={{ flex: 1 }}>
                 <Text style={styles.heroTitle}>{signedDriver.name}</Text>
                 <Text style={styles.heroSub}>Driver {signedDriver.driverId}</Text>
+                {photoNote ? <Text style={styles.heroSub}>{photoNote}</Text> : null}
               </View>
             </View>
             <View style={{ gap: SPACE.sm }}>

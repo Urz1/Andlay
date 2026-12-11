@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as FileSystem from 'expo-file-system';
-import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import {
   detectCountryFromCoords,
@@ -21,6 +19,7 @@ import {
   type RiderAccountInfo,
 } from '../services/TransitApiClient';
 import { BrandLogo } from './BrandLogo';
+import { pickAndSaveProfilePhoto, setActiveRider, useProfilePhoto } from '../services/profilePhoto';
 import { uiString, type UiKey } from '@inclusive-mobility/shared';
 import { COLORS, RADIUS, SPACE } from '../theme/tokens';
 
@@ -36,7 +35,6 @@ export function RiderAccountCard() {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [countryCode, setCountryCode] = useState('');
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -58,54 +56,15 @@ export function RiderAccountCard() {
   const countryName = getCountryInfoByCode(countryCode)?.countryName;
 
   // The photo is optional and stays on this phone; it is never uploaded.
+  const photoUri = useProfilePhoto(rider ? `rider:${rider.riderId}` : null);
   useEffect(() => {
-    if (!rider) {
-      setPhotoUri(null);
-      return;
-    }
-    void AsyncStorage.getItem(`im_rider_photo_${rider.riderId}`).then(setPhotoUri);
+    setActiveRider(rider?.riderId ?? null);
   }, [rider]);
 
   const pickPhoto = async () => {
     if (!rider) return;
-    let picked: ImagePicker.ImagePickerResult | null = null;
-    const open = () =>
-      ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.5,
-      });
-    for (let attempt = 0; attempt < 2 && !picked; attempt++) {
-      try {
-        picked = await open();
-      } catch (e) {
-        const text = e instanceof Error ? e.message : '';
-        // The native picker registers itself a moment after a screen change; one retry covers it.
-        if (attempt === 0 && /unregistered ActivityResultLauncher/i.test(text)) {
-          await new Promise((r) => setTimeout(r, 700));
-          continue;
-        }
-        setMessage({
-          ok: false,
-          text: /unregistered ActivityResultLauncher/i.test(text)
-            ? 'The photo picker is not ready. Close Andlay completely and open it again, then try once more.'
-            : `Could not open your photos: ${text || 'unknown error'}`,
-        });
-        return;
-      }
-    }
-    if (!picked) return;
-    if (picked.canceled || !picked.assets[0]) return;
-    const dest = `${FileSystem.documentDirectory}rider-${rider.riderId}.jpg`;
-    try {
-      await FileSystem.copyAsync({ from: picked.assets[0].uri, to: dest });
-      await AsyncStorage.setItem(`im_rider_photo_${rider.riderId}`, dest);
-      setPhotoUri(`${dest}?t=${Date.now()}`);
-      setMessage({ ok: true, text: 'Photo added. It stays on this phone.' });
-    } catch {
-      setMessage({ ok: false, text: 'Could not save the photo.' });
-    }
+    const res = await pickAndSaveProfilePhoto(`rider:${rider.riderId}`);
+    if (res.message) setMessage({ ok: res.ok, text: res.message });
   };
 
   const submit = async () => {

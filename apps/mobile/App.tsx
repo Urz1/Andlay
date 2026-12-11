@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Image,
   Linking,
   Platform,
   StatusBar,
@@ -34,6 +35,8 @@ import {
   startWebWakeWordListener,
 } from './src/services/wakeWord';
 import { ensureLocationPermission } from './src/services/permissions';
+import { restoreRiderSession } from './src/services/TransitApiClient';
+import { setActiveRider, useActiveRiderPhoto } from './src/services/profilePhoto';
 import { WakeService } from './src/native/WakeService';
 import { COLORS, FONT, OVERLAY, RADIUS, SHADOW, SPACE } from './src/theme/tokens';
 
@@ -70,6 +73,10 @@ function MainShell() {
   }, [driverLaunch.isDriver]);
   const [activeTab, setActiveTabRaw] = useState<TabKey>('voice');
   const [profileOpen, setProfileOpen] = useState(false);
+  const riderPhoto = useActiveRiderPhoto();
+  useEffect(() => {
+    void restoreRiderSession().then((r) => setActiveRider(r?.riderId ?? null));
+  }, []);
   const setActiveTab = (t: TabKey) => {
     setProfileOpen(false);
     setActiveTabRaw(t);
@@ -305,7 +312,11 @@ function MainShell() {
               accessibilityLabel="Your profile"
               accessibilityState={{ selected: profileOpen }}
             >
-              <Ionicons name={profileOpen ? 'person' : 'person-outline'} size={22} color={COLORS.primaryDark} />
+              {riderPhoto ? (
+                <Image source={{ uri: riderPhoto }} style={{ width: 40, height: 40, borderRadius: 20 }} accessibilityIgnoresInvertColors />
+              ) : (
+                <Ionicons name={profileOpen ? 'person' : 'person-outline'} size={22} color={COLORS.primaryDark} />
+              )}
             </Pressable>
             )}
 
