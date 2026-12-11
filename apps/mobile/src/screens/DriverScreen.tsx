@@ -22,6 +22,7 @@ import {
   type TransitStop,
   type VehicleAccessibilityCapabilities,
 } from '@inclusive-mobility/shared';
+import { BrandLogo } from '../components/BrandLogo';
 import { JourneyMapCard } from '../components/JourneyMapCard';
 import { useAccessibility } from '../context/AccessibilityContext';
 import {
@@ -583,73 +584,108 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
   }, [pendingCount]);
 
   if (!signedDriver) {
+    const field = {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      gap: 10,
+      minHeight: 58,
+      paddingHorizontal: 14,
+      backgroundColor: '#F1F4F9',
+      borderRadius: 14,
+    };
+    const fieldInput = { flex: 1, fontSize: 18, color: '#0B1F3A', minHeight: 56, padding: 0 };
+    const label = { fontSize: 14, fontWeight: '700' as const, color: '#0B1F3A', marginTop: 6 };
     return (
-      <ScrollView style={styles.root} contentContainerStyle={styles.content}>
-        <View style={[styles.heroCard, { backgroundColor: 'transparent', shadowOpacity: 0, elevation: 0, paddingHorizontal: 4 }]}>
-          <View style={styles.heroTop}>
-            <View style={styles.driverAvatar}>
-              <Ionicons name="bus" size={20} color={COLORS.white} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.heroTitle}>Bus Driver Sign-In</Text>
-              <Text style={styles.heroSub}>
-                Use your ID and PIN
-              </Text>
-            </View>
-          </View>
+      <ScrollView
+        style={[styles.root, { backgroundColor: '#FFC20E' }]}
+        contentContainerStyle={{ flexGrow: 1 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={{ paddingTop: 36, paddingBottom: 56, paddingHorizontal: 24, gap: 14 }}>
+          <BrandLogo size={64} />
+          <Text style={{ fontSize: 32, fontWeight: '800', color: '#0B1F3A', letterSpacing: -0.8 }} accessibilityRole="header">
+            Driver sign-in
+          </Text>
+          <Text style={{ fontSize: 17, color: '#0B1F3A' }}>Riders who need a ramp are waiting. Sign in to see them.</Text>
         </View>
-
-        <View style={[styles.card, { backgroundColor: 'transparent', shadowOpacity: 0, elevation: 0, paddingHorizontal: 4 }]}>
-          <View style={{ gap: SPACE.sm }}>
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: '#FFFFFF',
+            borderTopLeftRadius: 32,
+            borderTopRightRadius: 32,
+            paddingHorizontal: 24,
+            paddingTop: 28,
+            paddingBottom: 40,
+            gap: 10,
+            marginTop: -28,
+          }}
+        >
+          <Text style={label}>Driver ID</Text>
+          <View style={field}>
+            <Ionicons name="person-outline" size={22} color="#31435c" />
             <TextInput
-              style={[styles.input, { minHeight: 56, fontSize: 18 }]}
+              style={fieldInput}
               value={driverIdInput}
               onChangeText={setDriverIdInput}
               onBlur={() => {
                 if (driverIdInput.trim())
                   AsyncStorage.setItem('@im_last_driver_id_v1', driverIdInput.trim()).catch(() => undefined);
               }}
-              placeholder="Driver ID (e.g. DRV-101)"
+              placeholder="e.g. DRV-101"
               placeholderTextColor={COLORS.textMuted}
               autoCapitalize="characters"
               autoCorrect={false}
               accessibilityLabel="Driver ID"
             />
-            <View style={{ flexDirection: 'row', gap: SPACE.sm, alignItems: 'center' }}>
-              <TextInput
-                style={[styles.input, { flex: 1, minHeight: 56, fontSize: 18 }]}
-                value={pinInput}
-                onChangeText={setPinInput}
-                placeholder="4-digit PIN"
-                placeholderTextColor={COLORS.textMuted}
-                secureTextEntry={!showPin}
-                keyboardType="number-pad"
-                accessibilityLabel="Driver PIN"
-              />
-              <Pressable
-                onPress={() => setShowPin((v) => !v)}
-                style={{ width: 56, height: 56, alignItems: 'center', justifyContent: 'center' }}
-                accessibilityRole="button"
-                accessibilityLabel={showPin ? 'Hide PIN' : 'Show PIN'}
-              >
-                <Ionicons name={showPin ? 'eye-off-outline' : 'eye-outline'} size={26} color={COLORS.primaryDark} />
-              </Pressable>
-            </View>
-            {loginError && (
-              <Text style={styles.errorText}>{loginError}</Text>
-            )}
+          </View>
+          <Text style={label}>PIN</Text>
+          <View style={field}>
+            <Ionicons name="lock-closed-outline" size={22} color="#31435c" />
+            <TextInput
+              style={fieldInput}
+              value={pinInput}
+              onChangeText={setPinInput}
+              placeholder="4-digit PIN"
+              placeholderTextColor={COLORS.textMuted}
+              secureTextEntry={!showPin}
+              keyboardType="number-pad"
+              accessibilityLabel="Driver PIN"
+            />
             <Pressable
-              style={[styles.primaryBtn, { minHeight: 64 }]}
-              onPress={() => void handleSignIn()}
-              disabled={signingIn}
+              onPress={() => setShowPin((v) => !v)}
+              style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
               accessibilityRole="button"
+              accessibilityLabel={showPin ? 'Hide PIN' : 'Show PIN'}
             >
-              <Ionicons name="log-in-outline" size={18} color={COLORS.white} />
-              <Text style={styles.primaryBtnText}>
-                {signingIn ? 'Signing in...' : 'Sign In as Bus Driver'}
-              </Text>
+              <Ionicons name={showPin ? 'eye-off-outline' : 'eye-outline'} size={24} color="#0B1F3A" />
             </Pressable>
           </View>
+          {loginError && <Text style={styles.errorText}>{loginError}</Text>}
+          <Pressable
+            style={{
+              minHeight: 60,
+              borderRadius: 14,
+              backgroundColor: '#0B1F3A',
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 10,
+              marginTop: 14,
+              opacity: signingIn ? 0.7 : 1,
+            }}
+            onPress={() => void handleSignIn()}
+            disabled={signingIn}
+            accessibilityRole="button"
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '800' }}>
+              {signingIn ? 'Signing in…' : 'Sign in'}
+            </Text>
+            {!signingIn && <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />}
+          </Pressable>
+          <Text style={{ fontSize: 15, color: '#31435c', textAlign: 'center', marginTop: 8 }}>
+            Forgot your PIN? Ask your transit administrator to reissue it.
+          </Text>
         </View>
       </ScrollView>
     );
