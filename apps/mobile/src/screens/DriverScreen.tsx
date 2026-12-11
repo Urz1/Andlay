@@ -36,6 +36,13 @@ interface DriverScreenProps {
   initialDriverId?: string;
 }
 
+const RIDER_NEED_LABEL: Record<string, string> = {
+  step_free: 'Wheelchair',
+  voice_first: 'Blind or low vision',
+  visual_haptic: 'Deaf or hard of hearing',
+  simplified: 'Needs simple steps',
+};
+
 export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
   const { cityPack, setCityId } = useAccessibility();
   const [driverIdInput, setDriverIdInput] = useState(initialDriverId);
@@ -637,7 +644,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
                   Ramp / Boarding Help at {req.stopName}
                 </Text>
                 <Text style={styles.requestMeta}>
-                  {req.profiles.join(', ')}
+                  {req.profiles.map((p) => RIDER_NEED_LABEL[p] ?? p.replace(/_/g, ' ')).join(', ')}
                   {req.note ? ` · ${req.note}` : ''}
                 </Text>
               </View>

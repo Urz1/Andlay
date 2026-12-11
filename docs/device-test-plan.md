@@ -79,3 +79,20 @@ Still open: country, region, city-operator and auditor views not reviewed screen
 ### Landing and admin, round 2 (Dec 11)
 Done: one sign-in (admin app redirects to /admin/login; accepts email+password or user ID+PIN; checked in browser, city operator); yellow admin header band that scrolls away; table headings wrap; illustrated Amina, Daniel and Hassan band on landing (flat SVG, no stock photos); hero map labels legible; landing has no horizontal scroll at 375 px.
 Still not reviewed: region admin and OPD auditor screens; keyboard and screen-reader pass on admin.
+
+## Click-through pass, 11 Dec 2026 (browser only, no phone)
+
+Covered: landing (nav, demo notify/acknowledge, map toggle, country picker, login), admin as city operator and UN super admin (every sidebar page; driver, vehicle, stop audit, voucher, USSD, country register validation, service health), mobile web (header, city sheet, Safety toggles, report barrier, driver card, language sheet, Plan & Map chips, Live Trip start/change, driver sign-in, on air, ramp request and acknowledge).
+
+Fixed in this pass:
+- Stop audits did not show in admin or reach clients: the pack ETag ignored audits and the browser cached it for 5 minutes. ETag now includes an audit hash; admin revalidates.
+- Admin stop table showed "Pass" for unaudited ramps and the summary counted them; now strict.
+- Service health said "Healthy" with no data; now "No data yet".
+- Wrong-login message reworded.
+- Driver console showed raw `step_free`; now "Wheelchair".
+- Driver header "Rider app" pill overflowed at 390 px; now an arrow button.
+- Amharic welcome and placeholder matched the old long text; now short.
+
+Not covered: voice, wake word, TalkBack, GPS (browser blocks them), admin roles other than city operator and UN super admin (country, region, auditor), keyboard and screen-reader pass on admin, other 55 languages beyond the assistant strings (the rest of the app stays English).
+
+Known gaps: only the assistant welcome and placeholder are translated; Live Trip shows a default stop until a trip is started; Safest and Cheapest chips can return the same route when only one route exists.

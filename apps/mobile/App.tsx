@@ -308,7 +308,7 @@ function MainShell() {
                 styles.wakePill,
                 styles.iconBtn,
                 { borderColor: COLORS.borderStrong },
-                driverLaunch.isDriver && { width: undefined, paddingHorizontal: 14, gap: 6, flexDirection: 'row' },
+                driverLaunch.isDriver && { flexShrink: 0 },
               ]}
               onPress={() =>
                 setDriverLaunch((d) => ({ isDriver: !d.isDriver, driverId: d.driverId }))
@@ -321,7 +321,6 @@ function MainShell() {
                 size={22}
                 color={COLORS.primaryDark}
               />
-              {driverLaunch.isDriver && <Text style={styles.wakePillText}>Rider app</Text>}
             </Pressable>
             )}
           </View>

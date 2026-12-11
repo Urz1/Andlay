@@ -544,7 +544,7 @@ export function App() {
         }
 
         const [packRes, etaRes, driversRes, liveDrvRes, reqRes, vehiclesRes] = await Promise.all([
-          fetch(`${API_BASE}/v1/cities/${activeCid}/pack`),
+          fetch(`${API_BASE}/v1/cities/${activeCid}/pack`, { cache: 'no-cache' }),
           fetch(`${API_BASE}/v1/cities/${activeCid}/eta`),
           fetch(`${API_BASE}/v1/admin/drivers?cityId=${encodeURIComponent(activeCid)}`, {
             headers: hdrs,
@@ -2670,7 +2670,7 @@ export function App() {
               {(() => {
                 const n = pack.stops.length || 1;
                 const verified = pack.stops.filter((x) => x.accessibility.opdVerified).length;
-                const ramp = pack.stops.filter((x) => x.accessibility.curbRampSlopeOk).length;
+                const ramp = pack.stops.filter((x) => x.accessibility.curbRampSlopeOk === true).length;
                 const tactile = pack.stops.filter((x) => x.accessibility.tactilePavingStatus === 'intact').length;
                 const pct = (c: number) => Math.round((c / n) * 100);
                 return (
@@ -2718,7 +2718,7 @@ export function App() {
                           </span>
                         </td>
                         <td>
-                          {stop.accessibility.curbRampSlopeOk ? 'Pass' : '–'}
+                          {stop.accessibility.curbRampSlopeOk === true ? 'Pass' : stop.accessibility.curbRampSlopeOk === false ? 'Fail' : 'unaudited'}
                         </td>
                         <td>{stop.accessibility.tactilePavingStatus}</td>
                         <td>
@@ -3152,9 +3152,15 @@ export function App() {
                         {telemetrySummary.map((tenant) => (
                           <tr key={tenant.cityId}>
                             <td><strong>{tenant.cityId}</strong></td>
-                            <td><span className={`badge ${tenant.sseHealthy ? 'green' : 'amber'}`}>{tenant.sseHealthy ? 'Healthy' : 'Degraded'}</span></td>
-                            <td>{tenant.p95LatencyMs}</td>
-                            <td>{tenant.offlineFallbackRatePct}%</td>
+                            <td>
+                              {tenant.spanCount === 0 ? (
+                                <span className="badge">No data yet</span>
+                              ) : (
+                                <span className={`badge ${tenant.sseHealthy ? 'green' : 'amber'}`}>{tenant.sseHealthy ? 'Healthy' : 'Degraded'}</span>
+                              )}
+                            </td>
+                            <td>{tenant.spanCount === 0 ? '–' : tenant.p95LatencyMs}</td>
+                            <td>{tenant.spanCount === 0 ? '–' : `${tenant.offlineFallbackRatePct}%`}</td>
                           </tr>
                         ))}
                       </tbody>

@@ -630,7 +630,7 @@ export function createAppServer(options: AppServerOptions = {}) {
         );
         if (!user) {
           noteLoginFailure(attemptKey);
-          sendJson(res, 401, { error: 'Invalid governance User ID, PIN, or inactive account.' });
+          sendJson(res, 401, { error: 'Wrong ID or PIN, or the account is switched off.' });
           return;
         }
       }
@@ -1203,7 +1203,13 @@ export function createAppServer(options: AppServerOptions = {}) {
         return;
       }
       const cityHazards = hazardStore.filter((h) => h.cityId === pack.city.id);
-      const etag = `"${pack.city.packVersion ?? pack.generatedAtIso}-${pack.stops.length}-${cityHazards.length}"`;
+      // Audits change stop accessibility without changing the pack version, so fold them into the tag.
+      const auditJson = JSON.stringify(state.stopAudits[pack.city.id] ?? {});
+      let auditHash = 5381;
+      for (let i = 0; i < auditJson.length; i += 1) {
+        auditHash = ((auditHash * 33) ^ auditJson.charCodeAt(i)) >>> 0;
+      }
+      const etag = `"${pack.city.packVersion ?? pack.generatedAtIso}-${pack.stops.length}-${cityHazards.length}-${auditHash.toString(36)}"`;
       if (req.headers['if-none-match'] === etag) {
         res.writeHead(304, {
           ETag: etag,

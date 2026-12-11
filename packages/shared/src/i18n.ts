@@ -55,10 +55,10 @@ const RAW_TRANSLATIONS: Record<SupportedLanguage, RawPack> = {
   },
   am: {
     voiceHeading: 'የትራንዚት ረዳት',
-    askPlaceholder: 'ስለ አውቶቡስ፣ መስመር፣ የመድረሻ ሰዓት ወይም መወጣጫ ይጠይቁ...',
+    askPlaceholder: 'ቦታ ይጻፉ…',
     askButton: 'ረዳቱን ይጠይቁ',
     quickPromptsTitle: 'ፈጣን ጥያቄዎች',
-    defaultWelcome: 'ስለ አውቶቡስ መስመሮች፣ የመድረሻ ሰዓት፣ የዊልቼር ተደራሽነት ወይም የማቆሚያ ማንቂያ ይጠይቁ።',
+    defaultWelcome: 'ወዴት መሄድ ይፈልጋሉ?',
     noStepFreeMatch: 'በዚህ መስመር ደረጃ የሌለው ለዊልቼር ምቹ አውቶቡስ የለም። እባክዎ የአጋዥ መኪና አማራጭ ይጠቀሙ።',
     approachingPrefix: 'እየደረሱ ነው፦',
     approachingSuffix: 'ለመውረድ ይዘጋጁ።',
