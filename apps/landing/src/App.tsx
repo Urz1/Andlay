@@ -4,6 +4,8 @@ import { TopBar } from './TopBar';
 import { Hero } from './Hero';
 import { Languages } from './Languages';
 import { ScrollStory } from './ScrollStory';
+import { Why } from './Why';
+import { Challenges } from './Challenges';
 import { Profiles } from './Profiles';
 import { Journey } from './Journey';
 import { People } from './People';
@@ -45,11 +47,13 @@ export function App() {
         <Hero />
         <Languages />
         <ScrollStory />
+        <Why />
         <Profiles />
         <Journey />
         <People />
         <StoryB />
         <HowItsRun />
+        <Challenges />
         <Benchmark />
         <GetApp />
         <Operate />
