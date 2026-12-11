@@ -200,7 +200,7 @@ h3 { font-size: 1.5rem; line-height: 1.2; }
 .footer-brand { font-size: 1.5rem; font-weight: 800; }
 .footer p { margin: 8px 0 24px; max-width: 34ch; }
 .footer nav { display: grid; align-content: start; }
-.footer-h { font-size: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; margin: 0 0 8px; color: #FFC20E; }
+.footer-h { font-size: 16px; font-weight: 700; margin: 0 0 8px; color: #FFC20E; }
 .footer nav a { min-height: 48px; display: inline-flex; align-items: center; font-weight: 500; text-decoration: none; }
 .footer nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .footer-base { margin-top: 56px; padding-top: 24px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 1rem; box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.2); }
@@ -379,3 +379,6 @@ table, .num, dd { font-variant-numeric: tabular-nums; }
 .p-short svg { max-width: 240px; }
 .person figcaption { font-size: 1.25rem; max-width: 26ch; }
 @media (max-width: 860px) { .people-row { grid-template-columns: 1fr; gap: 40px; } .person svg { max-width: 220px; } }
+
+.driver-head div { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.driver-head span { opacity: 0.85; }
