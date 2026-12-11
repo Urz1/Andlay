@@ -75,8 +75,7 @@ export function TopBar() {
         <a className="logo" href="#top" aria-label="Andlay home">
           <svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true">
             <rect width="40" height="40" rx="9" fill="#FFC20E" />
-            <circle cx="20" cy="9" r="3.5" fill="#0B1F3A" />
-            <path d="M20 14v9m0 0l-5 9m5-9l6 9M12 18h16" stroke="#0B1F3A" strokeWidth="3" strokeLinecap="round" fill="none" />
+            <rect x="7" y="8" width="26" height="22" rx="5" fill="#0B1F3A"/><rect x="10.5" y="11.5" width="19" height="9" rx="2.5" fill="#FFC20E"/><circle cx="13.5" cy="25" r="2.2" fill="#FFC20E"/><circle cx="26.5" cy="25" r="2.2" fill="#FFC20E"/><rect x="10" y="29" width="5" height="5" rx="1.5" fill="#0B1F3A"/><rect x="25" y="29" width="5" height="5" rx="1.5" fill="#0B1F3A"/>
           </svg>
           <span>Andlay</span>
         </a>
