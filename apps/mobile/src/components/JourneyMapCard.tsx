@@ -9,6 +9,7 @@ import type {
   TransitStop,
 } from '@inclusive-mobility/shared';
 import { COLORS, RADIUS, SHADOW } from '../theme/tokens';
+import { NativeRouteMap } from './NativeRouteMap';
 
 interface JourneyMapCardProps {
   legs?: JourneyLeg[];
@@ -594,6 +595,11 @@ export function JourneyMapCard({
         )
       ) : (
         <View style={styles.nativeFallback}>
+          <NativeRouteMap
+            stops={geoStops}
+            buses={liveBuses.filter((b) => typeof b.lat === 'number')}
+            height={height ?? 260}
+          />
           <Text style={styles.nativeCoords}>
             {origin?.name} ({origin?.lat.toFixed(4)}, {origin?.lon.toFixed(4)}) →{' '}
             {destination?.name} ({destination?.lat.toFixed(4)}, {destination?.lon.toFixed(4)})
@@ -743,7 +749,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.sm,
     gap: 8,
   },
-  nativeCoords: { fontSize: 12, color: COLORS.textSecondary },
+  nativeCoords: { fontSize: 13, color: COLORS.textSecondary },
   openMapsBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -762,7 +768,7 @@ const styles = StyleSheet.create({
   },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   dot: { width: 9, height: 9, borderRadius: 999 },
-  legendText: { fontSize: 11, color: COLORS.textSecondary, fontWeight: '600' },
+  legendText: { fontSize: 13, color: COLORS.textSecondary, fontWeight: '600' },
   emptyBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -773,5 +779,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  emptyText: { fontSize: 12, color: COLORS.textMuted, flex: 1 },
+  emptyText: { fontSize: 13, color: COLORS.textMuted, flex: 1 },
 });

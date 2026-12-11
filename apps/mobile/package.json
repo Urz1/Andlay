@@ -9,7 +9,7 @@
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit",
-    "test": "tsc src/services/packCache.ts src/services/wakeWord.ts src/services/speechQueue.ts src/services/fieldTelemetry.ts src/services/routineRunner.ts --outDir .test-dist --module es2022 --moduleResolution bundler --target es2022 --skipLibCheck --esModuleInterop && echo '{\"type\":\"module\"}' > .test-dist/package.json && node --test src/__tests__/packCache.test.mjs src/__tests__/wakeWord.test.mjs src/__tests__/speechQueue.test.mjs src/__tests__/fieldTelemetry.test.mjs src/__tests__/routineFlow.test.mjs"
+    "test": "tsc src/services/packCache.ts src/services/wakeWord.ts src/services/speechQueue.ts src/services/fieldTelemetry.ts src/services/routineRunner.ts src/services/speechCorrection.ts src/services/voiceAgent.ts --outDir .test-dist --module es2022 --moduleResolution bundler --target es2022 --skipLibCheck --esModuleInterop && sed -i \"s#from './speechCorrection'#from './speechCorrection.js'#\" .test-dist/voiceAgent.js && echo '{\"type\":\"module\"}' > .test-dist/package.json && node --test src/__tests__/packCache.test.mjs src/__tests__/wakeWord.test.mjs src/__tests__/speechQueue.test.mjs src/__tests__/fieldTelemetry.test.mjs src/__tests__/routineFlow.test.mjs src/__tests__/speechCorrection.test.mjs src/__tests__/voiceAgent.test.mjs"
   },
   "dependencies": {
     "@expo/metro-runtime": "~5.0.5",
@@ -17,14 +17,23 @@
     "@inclusive-mobility/shared": "workspace:*",
     "@react-native-async-storage/async-storage": "~2.1.2",
     "expo": "~53.0.0",
+    "expo-asset": "^11.1.7",
+    "expo-audio": "~0.4.9",
+    "expo-constants": "^17.1.8",
+    "expo-file-system": "^18.1.11",
+    "expo-font": "^13.3.2",
     "expo-haptics": "~14.1.0",
+    "expo-keep-awake": "^14.1.4",
     "expo-location": "~18.1.0",
+    "expo-modules-core": "2.5.0",
     "expo-speech": "~13.1.0",
+    "expo-speech-recognition": "^3.1.3",
     "leaflet": "^1.9.4",
     "react": "19.0.0",
     "react-dom": "19.0.0",
     "react-native": "0.79.2",
-    "react-native-web": "^0.20.0"
+    "react-native-web": "^0.20.0",
+    "react-native-webview": "13.13.5"
   },
   "devDependencies": {
     "@types/leaflet": "^1.9.23",

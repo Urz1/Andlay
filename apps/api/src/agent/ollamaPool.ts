@@ -99,7 +99,7 @@ export class OllamaPool {
       }
     }
 
-    this.model = config.model ?? process.env.OLLAMA_MODEL ?? 'qwen2.5:7b';
+    this.model = config.model ?? process.env.OLLAMA_MODEL ?? 'qwen2.5:3b';
     this.keepAlive = config.keepAlive ?? process.env.OLLAMA_KEEP_ALIVE ?? '10m';
     this.temperature = config.temperature ?? Number(process.env.OLLAMA_TEMPERATURE ?? 0.1);
     this.numPredict = config.numPredict ?? Number(process.env.OLLAMA_NUM_PREDICT ?? 384);

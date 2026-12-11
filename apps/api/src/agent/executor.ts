@@ -25,7 +25,7 @@ import {
 export type AgentLoopState = 'PLAN' | 'TOOL_CALL' | 'OBSERVE' | 'SYNTHESIZE' | 'FALLBACK';
 
 export const MAX_AGENT_TURNS = 3;
-export const EXECUTOR_BUDGET_MS = 16_000;
+export const EXECUTOR_BUDGET_MS = 25_000;
 
 export const EXECUTOR_TOOL_SCHEMAS = toOllamaToolSchemas();
 

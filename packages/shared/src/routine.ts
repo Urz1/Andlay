@@ -309,7 +309,7 @@ export function assessRouteAndFleet(params: {
 
   let spokenSummary: string;
   if (matchingCodes.length === 0) {
-    spokenSummary = `No accessible transit route matched ${originLabel} to ${destLabel}. Fallback options: ${plan.fallbackModes.join(', ')}.`;
+    spokenSummary = `No accessible transit route matched ${originLabel} to ${destLabel}. Fallback options: ${plan.fallbackModes.map((m) => m.replace(/_/g, ' ')).join(', ')}.`;
   } else if (nearestBus && nearestDistanceText && nearestEtaMinutes !== null) {
     const behind = approaching.length - 1;
     const behindText =

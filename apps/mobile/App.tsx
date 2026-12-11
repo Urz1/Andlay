@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Linking,
   Platform,
+  StatusBar,
   Pressable,
   SafeAreaView,
   StyleSheet,
   Text,
   View,
+  PermissionsAndroid,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CityPickerModal } from './src/components/CityPickerModal';
@@ -29,22 +31,42 @@ import {
   parseVoiceLaunchUrl,
   startWebWakeWordListener,
 } from './src/services/wakeWord';
+import { ensureLocationPermission } from './src/services/permissions';
+import { WakeService } from './src/native/WakeService';
 import { COLORS, FONT, RADIUS, SHADOW, SPACE } from './src/theme/tokens';
 
 type TabKey = NavTabKey;
 
 function MainShell() {
-  const driverLaunch = React.useMemo(() => {
+  const [driverLaunch, setDriverLaunch] = useState<{ isDriver: boolean; driverId: string }>(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      return {
-        isDriver: params.get('mode') === 'driver',
-        driverId: params.get('driverId') ?? '',
-      };
+      return { isDriver: params.get('mode') === 'driver', driverId: params.get('driverId') ?? '' };
     }
     return { isDriver: false, driverId: '' };
+  });
+  // Native: open the driver console from a link such as inclusivemobility://?mode=driver&driverId=DRV-101
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const apply = (url: string | null) => {
+      if (!url) return;
+      const query = url.split('?')[1] ?? '';
+      const params = new URLSearchParams(query);
+      if (params.get('mode') === 'driver') {
+        setDriverLaunch({ isDriver: true, driverId: params.get('driverId') ?? '' });
+      } else if (params.get('mode') === 'rider') {
+        setDriverLaunch({ isDriver: false, driverId: '' });
+      }
+    };
+    void Linking.getInitialURL().then(apply);
+    const sub = Linking.addEventListener('url', (e) => apply(e.url));
+    return () => sub.remove();
   }, []);
-  const [activeTab, setActiveTab] = useState<TabKey>('routes');
+  const [driverMounted, setDriverMounted] = useState(driverLaunch.isDriver);
+  useEffect(() => {
+    if (driverLaunch.isDriver) setDriverMounted(true);
+  }, [driverLaunch.isDriver]);
+  const [activeTab, setActiveTab] = useState<TabKey>('voice');
   const [cityModalOpen, setCityModalOpen] = useState(false);
 
   useEffect(() => {
@@ -87,6 +109,9 @@ function MainShell() {
     selectGlobalCityByQuery,
   } = useAccessibility();
 
+  const requestVoiceRef = useRef<() => void>(() => {});
+  requestVoiceRef.current = requestVoiceDictation;
+
   useEffect(() => {
     const handleLaunchUrl = (url: string | null) => {
       if (!url) return;
@@ -95,6 +120,8 @@ function MainShell() {
         setActiveTab('voice');
         if (target.query) {
           setPendingVoiceCommand(target.query);
+        } else if (Platform.OS !== 'web') {
+          requestVoiceRef.current();
         }
       }
     };
@@ -108,6 +135,25 @@ function MainShell() {
     return () => sub.remove();
   }, [setPendingVoiceCommand]);
 
+  // Android: a foreground service hears the name even when the app is closed, then opens the app.
+  // It is stopped while the app itself is using the microphone.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    if (wakeWordEnabled && !isDictating) {
+      // Location first; Android can only show one permission dialog at a time.
+      void ensureLocationPermission()
+        .then(() =>
+          PermissionsAndroid.requestMultiple([
+            'android.permission.RECORD_AUDIO',
+            'android.permission.POST_NOTIFICATIONS',
+          ] as never),
+        )
+        .then(() => WakeService.start(wakePhrase));
+    } else {
+      void WakeService.stop();
+    }
+  }, [wakeWordEnabled, isDictating, wakePhrase]);
+
   useEffect(() => {
     if (!wakeWordEnabled) {
       setWakeStatus('off');
@@ -120,7 +166,6 @@ function MainShell() {
     }
 
     if (Platform.OS !== 'web') {
-      // Native background/always-on wake uses Android ForegroundService + Siri/Assistant App Actions
       setWakeStatus('listening');
       return;
     }
@@ -189,13 +234,10 @@ function MainShell() {
     <SafeAreaView style={styles.outerBg}>
       <View style={styles.phoneFrame}>
         <View style={styles.topBar}>
-          <View style={styles.brandRow}>
+          <View style={styles.brandRow} accessible accessibilityLabel="Inclusive Mobility" accessibilityRole="header">
             <View style={styles.brandMark}>
               <Ionicons name="bus" size={16} color={COLORS.white} />
             </View>
-            <Text style={styles.brandTitle} numberOfLines={1}>
-              Inclusive
-            </Text>
           </View>
 
           <View style={styles.topActions}>
@@ -221,14 +263,17 @@ function MainShell() {
                 ]}
               />
               <Text style={styles.cityPillText} numberOfLines={1}>
-                {shortCityName} · {cityPack.city.currency}
+                {shortCityName}
               </Text>
               <Ionicons name="chevron-down" size={14} color={COLORS.textSecondary} />
             </Pressable>
 
+            {!driverLaunch.isDriver && (
             <Pressable
               style={[
                 styles.wakePill,
+                styles.iconBtn,
+                { width: undefined, paddingHorizontal: 12, gap: 6, flexDirection: 'row' },
                 wakeWordEnabled && styles.wakePillActive,
               ]}
               onPress={() => setWakeWordEnabled(!wakeWordEnabled)}
@@ -238,33 +283,47 @@ function MainShell() {
             >
               <Ionicons
                 name={wakeWordEnabled ? 'mic' : 'mic-off-outline'}
-                size={14}
+                size={20}
                 color={wakeWordEnabled ? COLORS.primaryDark : COLORS.textMuted}
               />
-              <Text
-                style={[
-                  styles.wakePillText,
-                  wakeWordEnabled && styles.wakePillTextActive,
-                ]}
-              >
-                {wakeWordEnabled
-                  ? wakeStatus === 'unsupported'
-                    ? 'No Mic'
-                    : 'Wake On'
-                  : 'Wake'}
-              </Text>
+              <Text style={styles.wakePillText}>{wakeWordEnabled ? 'Listening' : 'Mic off'}</Text>
             </Pressable>
+            )}
 
+            {!driverLaunch.isDriver && (
             <Pressable
-              style={[styles.wakePill, { minHeight: 40, borderColor: COLORS.borderStrong }]}
+              style={[styles.wakePill, styles.iconBtn, { borderColor: COLORS.borderStrong }]}
               onPress={() => setActiveTab('safety')}
               accessibilityRole="button"
               accessibilityLabel="Help and accessibility settings"
               accessibilityHint="Consistent Help access across all screens (WCAG 3.2.6)"
             >
-              <Ionicons name="help-circle-outline" size={16} color={COLORS.primaryDark} />
-              <Text style={styles.wakePillText}>Help</Text>
+              <Ionicons name="help-circle-outline" size={22} color={COLORS.primaryDark} />
             </Pressable>
+            )}
+
+            {driverLaunch.isDriver && (
+            <Pressable
+              style={[
+                styles.wakePill,
+                styles.iconBtn,
+                { borderColor: COLORS.borderStrong },
+                driverLaunch.isDriver && { width: undefined, paddingHorizontal: 14, gap: 6, flexDirection: 'row' },
+              ]}
+              onPress={() =>
+                setDriverLaunch((d) => ({ isDriver: !d.isDriver, driverId: d.driverId }))
+              }
+              accessibilityRole="button"
+              accessibilityLabel={driverLaunch.isDriver ? 'Switch to rider app' : 'Open the driver console'}
+            >
+              <Ionicons
+                name={driverLaunch.isDriver ? 'arrow-back' : 'bus-outline'}
+                size={22}
+                color={COLORS.primaryDark}
+              />
+              {driverLaunch.isDriver && <Text style={styles.wakePillText}>Rider app</Text>}
+            </Pressable>
+            )}
           </View>
         </View>
 
@@ -337,9 +396,12 @@ function MainShell() {
         )}
 
         <View style={styles.content}>
-          {driverLaunch.isDriver ? (
-            <DriverScreen initialDriverId={driverLaunch.driverId} />
-          ) : (
+          {driverMounted && (
+            <View style={{ flex: 1, display: driverLaunch.isDriver ? 'flex' : 'none' }}>
+              <DriverScreen initialDriverId={driverLaunch.driverId} />
+            </View>
+          )}
+          {driverLaunch.isDriver ? null : (
             <>
               {activeTab === 'voice' && (
                 <VoiceAssistantScreen
@@ -352,7 +414,10 @@ function MainShell() {
               )}
               {activeTab === 'onboard' && <OnboardTrackerScreen />}
               {activeTab === 'safety' && (
-                <SafetyAndProfileScreen onOpenCityPicker={() => setCityModalOpen(true)} />
+                <SafetyAndProfileScreen
+                  onOpenCityPicker={() => setCityModalOpen(true)}
+                  onOpenDriver={() => setDriverLaunch((d) => ({ isDriver: true, driverId: d.driverId }))}
+                />
               )}
             </>
           )}
@@ -424,7 +489,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   brandTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text, letterSpacing: -0.3, fontFamily: FONT.family },
-  topActions: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, justifyContent: 'flex-end' },
+  iconBtn: { width: 48, height: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 0 },
   cityPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -434,11 +500,11 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     borderRadius: RADIUS.pill,
     paddingHorizontal: SPACE.md,
-    minHeight: 40,
-    maxWidth: 195,
+    minHeight: 48,
+    flex: 1,
     minWidth: 0,
   },
-  cityPillText: { fontSize: 12, fontWeight: '600', color: COLORS.text, flexShrink: 1, fontFamily: FONT.family },
+  cityPillText: { fontSize: 13, fontWeight: '600', color: COLORS.text, flexShrink: 1, fontFamily: FONT.family },
   statusDot: { width: 8, height: 8, borderRadius: 999 },
   wakePill: {
     flexDirection: 'row',
@@ -449,14 +515,14 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     borderRadius: RADIUS.pill,
     paddingHorizontal: 12,
-    minHeight: 40,
+    minHeight: 48,
   },
   wakePillActive: {
     backgroundColor: COLORS.primaryLight,
     borderColor: COLORS.primary,
   },
   wakePillText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '600',
     color: COLORS.textMuted,
     fontFamily: FONT.family,
@@ -470,7 +536,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 6,
   },
-  loadingBannerText: { color: COLORS.accent, fontWeight: '600', fontSize: 12 },
+  loadingBannerText: { color: COLORS.accent, fontWeight: '600', fontSize: 13 },
   errorBanner: {
     backgroundColor: COLORS.dangerLight,
     borderBottomWidth: 1,
@@ -479,7 +545,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     gap: 6,
   },
-  errorBannerText: { color: COLORS.danger, fontWeight: '700', fontSize: 12 },
+  errorBannerText: { color: COLORS.danger, fontWeight: '700', fontSize: 13 },
   cityPromptBar: {
     backgroundColor: COLORS.accentLight,
     borderBottomWidth: 1,
@@ -492,7 +558,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
-  cityPromptText: { fontSize: 12, fontWeight: '700', color: '#0C4A6E' },
+  cityPromptText: { fontSize: 13, fontWeight: '700', color: '#0C4A6E' },
   bannerActions: { flexDirection: 'row', gap: 6 },
   bannerBtn: {
     backgroundColor: COLORS.surface,
@@ -502,14 +568,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
-  bannerBtnText: { fontSize: 12, fontWeight: '700', color: COLORS.text },
+  bannerBtnText: { fontSize: 13, fontWeight: '700', color: COLORS.text },
   bannerBtnPrimary: {
     backgroundColor: COLORS.primary,
     borderRadius: RADIUS.sm,
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
-  bannerBtnPrimaryText: { fontSize: 12, fontWeight: '700', color: COLORS.white },
+  bannerBtnPrimaryText: { fontSize: 13, fontWeight: '700', color: COLORS.white },
   demoBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -520,7 +586,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 6,
   },
-  demoBannerText: { color: '#92400E', fontWeight: '700', fontSize: 12 },
+  demoBannerText: { color: '#92400E', fontWeight: '700', fontSize: 13 },
   content: { flex: 1, minHeight: 0 },
   tabBar: {
     flexDirection: 'row',
@@ -541,6 +607,6 @@ const styles = StyleSheet.create({
   tabSelected: {
     backgroundColor: COLORS.primaryLight,
   },
-  tabText: { color: COLORS.textMuted, fontSize: 11, fontWeight: '600' },
-  tabSelectedText: { color: COLORS.primaryDark, fontSize: 11, fontWeight: '800' },
+  tabText: { color: COLORS.textMuted, fontSize: 13, fontWeight: '600' },
+  tabSelectedText: { color: COLORS.primaryDark, fontSize: 13, fontWeight: '800' },
 });

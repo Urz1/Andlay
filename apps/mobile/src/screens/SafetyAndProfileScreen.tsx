@@ -58,10 +58,12 @@ const PROFILE_DESCRIPTIONS: Record<AccessibilityProfile, string> = {
 
 interface SafetyAndProfileScreenProps {
   onOpenCityPicker: () => void;
+  onOpenDriver?: () => void;
 }
 
 export function SafetyAndProfileScreen({
   onOpenCityPicker,
+  onOpenDriver,
 }: SafetyAndProfileScreenProps) {
   const {
     profiles,
@@ -169,6 +171,23 @@ export function SafetyAndProfileScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
+      {onOpenDriver && (
+        <Pressable
+          style={[styles.listRow, { minHeight: 56 }]}
+          onPress={onOpenDriver}
+          accessibilityRole="button"
+          accessibilityLabel="I am a bus driver. Open the driver console."
+        >
+          <View style={styles.rowIconWrap}>
+            <Ionicons name="bus-outline" size={18} color={COLORS.primary} />
+          </View>
+          <View style={styles.rowTextWrap}>
+            <Text style={styles.rowLabel}>Bus drivers</Text>
+            <Text style={styles.rowValue}>Open the driver console</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+        </Pressable>
+      )}
       <Text style={styles.groupHeader}>CITY &amp; LANGUAGE</Text>
       <View style={styles.groupCard}>
         <Pressable
@@ -396,7 +415,7 @@ export function SafetyAndProfileScreen({
         <View style={styles.groupCard}>
           <View style={styles.hazardHeaderRow}>
             <Text style={styles.rowLabel}>Recent Reports</Text>
-            <Pressable onPress={() => void refreshData()}>
+            <Pressable accessibilityRole="button" onPress={() => void refreshData()}>
               <Text style={styles.linkText}>Refresh</Text>
             </Pressable>
           </View>
@@ -427,7 +446,7 @@ export function SafetyAndProfileScreen({
           accessibilityLabel="Rider ID for USSD balance check"
         />
         <View style={styles.ussdRow}>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.secondaryBtn}
             onPress={() =>
               void queryUssdOfflineSafe({
@@ -440,7 +459,7 @@ export function SafetyAndProfileScreen({
           >
             <Text style={styles.secondaryBtnText}>PWD Fare</Text>
           </Pressable>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.secondaryBtn}
             onPress={() =>
               void queryUssdOfflineSafe({
@@ -461,7 +480,7 @@ export function SafetyAndProfileScreen({
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Language ({SUPPORTED_LANGUAGES.length})</Text>
-              <Pressable onPress={() => setLangModalOpen(false)} style={styles.closeIcon}>
+              <Pressable accessibilityRole="button" onPress={() => setLangModalOpen(false)} style={styles.closeIcon}>
                 <Ionicons name="close" size={20} color={COLORS.textSecondary} />
               </Pressable>
             </View>
@@ -476,7 +495,7 @@ export function SafetyAndProfileScreen({
               {filteredLanguages.map((lang) => {
                 const selected = language === lang.code;
                 return (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={lang.code}
                     style={[styles.modalItem, selected && styles.modalItemSelected]}
                     onPress={() => {
@@ -500,12 +519,12 @@ export function SafetyAndProfileScreen({
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Report Barrier</Text>
-              <Pressable onPress={() => setReportModalOpen(false)} style={styles.closeIcon}>
+              <Pressable accessibilityRole="button" onPress={() => setReportModalOpen(false)} style={styles.closeIcon}>
                 <Ionicons name="close" size={20} color={COLORS.textSecondary} />
               </Pressable>
             </View>
 
-            <Pressable style={styles.modalSelector} onPress={() => setCatModalOpen(true)}>
+            <Pressable accessibilityRole="button" style={styles.modalSelector} onPress={() => setCatModalOpen(true)}>
               <View style={styles.rowTextWrap}>
                 <Text style={styles.rowSub}>Category</Text>
                 <Text style={styles.rowLabel}>{activeCatLabel}</Text>
@@ -513,7 +532,7 @@ export function SafetyAndProfileScreen({
               <Ionicons name="chevron-down" size={18} color={COLORS.textMuted} />
             </Pressable>
 
-            <Pressable style={styles.modalSelector} onPress={() => setStopPickerOpen((o) => !o)}>
+            <Pressable accessibilityRole="button" style={styles.modalSelector} onPress={() => setStopPickerOpen((o) => !o)}>
               <View style={styles.rowTextWrap}>
                 <Text style={styles.rowSub}>Stop</Text>
                 <Text style={styles.rowLabel} numberOfLines={1}>
@@ -535,7 +554,7 @@ export function SafetyAndProfileScreen({
                 {filteredHazardStops.map((stop) => {
                   const selected = activeHazardStop?.id === stop.id;
                   return (
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       key={stop.id}
                       style={[styles.modalItem, selected && styles.modalItemSelected]}
                       onPress={() => {
@@ -560,7 +579,7 @@ export function SafetyAndProfileScreen({
               placeholderTextColor={COLORS.textMuted}
             />
 
-            <Pressable style={styles.primaryBtn} onPress={() => void handleReportHazard()}>
+            <Pressable accessibilityRole="button" style={styles.primaryBtn} onPress={() => void handleReportHazard()}>
               <Text style={styles.primaryBtnText}>Submit Report</Text>
             </Pressable>
           </View>
@@ -572,7 +591,7 @@ export function SafetyAndProfileScreen({
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Category</Text>
-              <Pressable onPress={() => setCatModalOpen(false)} style={styles.closeIcon}>
+              <Pressable accessibilityRole="button" onPress={() => setCatModalOpen(false)} style={styles.closeIcon}>
                 <Ionicons name="close" size={20} color={COLORS.textSecondary} />
               </Pressable>
             </View>
@@ -580,7 +599,7 @@ export function SafetyAndProfileScreen({
               {HAZARD_CATEGORIES.map((cat) => {
                 const selected = hazardCategory === cat.key;
                 return (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={cat.key}
                     style={[styles.modalItem, selected && styles.modalItemSelected]}
                     onPress={() => {
@@ -801,8 +820,8 @@ const styles = StyleSheet.create({
     fontFamily: FONT.family,
   },
   closeIcon: {
-    width: 44,
-    height: 44,
+    width: 48,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: RADIUS.pill,

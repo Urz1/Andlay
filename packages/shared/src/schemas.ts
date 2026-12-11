@@ -586,6 +586,7 @@ export const GovernanceAdminUserSchema = z.object({
   name: z.string().min(2),
   organization: z.string().min(2),
   role: GovernanceRoleSchema,
+  email: z.string().optional(),
   pin: z.string().min(4).max(16),
   allowedCountryCodes: z.array(z.string()).default([]),
   allowedCityIds: z.array(z.string()).default([]),

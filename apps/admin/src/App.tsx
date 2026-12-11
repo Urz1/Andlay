@@ -1,3 +1,5 @@
+import { VoiceProviderPanel } from './VoiceProviderPanel';
+import { FleetMap } from './FleetMap';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Accessibility,
@@ -13,6 +15,8 @@ import {
   LogOut,
   MapPin,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Monitor,
   RefreshCw,
   Route,
@@ -22,6 +26,7 @@ import {
   Volume2,
   type LucideIcon,
 } from 'lucide-react';
+import { GroupedBars, RankBars, ScoreRing } from './charts';
 import type {
   CityConfig,
   CityPack,
@@ -142,9 +147,21 @@ interface VoucherDashboardState {
   };
 }
 
+const shortCityName = (name: string) => name.replace(/\s*\(.*\)\s*$/, '');
+
+function Logo({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 40 40" role="img" aria-label="Inclusive Mobility">
+      <rect width="40" height="40" rx="9" fill="#FFC20E" />
+      <circle cx="20" cy="9" r="3.5" fill="#0B1F3A" />
+      <path d="M20 14v9m0 0l-5 9m5-9l6 9M12 18h16" stroke="#0B1F3A" strokeWidth="3" strokeLinecap="round" fill="none" />
+    </svg>
+  );
+}
+
 const API_BASE =
   (import.meta as unknown as { env?: { VITE_API_URL?: string } }).env
-    ?.VITE_API_URL ?? 'http://localhost:4000';
+    ?.VITE_API_URL ?? ''; // same origin: the dev server and the proxy forward /v1 to the API
 
 const SESSION_STORAGE_KEY = 'im_admin_session_v1';
 
@@ -265,6 +282,7 @@ export function App() {
     sessionUser ? defaultSectionForRole(sessionUser.role) : 'overview',
   );
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const [navOpen, setNavOpen] = useState<boolean>(false);
 
   // Governance data states
   const [countriesOverview, setCountriesOverview] = useState<CountryInclusivityOverview[]>([]);
@@ -1106,7 +1124,7 @@ export function App() {
       <div className="login-shell">
         <div className="login-card">
           <div className="login-header">
-            <img src="/favicon.svg" alt="Inclusive Mobility" width={40} height={40} />
+            <Logo size={40} />
             <div>
               <h1 className="login-title">Inclusive Mobility Governance</h1>
               <div className="login-sub">
@@ -1119,7 +1137,7 @@ export function App() {
             <label htmlFor="gov-uid" style={{ fontSize: 12, fontWeight: 700 }}>
               Governance User ID
             </label>
-            <input
+            <input autoComplete="off"
               id="gov-uid"
               className="input-field"
               value={loginUserId}
@@ -1129,7 +1147,7 @@ export function App() {
             <label htmlFor="gov-pin" style={{ fontSize: 12, fontWeight: 700 }}>
               PIN
             </label>
-            <input
+            <input autoComplete="off"
               id="gov-pin"
               type="password"
               className="input-field"
@@ -1258,15 +1276,19 @@ export function App() {
       availableCities.length > 0) ||
     availableCities.length > 1;
   const canVerifyVehicles = sessionUser.role === 'super_admin' || sessionUser.role === 'opd_auditor';
-  const canManageVehicles = sessionUser.role !== 'opd_auditor';
+  // Drivers and vehicles are registered by region and city operators; UN and country admins oversee.
+  const canManageVehicles = sessionUser.role === 'region_admin' || sessionUser.role === 'city_operator';
+  const isOversight = sessionUser.role === 'super_admin' || sessionUser.role === 'country_admin';
   const activeVehicles = vehicles.filter((v) => v.active);
 
   return (
     <div className="admin-shell">
-      <aside className={`admin-sidebar${sidebarCollapsed ? ' collapsed' : ''}`}>
+      {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />}
+      <a className="skip-link" href="#main">Skip to main content</a>
+      <aside className={`admin-sidebar${sidebarCollapsed ? ' collapsed' : ''}${navOpen ? ' open' : ''}`} aria-label="Admin navigation">
         <div className="sidebar-brand">
           <div className="brand-mark">
-            <img src="/favicon.svg" alt="Inclusive Mobility" width={34} height={34} />
+            <Logo size={40} />
           </div>
           {!sidebarCollapsed && (
             <div>
@@ -1301,8 +1323,12 @@ export function App() {
               key={key}
               type="button"
               className={`nav-item${active ? ' active' : ''}`}
-              onClick={() => setActiveSection(key)}
+              onClick={() => {
+                setActiveSection(key);
+                setNavOpen(false);
+              }}
               title={item.title}
+              aria-current={active ? 'page' : undefined}
             >
               <IconComponent size={17} strokeWidth={2} aria-hidden="true" />
               {!sidebarCollapsed && <span>{item.title}</span>}
@@ -1318,6 +1344,21 @@ export function App() {
             </button>
           );
         })}
+
+        <button
+          type="button"
+          className="nav-item collapse-btn"
+          onClick={() => setSidebarCollapsed((c) => !c)}
+          aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          {sidebarCollapsed ? (
+            <PanelLeftOpen size={17} strokeWidth={2} aria-hidden="true" />
+          ) : (
+            <PanelLeftClose size={17} strokeWidth={2} aria-hidden="true" />
+          )}
+          {!sidebarCollapsed && <span>Collapse</span>}
+        </button>
       </aside>
 
       <div className="admin-main">
@@ -1326,9 +1367,9 @@ export function App() {
             <button
               type="button"
               className="menu-toggle-btn"
-              onClick={() => setSidebarCollapsed((c) => !c)}
-              aria-label="Toggle navigation menu"
-              title="Toggle menu"
+              onClick={() => setNavOpen((o) => !o)}
+              aria-label="Open navigation"
+              aria-expanded={navOpen}
             >
               <Menu size={18} strokeWidth={2} aria-hidden="true" />
             </button>
@@ -1385,7 +1426,7 @@ export function App() {
           </div>
         </header>
 
-        <main className="admin-content">
+        <main className="admin-content" id="main">
           {activeSection === 'global' && sessionUser.role === 'super_admin' && (
             <>
               <section className="panel-card">
@@ -1395,6 +1436,16 @@ export function App() {
                     {countriesOverview.length} Registered Nations
                   </span>
                 </div>
+                <div className="overview-row">
+                  <ScoreRing
+                    label="Average score"
+                    caption={`${countriesOverview.length} registered ${countriesOverview.length === 1 ? 'country' : 'countries'}`}
+                    value={
+                      countriesOverview.length > 0
+                        ? Math.round(countriesOverview.reduce((t, c) => t + c.inclusivityScore, 0) / countriesOverview.length)
+                        : 0
+                    }
+                  />
                 <div className="kpi-grid">
                   <div className="kpi-card">
                     <div className="kpi-label">Registered Countries</div>
@@ -1425,35 +1476,44 @@ export function App() {
                     </div>
                   </div>
                 </div>
+                </div>
               </section>
 
               <section className="panel-card">
                 <div className="panel-header">
-                  <h2 className="panel-title">Country Inclusivity Infrastructure Benchmark</h2>
-                  <span className="badge blue">Policy &amp; Funding Decision View</span>
+                  <h2 className="panel-title">Country benchmark</h2>
+                  <span className="badge blue">Policy &amp; funding view</span>
                 </div>
-                <div className="chart-list">
-                  {countriesOverview.map((cnt) => (
-                    <div key={cnt.countryCode} className="chart-row">
-                      <div className="chart-row-head">
-                        <span>
-                          <strong>{cnt.countryName}</strong> ({cnt.countryCode}) ·{' '}
-                          {cnt.subdivisionCount ?? 0}{' '}
-                          {(cnt.subdivisionLabel ?? 'Region').toLowerCase()}(s) ·{' '}
-                          {cnt.registeredCityCount} cities · {cnt.totalStops} stops ·{' '}
-                          {cnt.verifiedStopsPct}% OPD verified · {cnt.accessibleVehiclesPct ?? 0}% step-free fleet
-                        </span>
-                        <span className="badge green">{cnt.inclusivityScore} / 100</span>
-                      </div>
-                      <div className="chart-bar-track">
-                        <div
-                          className="chart-bar-fill"
-                          style={{ width: `${Math.max(4, cnt.inclusivityScore)}%` }}
-                        />
-                      </div>
+                {countriesOverview.length === 0 ? (
+                  <div className="empty-state"><Inbox size={16} aria-hidden="true" /><span>No countries registered yet.</span></div>
+                ) : (
+                  <div className="chart-grid">
+                    <div>
+                      <h3 className="chart-title">Inclusivity score, out of 100</h3>
+                      <RankBars
+                        rows={countriesOverview.map((c) => ({
+                          key: c.countryCode,
+                          label: c.countryName,
+                          sub: `${c.registeredCityCount} ${c.registeredCityCount === 1 ? 'city' : 'cities'} · ${c.totalStops.toLocaleString()} stops`,
+                          value: c.inclusivityScore,
+                        }))}
+                      />
                     </div>
-                  ))}
-                </div>
+                    <div>
+                      <h3 className="chart-title">Where each country stands</h3>
+                      <GroupedBars
+                        aLabel="Step-free fleet"
+                        bLabel="Stops verified by an auditor"
+                        rows={countriesOverview.map((c) => ({
+                          key: c.countryCode,
+                          label: c.countryName,
+                          a: c.accessibleVehiclesPct ?? 0,
+                          b: c.verifiedStopsPct,
+                        }))}
+                      />
+                    </div>
+                  </div>
+                )}
               </section>
 
               <section className="panel-card">
@@ -1461,7 +1521,7 @@ export function App() {
                   <h2 className="panel-title">Register Country &amp; National Authority</h2>
                 </div>
                 <div className="form-row" style={{ marginBottom: 12 }}>
-                  <input
+                  <input autoComplete="off"
                     aria-label="Country Code"
                     className="input-field"
                     value={newCountryCode}
@@ -1469,14 +1529,14 @@ export function App() {
                     placeholder="Code (KE)"
                     style={{ width: 95 }}
                   />
-                  <input
+                  <input autoComplete="off"
                     aria-label="Country Name"
                     className="input-field"
                     value={newCountryName}
                     onChange={(e) => setNewCountryName(e.target.value)}
                     placeholder="Country Name (Kenya)"
                   />
-                  <input
+                  <input autoComplete="off"
                     aria-label="National Authority"
                     className="input-field"
                     value={newCountryAuthority}
@@ -1484,7 +1544,7 @@ export function App() {
                     placeholder="National Transport Authority"
                     style={{ minWidth: 220 }}
                   />
-                  <input
+                  <input autoComplete="off"
                     aria-label="Currency"
                     className="input-field"
                     value={newCountryCurrency}
@@ -1501,7 +1561,7 @@ export function App() {
                     <option value="km">km</option>
                     <option value="miles">miles</option>
                   </select>
-                  <input
+                  <input autoComplete="off"
                     aria-label="Subdivision Label"
                     className="input-field"
                     value={newCountrySubdivisionLabel}
@@ -1510,7 +1570,7 @@ export function App() {
                     title="What this country calls its first-level subdivision"
                     style={{ width: 150 }}
                   />
-                  <input
+                  <input autoComplete="off"
                     aria-label="National Admin ID"
                     className="input-field"
                     value={newCountryAdminId}
@@ -1518,7 +1578,7 @@ export function App() {
                     placeholder="Admin ID (KE-ADMIN-01)"
                     style={{ width: 170 }}
                   />
-                  <input
+                  <input autoComplete="off"
                     aria-label="National Admin PIN"
                     className="input-field"
                     value={newCountryAdminPin}
@@ -1712,7 +1772,7 @@ export function App() {
                   {sessionUser.role !== 'region_admin' && (
                     <>
                       <div className="form-row">
-                        <input
+                        <input autoComplete="off"
                           aria-label={`${subdivisionLabel} Name`}
                           className="input-field"
                           value={newSubdivisionName}
@@ -1720,7 +1780,7 @@ export function App() {
                           placeholder={`${subdivisionLabel} name`}
                           style={{ minWidth: 200 }}
                         />
-                        <input
+                        <input autoComplete="off"
                           aria-label={`${subdivisionLabel} Code`}
                           className="input-field"
                           value={newSubdivisionCode}
@@ -1728,7 +1788,7 @@ export function App() {
                           placeholder={`Code (${effectiveCountryCode}-XX, optional)`}
                           style={{ width: 190 }}
                         />
-                        <input
+                        <input autoComplete="off"
                           aria-label={`${subdivisionLabel} Admin PIN`}
                           className="input-field"
                           value={newSubdivisionAdminPin}
@@ -1774,27 +1834,36 @@ export function App() {
                       </span>
                     </div>
                   ) : (
-                    <div className="chart-list">
-                      {regionsOverview.map((reg) => (
-                        <div key={reg.cityId} className="chart-row">
-                          <div className="chart-row-head">
-                            <span>
-                              <strong>{reg.cityName}</strong>
-                              {reg.subdivisionName ? ` (${reg.subdivisionName})` : ''} ·{' '}
-                              {reg.totalStops} stops ·{' '}
-                              {reg.verifiedStopsPct}% OPD verified · {reg.registeredDriversCount}{' '}
-                              drivers · {reg.openHazardsCount} open hazard(s)
-                            </span>
-                            <span className="badge green">{reg.verifiedStopsPct}% Verified</span>
-                          </div>
-                          <div className="chart-bar-track">
-                            <div
-                              className="chart-bar-fill"
-                              style={{ width: `${Math.max(4, reg.verifiedStopsPct)}%` }}
-                            />
-                          </div>
-                        </div>
-                      ))}
+                    <div className="chart-grid">
+                      <div>
+                        <h3 className="chart-title">Stops verified by an auditor</h3>
+                        <RankBars
+                          unit="%"
+                          rows={regionsOverview.map((reg) => ({
+                            key: reg.cityId,
+                            label: shortCityName(reg.cityName),
+                            sub: `${reg.totalStops} stops${reg.subdivisionName ? ` · ${reg.subdivisionName}` : ''}`,
+                            value: reg.verifiedStopsPct,
+                          }))}
+                        />
+                      </div>
+                      <div>
+                        <h3 className="chart-title">Fleet and drivers</h3>
+                        <GroupedBars
+                          aLabel="Step-free vehicles"
+                          bLabel="Stops verified"
+                          rows={regionsOverview.map((reg) => ({
+                            key: reg.cityId,
+                            label: shortCityName(reg.cityName),
+                            a: reg.accessibleVehiclesPct,
+                            b: reg.verifiedStopsPct,
+                          }))}
+                        />
+                        <p className="chart-foot">
+                          {regionsOverview.reduce((t, r) => t + r.registeredDriversCount, 0)} drivers ·{' '}
+                          {regionsOverview.reduce((t, r) => t + r.openHazardsCount, 0)} open hazards across these cities.
+                        </p>
+                      </div>
                     </div>
                   )}
                 </section>
@@ -1808,7 +1877,7 @@ export function App() {
                   <div style={{ marginBottom: 12 }}>
                     <div className="form-row">
                       <Search size={16} aria-hidden="true" />
-                      <input
+                      <input autoComplete="off"
                         aria-label="Search states or cities within country"
                         className="input-field"
                         value={placeSearchQuery}
@@ -1840,7 +1909,7 @@ export function App() {
                   </div>
 
                   <div className="form-row" style={{ marginBottom: 12 }}>
-                    <input
+                    <input autoComplete="off"
                       aria-label="Region City Name"
                       className="input-field"
                       value={newRegionCityName}
@@ -1863,7 +1932,7 @@ export function App() {
                         </option>
                       ))}
                     </select>
-                    <input
+                    <input autoComplete="off"
                       aria-label="City Latitude"
                       className="input-field"
                       value={newRegionLat}
@@ -1871,7 +1940,7 @@ export function App() {
                       placeholder="Lat (optional)"
                       style={{ width: 110 }}
                     />
-                    <input
+                    <input autoComplete="off"
                       aria-label="City Longitude"
                       className="input-field"
                       value={newRegionLon}
@@ -1879,7 +1948,7 @@ export function App() {
                       placeholder="Lon (optional)"
                       style={{ width: 110 }}
                     />
-                    <input
+                    <input autoComplete="off"
                       aria-label="Operator Name"
                       className="input-field"
                       value={newRegionOpName}
@@ -1897,7 +1966,7 @@ export function App() {
                       <option value="city_operator">City Operator</option>
                       <option value="opd_auditor">OPD Auditor</option>
                     </select>
-                    <input
+                    <input autoComplete="off"
                       aria-label="Operator PIN"
                       className="input-field"
                       value={newRegionOpPin}
@@ -2107,6 +2176,12 @@ export function App() {
                     {cityLiveDrivers.length > 0 ? 'Streaming Live SSE' : 'Waiting for Drivers'}
                   </span>
                 </div>
+                <FleetMap
+                  cityName={pack.city.name}
+                  stops={pack.stops}
+                  buses={cityLiveDrivers}
+                  requests={cityBoardingRequests}
+                />
                 {cityLiveDrivers.length === 0 ? (
                   <div className="empty-state">
                     <Inbox size={16} aria-hidden="true" />
@@ -2234,15 +2309,16 @@ export function App() {
                     Bus Driver Registry ({registeredDrivers.length} in {pack.city.name})
                   </h2>
                 </div>
+                {canManageVehicles ? (
                 <div className="form-row" style={{ marginBottom: 14 }}>
-                  <input
+                  <input autoComplete="off"
                     aria-label="Driver Name"
                     className="input-field"
                     value={driverNameInput}
                     onChange={(e) => setDriverNameInput(e.target.value)}
                     placeholder="Driver Full Name"
                   />
-                  <input
+                  <input autoComplete="off"
                     aria-label="Driver Phone"
                     className="input-field"
                     value={driverPhoneInput}
@@ -2266,7 +2342,7 @@ export function App() {
                     ))}
                   </select>
                   {!driverVehicleInput && (
-                    <input
+                    <input autoComplete="off"
                       aria-label="Vehicle Plate"
                       className="input-field"
                       value={driverPlateInput}
@@ -2287,7 +2363,7 @@ export function App() {
                       </option>
                     ))}
                   </select>
-                  <input
+                  <input autoComplete="off"
                     aria-label="Driver PIN"
                     className="input-field"
                     value={driverPinInput}
@@ -2304,6 +2380,11 @@ export function App() {
                     Register Bus Driver
                   </button>
                 </div>
+                ) : (
+                  <p className="role-note">
+                    Drivers are registered by region and city operators. This view is read-only for your level.
+                  </p>
+                )}
                 {driverFeedback && (
                   <div
                     className="badge green"
@@ -2408,10 +2489,15 @@ export function App() {
                 driver&apos;s phone. Features stay &quot;operator declared&quot; until an OPD auditor
                 checks the vehicle in person; changing a feature clears the verification.
               </p>
+              {isOversight && (
+                <p className="role-note">
+                  Vehicles are registered by region and city operators and verified by OPD auditors. This view is read-only for your level.
+                </p>
+              )}
               {canManageVehicles && (
                 <>
                   <div className="form-row" style={{ marginBottom: 10 }}>
-                    <input
+                    <input autoComplete="off"
                       aria-label="New Vehicle Plate"
                       className="input-field"
                       value={vehiclePlateInput}
@@ -2419,14 +2505,14 @@ export function App() {
                       placeholder="Plate number"
                       style={{ width: 150 }}
                     />
-                    <input
+                    <input autoComplete="off"
                       aria-label="Vehicle Operator"
                       className="input-field"
                       value={vehicleOperatorInput}
                       onChange={(e) => setVehicleOperatorInput(e.target.value)}
                       placeholder="Operator (optional)"
                     />
-                    <input
+                    <input autoComplete="off"
                       aria-label="Vehicle Capacity"
                       className="input-field"
                       value={vehicleCapacityInput}
@@ -2443,7 +2529,7 @@ export function App() {
                       ] as const
                     ).map(([key, label]) => (
                       <label key={key} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                        <input
+                        <input autoComplete="off"
                           type="checkbox"
                           checked={vehicleFeatures[key]}
                           onChange={(e) =>
@@ -2593,12 +2679,12 @@ export function App() {
                 <h2 className="panel-title">
                   Audited Transit Stops ({pack.stops.length} in {pack.city.name})
                 </h2>
-                <input
+                <input autoComplete="off"
                   aria-label="Filter stops"
                   className="input-field"
                   value={stopSearch}
                   onChange={(e) => setStopSearch(e.target.value)}
-                  placeholder="Search stops by name..."
+                  placeholder="Search stops by name…"
                   style={{ width: 260 }}
                 />
               </div>
@@ -2838,7 +2924,7 @@ export function App() {
                   </div>
                 </div>
                 <div className="form-row" style={{ marginBottom: 12 }}>
-                  <input
+                  <input autoComplete="off"
                     aria-label="Voucher Rider ID"
                     className="input-field"
                     value={riderIdInput}
@@ -2856,7 +2942,7 @@ export function App() {
                     <option value="student">student (50%)</option>
                     <option value="general">general (0%)</option>
                   </select>
-                  <input
+                  <input autoComplete="off"
                     aria-label="Voucher Amount"
                     className="input-field"
                     value={amountInput}
@@ -2964,7 +3050,7 @@ export function App() {
                   {ussdOutput ?? `Click "Dial *889#" to test ${pack.city.name} USSD menus.`}
                 </pre>
                 <div className="form-row">
-                  <input
+                  <input autoComplete="off"
                     aria-label="USSD reply input"
                     className="input-field"
                     value={ussdInput}
@@ -3014,6 +3100,9 @@ export function App() {
 
           {activeSection === 'system' && (
             <>
+              {sessionUser?.role === 'super_admin' && (
+                <VoiceProviderPanel apiBase={API_BASE} authHeaders={authHeaders} />
+              )}
               <section className="panel-card">
                 <div className="panel-header">
                   <h2 className="panel-title">Admin Security &amp; Session Scope</h2>
@@ -3022,7 +3111,7 @@ export function App() {
                   <label htmlFor="admin-token-input" style={{ fontSize: 13, fontWeight: 700 }}>
                     Override Token (Optional):
                   </label>
-                  <input
+                  <input autoComplete="off"
                     id="admin-token-input"
                     type="password"
                     className="input-field"

@@ -340,7 +340,8 @@ export function isCityAllowedForClaims(
 }
 
 /**
- * Role → action matrix. OPD auditors verify; operators and governments manage.
+ * Role → action matrix. OPD auditors verify; region and city operators register drivers and
+ * vehicles; UN and country admins oversee.
  * Vehicle accessibility verification is deliberately limited to OPD auditors
  * (and the super admin) so operators cannot self-certify ramps.
  */
@@ -348,6 +349,13 @@ export function canPerformAdminAction(
   claims: AdminAuthClaims,
   action: AdminAction,
 ): boolean {
+  // Drivers and vehicles are registered by the level that runs them day to day:
+  // region and city operators. UN and country admins oversee, they do not register them.
+  // Signed-in people are held to this rule. The legacy static token and dev-open mode are
+  // machine and development paths (seed and replay scripts), so they keep their old reach.
+  if ((action === 'manage_driver' || action === 'manage_vehicle') && claims.authMethod === 'jwt') {
+    return claims.role === 'region_admin' || claims.role === 'city_operator';
+  }
   if (claims.role === 'super_admin') return true;
   if (action === 'verify_vehicle') return claims.role === 'opd_auditor';
   if (

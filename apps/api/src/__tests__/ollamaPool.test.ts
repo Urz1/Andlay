@@ -75,8 +75,8 @@ test('OllamaPool fails over from 503/OOM primary node to secondary node and enfo
   assert.equal(recovered[0].healthy, true);
 });
 
-test('agent loop enforces the 16s default budget and answers deterministically when Ollama stalls', async () => {
-  assert.equal(EXECUTOR_BUDGET_MS, 16_000);
+test('agent loop enforces the 25s default budget and answers deterministically when Ollama stalls', async () => {
+  assert.equal(EXECUTOR_BUDGET_MS, 25_000);
 
   const stalledFetch = ((_input: string | URL | Request, init?: RequestInit) =>
     new Promise<Response>((_resolve, reject) => {

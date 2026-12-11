@@ -215,7 +215,8 @@ test('Phase 2 PKI/JWKS Auth: validates RS256/ES256 signatures, kid rotation, iss
         pin: '4321',
       }),
     });
-    assert.equal(etAllowed.status, 201);
+    // Signature accepted (not 401), but country admins oversee and do not register drivers.
+    assert.equal(etAllowed.status, 403);
 
     // Cross-border attempt (Finland 'FI') -> 403 Forbidden
     const fiBlocked = await fetch(`${baseUrl}/v1/admin/drivers`, {

@@ -1,3 +1,4 @@
+import { createVoiceProviderStore, synthesize } from './voiceProvider.js';
 import crypto from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import {
@@ -126,6 +127,13 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 export function createAppServer(options: AppServerOptions = {}) {
   const state = loadApiState(options.dataFilePath);
   rehydrateRegisteredCities(state);
+  const loginFailures = new Map<string, { count: number; firstAt: number }>();
+  const noteLoginFailure = (key: string): void => {
+    const now = Date.now();
+    const prev = loginFailures.get(key);
+    if (!prev || now - prev.firstAt >= 15 * 60_000) loginFailures.set(key, { count: 1, firstAt: now });
+    else prev.count += 1;
+  };
   const isCityInScope = (claims: AdminAuthClaims, cityId: string): boolean => {
     const scope = getCityScope(state, cityId);
     return isCityAllowedForClaims(claims, cityId, scope.countryCode, scope.subdivisionId);
@@ -359,6 +367,11 @@ export function createAppServer(options: AppServerOptions = {}) {
     { minutesAway: number; updatedAtMs: number }
   >();
   const persist = () => saveApiState(state, options.dataFilePath);
+  const voiceStore = createVoiceProviderStore(
+    options.dataFilePath ? `${options.dataFilePath}.voice-provider.json` : undefined,
+  );
+  const localVoiceUrl = process.env.IM_VOICE_URL ?? 'http://localhost:4062';
+  const ttsHits = new Map<string, { n: number; at: number }>();
   const authorizeAdmin = (
     req: IncomingMessage,
     res: ServerResponse,
@@ -411,6 +424,70 @@ export function createAppServer(options: AppServerOptions = {}) {
 
     const url = new URL(req.url ?? '/', 'http://localhost');
     const path = url.pathname;
+
+    if (req.method === 'GET' && path === '/v1/admin/voice-provider') {
+      if (!req.headers.authorization && !req.headers['x-admin-token']) {
+        sendJson(res, 401, { error: 'Sign in as Super Admin to manage API keys.' });
+        return;
+      }
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      if (claims.role !== 'super_admin') {
+        sendJson(res, 403, { error: 'Super Admin role required.' });
+        return;
+      }
+      sendJson(res, 200, voiceStore.view());
+      return;
+    }
+
+    if (req.method === 'POST' && (path === '/v1/admin/voice-provider' || path === '/v1/admin/voice-provider/clear')) {
+      if (!req.headers.authorization && !req.headers['x-admin-token']) {
+        sendJson(res, 401, { error: 'Sign in as Super Admin to manage API keys.' });
+        return;
+      }
+      const claims = authorizeAdmin(req, res);
+      if (!claims) return;
+      if (claims.role !== 'super_admin') {
+        sendJson(res, 403, { error: 'Super Admin role required.' });
+        return;
+      }
+      if (path.endsWith('/clear')) {
+        voiceStore.clear(claims.sub ?? claims.role);
+      } else {
+        const body = (await readJsonBody(req)) as { provider?: unknown; apiKey?: unknown; voice?: unknown };
+        const problem = voiceStore.set(body, claims.sub ?? claims.role);
+        if (problem) {
+          sendJson(res, 400, { error: problem });
+          return;
+        }
+      }
+      sendJson(res, 200, voiceStore.view());
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/voice/tts') {
+      const ip = req.socket.remoteAddress ?? 'unknown';
+      const now = Date.now();
+      const hit = ttsHits.get(ip);
+      if (!hit || now - hit.at > 60_000) ttsHits.set(ip, { n: 1, at: now });
+      else if (++hit.n > 60) {
+        sendJson(res, 429, { error: 'Too many speech requests.' }, { 'Retry-After': '30' });
+        return;
+      }
+      const body = (await readJsonBody(req)) as { text?: unknown };
+      if (typeof body.text !== 'string' || !body.text.trim()) {
+        sendJson(res, 400, { error: 'text is required' });
+        return;
+      }
+      const audio = await synthesize(body.text, voiceStore.secret(), localVoiceUrl);
+      if (!audio) {
+        sendJson(res, 503, { error: 'Speech service unavailable.' });
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': audio.contentType, 'Access-Control-Allow-Origin': '*' });
+      res.end(audio.body);
+      return;
+    }
 
     if (req.method === 'GET' && path === '/health') {
       sendJson(res, 200, { status: 'ok', service: 'inclusive-mobility-api' });
@@ -506,20 +583,58 @@ export function createAppServer(options: AppServerOptions = {}) {
     }
 
     if (req.method === 'POST' && path === '/v1/admin/login') {
-      const body = (await readJsonBody(req)) as { userId?: string; pin?: string };
+      const body = (await readJsonBody(req)) as {
+        userId?: string;
+        pin?: string;
+        email?: string;
+        password?: string;
+      };
+      const email = body.email?.trim().toLowerCase() ?? '';
+      const password = body.password ?? '';
       const uid = body.userId?.trim() ?? '';
       const pin = body.pin?.trim() ?? '';
-      if (!uid || !pin) {
-        sendJson(res, 400, { error: 'User ID and PIN are required.' });
+      // Brute-force guard: 5 wrong attempts per account identifier lock it for 15 minutes.
+      const attemptKey = (email || uid).toLowerCase();
+      const attempts = loginFailures.get(attemptKey);
+      if (attempts && attempts.count >= 5 && Date.now() - attempts.firstAt < 15 * 60_000) {
+        res.setHeader('Retry-After', '900');
+        sendJson(res, 429, { error: 'Too many failed sign-in attempts. Try again in 15 minutes.' });
         return;
       }
-      const user = state.adminUsers.find(
-        (u) => u.userId.toLowerCase() === uid.toLowerCase() && u.pin === pin && u.active,
-      );
-      if (!user) {
-        sendJson(res, 401, { error: 'Invalid governance User ID, PIN, or inactive account.' });
-        return;
+      let user;
+      if (email || password) {
+        if (!email || !password) {
+          sendJson(res, 400, { error: 'Email and password are required.' });
+          return;
+        }
+        // The password is the admin's existing secret; the email defaults to a
+        // reserved-domain address derived from the user ID when none was set.
+        user = state.adminUsers.find(
+          (u) =>
+            (u.email ?? `${u.userId.toLowerCase()}@admin.inclusive-mobility.example`).toLowerCase() === email &&
+            u.pin === password &&
+            u.active,
+        );
+        if (!user) {
+          noteLoginFailure(attemptKey);
+          sendJson(res, 401, { error: 'Email or password is not correct.' });
+          return;
+        }
+      } else {
+        if (!uid || !pin) {
+          sendJson(res, 400, { error: 'User ID and PIN are required.' });
+          return;
+        }
+        user = state.adminUsers.find(
+          (u) => u.userId.toLowerCase() === uid.toLowerCase() && u.pin === pin && u.active,
+        );
+        if (!user) {
+          noteLoginFailure(attemptKey);
+          sendJson(res, 401, { error: 'Invalid governance User ID, PIN, or inactive account.' });
+          return;
+        }
       }
+      loginFailures.delete(attemptKey);
       if (!loginSigningSecret) {
         sendJson(res, 500, { error: 'JWT signing secret not configured.' });
         return;
@@ -547,6 +662,25 @@ export function createAppServer(options: AppServerOptions = {}) {
           allowedSubdivisionIds: user.allowedSubdivisionIds,
         },
       });
+      return;
+    }
+
+    // Public, read-only aggregate for the marketing site. Only coarse inclusivity figures per
+    // country are exposed: no authority names, user IDs, drivers or vehicle records.
+    if (req.method === 'GET' && path === '/v1/public/benchmark') {
+      const countries = buildCountryOverviewList(state)
+        .filter((c) => c.status === 'active')
+        .map((c) => ({
+          countryCode: c.countryCode,
+          countryName: c.countryName,
+          registeredCityCount: c.registeredCityCount,
+          totalStops: c.totalStops,
+          verifiedStopsPct: c.verifiedStopsPct,
+          registeredVehiclesCount: c.registeredVehiclesCount,
+          accessibleVehiclesPct: c.accessibleVehiclesPct,
+          inclusivityScore: c.inclusivityScore,
+        }));
+      sendJson(res, 200, { countries, generatedAtIso: new Date().toISOString() });
       return;
     }
 

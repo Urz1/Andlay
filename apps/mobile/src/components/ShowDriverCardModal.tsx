@@ -134,7 +134,7 @@ const styles = StyleSheet.create({
   },
   boostText: {
     color: '#000000',
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '900',
   },
   destinationBanner: {
@@ -198,7 +198,7 @@ const styles = StyleSheet.create({
     lineHeight: 24,
   },
   closeBtn: {
-    backgroundColor: '#0D9488',
+    backgroundColor: '#0F766E',
     paddingVertical: 18,
     borderRadius: 14,
     alignItems: 'center',

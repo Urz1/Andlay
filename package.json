@@ -8,6 +8,8 @@
     "typecheck": "turbo run typecheck",
     "dev:api": "pnpm --filter @inclusive-mobility/api dev",
     "dev:admin": "pnpm --filter @inclusive-mobility/admin dev",
+    "dev:landing": "pnpm --filter @inclusive-mobility/landing dev",
+    "dev:web": "pnpm --parallel --filter @inclusive-mobility/api --filter @inclusive-mobility/admin --filter @inclusive-mobility/landing dev",
     "dev:mobile": "pnpm --filter @inclusive-mobility/mobile start",
     "demo:replay": "pnpm --filter @inclusive-mobility/api demo:replay",
     "data:import": "node scripts/import-corridor.mjs",

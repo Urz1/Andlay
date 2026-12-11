@@ -11,3 +11,9 @@ apps/api/data
 *.tsbuildinfo
 test-results
 playwright-report
+
+apps/mobile/dist-web/
+docs/walkthrough.webm
+
+services/voice/.venv/
+services/voice/models/

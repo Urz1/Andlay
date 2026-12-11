@@ -1,3 +1,4 @@
+import { ensureLocationPermission } from './permissions';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { Platform } from 'react-native';
@@ -42,7 +43,7 @@ import {
 } from './packCache';
 
 const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000';
+  process.env.EXPO_PUBLIC_API_URL ?? process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:4000';
 
 const HAZARD_QUEUE_KEY = 'im_queued_hazards_v1';
 const OUTBOX_VECTOR_CLOCK_KEY = 'im_outbox_vector_clock_v1';
@@ -488,7 +489,7 @@ export async function askAssistantOnlineFirst(params: {
   sessionId?: string;
 }): Promise<AssistantChatResponse | null> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 16_000);
+  const timer = setTimeout(() => controller.abort(), 30_000);
   try {
     const res = await fetch(`${API_BASE_URL}/v1/assistant/chat`, {
       method: 'POST',
@@ -717,6 +718,7 @@ export async function createCaregiverShareBeacon(params: {
   };
 }
 
+export let lastLocationIssue = '';
 export async function getDeviceCoordinates(): Promise<{ lat: number; lon: number } | null> {
   if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.geolocation) {
     return new Promise((resolve) => {
@@ -728,11 +730,16 @@ export async function getDeviceCoordinates(): Promise<{ lat: number; lon: number
     });
   }
   try {
-    const perm = await Location.requestForegroundPermissionsAsync();
-    if (perm.status !== 'granted') return null;
+    const granted = await ensureLocationPermission();
+    if (!granted) {
+      lastLocationIssue = 'location permission is off';
+      return null;
+    }
     const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+    lastLocationIssue = '';
     return { lat: pos.coords.latitude, lon: pos.coords.longitude };
-  } catch {
+  } catch (e) {
+    lastLocationIssue = e instanceof Error ? e.message.slice(0, 80) : 'location failed';
     return null;
   }
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -63,6 +63,9 @@ const ONE_TAP_BARRIERS: { category: HazardReport['category']; label: string }[] 
 export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
   const {
     cityPack,
+    userCoords,
+    userAccuracyM,
+    gpsIssue,
     profiles,
     routineConfig,
     etas,
@@ -98,7 +101,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
   }, [cityPack]);
 
   const [sheetMode, setSheetMode] = useState<SheetMode>('plan');
-  const [sheetSnap, setSheetSnap] = useState<SheetSnap>('half');
+  const [sheetSnap, setSheetSnap] = useState<SheetSnap>('peek');
   const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [activeSearchField, setActiveSearchField] = useState<'origin' | 'destination'>('destination');
   const [pinningMode, setPinningMode] = useState<'origin' | 'destination' | null>(null);
@@ -114,7 +117,13 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
   >([]);
   const [expandedRouteId, setExpandedRouteId] = useState<string | null>(null);
   const [beaconFeedback, setBeaconFeedback] = useState<string | null>(null);
-  const [originQuery, setOriginQuery] = useState<string>(defaultCorridor.orig);
+  const [originQuery, setOriginQueryRaw] = useState<string>(defaultCorridor.orig);
+  // While true the start follows the rider's GPS; any choice the rider makes pins it.
+  const originFollowsGps = useRef(true);
+  const setOriginQuery = (v: string) => {
+    originFollowsGps.current = false;
+    setOriginQueryRaw(v);
+  };
   const [destinationQuery, setDestinationQuery] = useState<string>(defaultCorridor.dest);
   const [debouncedOrigin, setDebouncedOrigin] = useState<string>(defaultCorridor.orig);
   const [debouncedDest, setDebouncedDest] = useState<string>(defaultCorridor.dest);
@@ -129,13 +138,32 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
   const [rehearseIdx, setRehearseIdx] = useState(0);
 
   useEffect(() => {
-    setOriginQuery(defaultCorridor.orig);
+    originFollowsGps.current = true;
+    setOriginQueryRaw(defaultCorridor.orig);
     setDestinationQuery(defaultCorridor.dest);
     setDebouncedOrigin(defaultCorridor.orig);
     setDebouncedDest(defaultCorridor.dest);
     setSelectedMapRouteId(null);
     setNearbyStops([]);
   }, [cityPack.city.id, defaultCorridor.orig, defaultCorridor.dest]);
+
+  // The start follows the GPS (nearest stop within 3 km) until the rider chooses a start themselves.
+  useEffect(() => {
+    if (!userCoords || !originFollowsGps.current) return;
+    let best: { name: string; d: number } | null = null;
+    for (const st of cityPack.stops) {
+      if (st.lat === null || st.lon === null) continue;
+      const dy = (st.lat - userCoords.lat) * 111_000;
+      const dx = (st.lon - userCoords.lon) * 111_000 * Math.cos((userCoords.lat * Math.PI) / 180);
+      const d = Math.hypot(dx, dy);
+      if (!best || d < best.d) best = { name: st.name, d };
+    }
+    if (best && best.d <= 3000 && best.name !== originQuery) {
+      setOriginQueryRaw(best.name);
+      setDebouncedOrigin(best.name);
+    }
+  }, [userCoords, cityPack, originQuery]);
+
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -678,7 +706,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
             size={15}
             color={COLORS.text}
           />
-          <Text style={styles.floatingMapPillText}>
+          <Text style={styles.floatingMapPillText} maxFontSizeMultiplier={1.3}>
             {sheetSnap === 'peek'
               ? 'Show Routes'
               : sheetSnap === 'full'
@@ -722,7 +750,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
             size={14}
             color="#FFFFFF"
           />
-          <Text style={styles.floatingProfilePillText}>
+          <Text style={styles.floatingProfilePillText} maxFontSizeMultiplier={1.3}>
             {routineConfig.modeId === 'wheelchair_barrier_free'
               ? 'Step-Free (Wheelchair)'
               : routineConfig.modeId === 'deaf_visual_haptic'
@@ -767,7 +795,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                   </Text>
                 )}
               </View>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={styles.pinCancelBtn}
                 onPress={() => {
                   setPinningMode(null);
@@ -777,7 +805,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                 <Text style={styles.pinCancelText}>Cancel</Text>
               </Pressable>
             </View>
-            <Pressable style={styles.goBtn} onPress={confirmPinnedLocation}>
+            <Pressable accessibilityRole="button" style={styles.goBtn} onPress={confirmPinnedLocation}>
               <Ionicons name="checkmark-circle" size={18} color={COLORS.white} />
               <Text style={styles.goBtnText}>
                 {pinningMode === 'origin' ? 'Confirm Pickup' : 'Confirm Destination'}
@@ -809,7 +837,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                     : routineConfig.modeId === 'cognitive_step_by_step'
                       ? '#7C3AED'
                       : routineConfig.modeId === 'elderly_simplified'
-                        ? '#0D9488'
+                        ? '#0F766E'
                         : '#059669',
             },
           ]}
@@ -827,7 +855,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
             ]}
           >
             {routineConfig.modeId === 'wheelchair_barrier_free'
-              ? `Step-Free Active · ${visibleRoutes.length}/${cityPack.routes.length} ramp/low-floor routes · Stairs & >8% grades excluded`
+              ? `Step-free only · showing ${visibleRoutes.length} of ${cityPack.routes.length} routes · no stairs or steep slopes`
               : routineConfig.modeId === 'deaf_visual_haptic'
                 ? 'Visual & Haptic Active · Speech muted · Visual fleet radar & vibration alerts on'
                 : routineConfig.modeId === 'cognitive_step_by_step'
@@ -852,9 +880,17 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
             >
               <View style={styles.pickupDot} />
               <Text style={styles.pickupText} numberOfLines={1}>
-                {originQuery || 'Current Stop / Pickup'}
+                {originFollowsGps.current && !userCoords
+                  ? `Finding your location…${gpsIssue ? ` (${gpsIssue})` : ''}`
+                  : originFollowsGps.current && userCoords
+                  ? `My location · near ${originQuery}${userAccuracyM ? ` (±${Math.round(userAccuracyM)} m)` : ''}`
+                  : originQuery || 'Current Stop / Pickup'}
               </Text>
-              <Ionicons name="pin-outline" size={14} color={COLORS.textMuted} />
+              <Ionicons
+                name={originFollowsGps.current && userCoords ? 'locate' : 'pin-outline'}
+                size={16}
+                color={originFollowsGps.current && userCoords ? '#1D6FE0' : COLORS.textMuted}
+              />
             </Pressable>
             <View style={styles.routeBoxDivider} />
             <Pressable
@@ -904,7 +940,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
           <>
             {/* Quick Mode Switcher */}
             <View style={styles.modeRow}>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={[styles.modePill, sheetMode === 'plan' && styles.modePillActive]}
             onPress={() => setSheetMode('plan')}
           >
@@ -912,7 +948,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
               Suggested
             </Text>
           </Pressable>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={[styles.modePill, sheetMode === 'lines' && styles.modePillActive]}
             onPress={() => setSheetMode('lines')}
           >
@@ -920,7 +956,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
               Lines ({visibleRoutes.length})
             </Text>
           </Pressable>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={[styles.modePill, sheetMode === 'nearby' && styles.modePillActive]}
             onPress={() => {
               setSheetMode('nearby');
@@ -938,7 +974,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
           showsVerticalScrollIndicator={false}
         >
           {selectedMapRoute && (
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={styles.previewBanner}
               onPress={() => setSelectedMapRouteId(null)}
             >
@@ -958,7 +994,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                 {PREFERENCES.map((p) => {
                   const active = preference === p.key;
                   return (
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       key={p.key}
                       style={[styles.prefChip, active && styles.prefChipActive]}
                       onPress={() => setPreference(p.key)}
@@ -1008,7 +1044,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                             journeyPlan.currency ?? cityPack.city.currency,
                             journeyPlan.fareSource,
                           )
-                        : 'Fallback dispatch'}
+                        : 'Fare not available'}
                     </Text>
                     <View
                       style={[
@@ -1020,8 +1056,8 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                     >
                       <Text style={styles.accTagText}>
                         {journeyPlan.accessibilityStatus === 'verified'
-                          ? 'Step-Free'
-                          : 'Unaudited'}
+                          ? 'Step-free checked'
+                          : 'Not checked yet'}
                       </Text>
                     </View>
                   </View>
@@ -1090,7 +1126,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                   )}
 
                   <View style={{ marginTop: SPACE.sm, paddingTop: SPACE.sm, borderTopWidth: 1, borderTopColor: COLORS.border }}>
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.textMuted, letterSpacing: 0.6, marginBottom: 6 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.textMuted, letterSpacing: 0.6, marginBottom: 6 }}>
                       1-TAP REPORT BARRIER &amp; STEP-FREE REROUTE (&lt;8% GRADE)
                     </Text>
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -1112,7 +1148,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                           accessibilityLabel={`Report ${b.label} and reroute step-free`}
                           accessibilityHint="Flags barrier locally, queues outbox with vector clock, and recalculates barrier-free route"
                         >
-                          <Text style={{ color: '#991B1B', fontSize: 12, fontWeight: '800' }}>
+                          <Text style={{ color: '#991B1B', fontSize: 13, fontWeight: '800' }}>
                             {b.label}
                           </Text>
                         </Pressable>
@@ -1130,7 +1166,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                         }}
                         accessibilityLiveRegion="polite"
                       >
-                        <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
+                        <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
                           {barrierRerouteBanner}
                         </Text>
                       </View>
@@ -1224,11 +1260,11 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                   }}
                 >
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text style={{ color: '#38BDF8', fontSize: 11, fontWeight: '800', letterSpacing: 0.7 }}>
+                    <Text style={{ color: '#38BDF8', fontSize: 13, fontWeight: '800', letterSpacing: 0.7 }}>
                       VISUAL FLEET RADAR · NON-FLASHING
                     </Text>
                     <View style={{ backgroundColor: '#22C55E', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 }}>
-                      <Text style={{ color: '#000000', fontSize: 11, fontWeight: '900' }}>
+                      <Text style={{ color: '#000000', fontSize: 13, fontWeight: '900' }}>
                         {displayedBuses.filter((d) => d.headingTowardRider).length} APPROACHING
                       </Text>
                     </View>
@@ -1423,7 +1459,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                     placeholderTextColor={COLORS.textMuted}
                   />
                 </View>
-                <Pressable style={styles.refreshBtn} onPress={() => void refreshData()}>
+                <Pressable accessibilityRole="button" style={styles.refreshBtn} onPress={() => void refreshData()}>
                   <Ionicons name="refresh" size={17} color={COLORS.primary} />
                 </Pressable>
               </View>
@@ -1443,7 +1479,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
 
                 return (
                   <View key={route.id} style={styles.lineCard}>
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       onPress={() => setExpandedRouteId(expanded ? null : route.id)}
                       style={styles.lineTop}
                     >
@@ -1476,7 +1512,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
 
                     {expanded && (
                       <View style={styles.lineActions}>
-                        <Pressable
+                        <Pressable accessibilityRole="button"
                           style={styles.smallBtn}
                           onPress={() => {
                             setSelectedMapRouteId(route.id);
@@ -1485,13 +1521,13 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                         >
                           <Text style={styles.smallBtnText}>Show on Map</Text>
                         </Pressable>
-                        <Pressable
+                        <Pressable accessibilityRole="button"
                           style={styles.smallBtn}
                           onPress={() => void handleReportBeacon(route.id, route.code)}
                         >
                           <Text style={styles.smallBtnText}>Beacon (2m)</Text>
                         </Pressable>
-                        <Pressable
+                        <Pressable accessibilityRole="button"
                           style={styles.smallBtnPrimary}
                           onPress={() => {
                             const targetId =
@@ -1515,7 +1551,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
             <View style={styles.altCard}>
               <View style={styles.tripTop}>
                 <Text style={styles.altHeader}>Stops within 800m</Text>
-                <Pressable onPress={() => void loadNearbyStops()}>
+                <Pressable accessibilityRole="button" onPress={() => void loadNearbyStops()}>
                   <Text style={styles.linkText}>Scan</Text>
                 </Pressable>
               </View>
@@ -1532,7 +1568,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                         {n.distanceMeters}m · {n.servingRouteIds.length} line(s)
                       </Text>
                     </View>
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       style={styles.smallBtnPrimary}
                       onPress={() => {
                         setSelectedStopId(n.stop.id);
@@ -1564,7 +1600,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Set Route</Text>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 onPress={() => setSearchModalOpen(false)}
                 style={styles.closeBtn}
               >
@@ -1650,7 +1686,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                 {localAutocompleteStops.map((stop) => {
                   const shortName = stop.name.split('(')[0].trim();
                   return (
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       key={stop.id}
                       style={styles.presetItem}
                       onPress={() => {
@@ -1678,7 +1714,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                 })}
 
                 {remoteSuggestions.map((item) => (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={item.id}
                     style={styles.presetItem}
                     onPress={() => {
@@ -1705,7 +1741,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
               <Text style={[styles.groupLabel, { marginTop: 10 }]}>QUICK CORRIDORS</Text>
               <View style={styles.presetCol}>
                 {presets.map(([orig, dest]) => (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={`${orig}-${dest}`}
                     style={styles.presetItem}
                     onPress={() => {
@@ -1724,7 +1760,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
               </View>
             </ScrollView>
 
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={styles.goBtn}
               onPress={() => {
                 setSelectedMapRouteId(null);
@@ -1753,7 +1789,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
       <Modal visible={rehearseOpen} transparent animationType={routineConfig.reducedMotion ? 'none' : 'fade'} onRequestClose={() => setRehearseOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalSheet, { gap: 14 }]}>
-            <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F766E', letterSpacing: 0.6 }}>
+            <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F766E', letterSpacing: 0.6 }}>
               REHEARSE MY TRIP · AT-HOME DRY RUN
             </Text>
             {(() => {
@@ -1830,15 +1866,15 @@ const styles = StyleSheet.create({
     ...SHADOW.card,
   },
   floatingMapPillText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     color: COLORS.text,
     fontFamily: FONT.family,
   },
   floatingProfilePill: {
     position: 'absolute',
-    top: 14,
-    left: 118,
+    top: 70,
+    left: 14,
     zIndex: 400,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1850,7 +1886,7 @@ const styles = StyleSheet.create({
     ...SHADOW.card,
   },
   floatingProfilePillText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '800',
     color: '#FFFFFF',
     fontFamily: FONT.family,
@@ -1922,7 +1958,7 @@ const styles = StyleSheet.create({
   },
   pickupText: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
     color: COLORS.textSecondary,
     fontFamily: FONT.family,
@@ -2076,8 +2112,8 @@ const styles = StyleSheet.create({
   },
   filterInput: { flex: 1, fontSize: 14, color: COLORS.text, fontFamily: FONT.family },
   refreshBtn: {
-    width: 38,
-    height: 38,
+    width: 48,
+    minHeight: 48,
     borderRadius: RADIUS.sm,
     backgroundColor: COLORS.primaryLight,
     alignItems: 'center',
@@ -2102,7 +2138,7 @@ const styles = StyleSheet.create({
   },
   lineBadgeText: {
     color: COLORS.white,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '800',
     fontFamily: FONT.family,
   },

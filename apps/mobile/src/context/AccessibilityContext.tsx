@@ -6,6 +6,9 @@ import React, {
   useMemo,
   useState,
 } from 'react';
+import { AppState } from 'react-native';
+import * as Location from 'expo-location';
+import { ensureLocationPermission } from '../services/permissions';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getAccessibilityRoutineConfig,
@@ -23,6 +26,7 @@ import {
 } from '@inclusive-mobility/shared';
 import {
   detectLocationAndCountryOfflineFirst,
+  lastLocationIssue,
   fetchCityPackOfflineFirst,
   fetchCityRegistryOfflineSafe,
   fetchLiveEtasOfflineFirst,
@@ -70,6 +74,10 @@ interface AccessibilityContextValue {
   pendingDictationTick: number;
   requestVoiceDictation: () => void;
   userCoords: { lat: number; lon: number } | null;
+  /** Horizontal accuracy of the latest GPS fix in metres, when known. */
+  userAccuracyM: number | null;
+  /** Why there is no GPS fix, in plain words; '' when fine. */
+  gpsIssue: string;
   detectedCountry: DetectedCountryInfo | null;
   detectMyLocation: () => Promise<void>;
   selectGlobalCityByQuery: (query: string) => Promise<boolean>;
@@ -109,13 +117,24 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
   const [loadingCity, setLoadingCity] = useState<boolean>(false);
   const [cityLoadError, setCityLoadError] = useState<string | null>(null);
   const [extraHazards, setExtraHazards] = useState<HazardReport[]>([]);
-  const [wakeWordEnabled, setWakeWordEnabled] = useState<boolean>(false);
-  const [wakePhrase, setWakePhrase] = useState<string>('Inclusive');
+  const [wakeWordEnabled, setWakeWordEnabledRaw] = useState<boolean>(true);
+  useEffect(() => {
+    void AsyncStorage.getItem('@im_wake_disabled_v1').then((v) => {
+      if (v === '1') setWakeWordEnabledRaw(false);
+    });
+  }, []);
+  const setWakeWordEnabled = (enabled: boolean) => {
+    setWakeWordEnabledRaw(enabled);
+    void AsyncStorage.setItem('@im_wake_disabled_v1', enabled ? '0' : '1');
+  };
+  const [wakePhrase, setWakePhrase] = useState<string>('Unity');
   const [wakeStatus, setWakeStatus] = useState<WakeWordStatus>('off');
   const [isDictating, setIsDictating] = useState<boolean>(false);
   const [pendingVoiceCommand, setPendingVoiceCommand] = useState<string | null>(null);
   const [pendingDictationTick, setPendingDictationTick] = useState<number>(0);
   const [userCoords, setUserCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const [userAccuracyM, setUserAccuracyM] = useState<number | null>(null);
+  const [gpsIssue, setGpsIssue] = useState<string>('');
   const [detectedCountry, setDetectedCountry] = useState<DetectedCountryInfo | null>(null);
   const requestVoiceDictation = useCallback(() => {
     setPendingDictationTick((n) => n + 1);
@@ -123,7 +142,11 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
 
   const detectMyLocation = useCallback(async () => {
     const detected = await detectLocationAndCountryOfflineFirst(SAMPLE_CITY_PACKS);
-    if (!detected) return;
+    if (!detected) {
+      setGpsIssue(lastLocationIssue || 'no fix yet');
+      return;
+    }
+    setGpsIssue('');
     setUserCoords(detected.coords);
     setDetectedCountry(detected.country);
     setCityPack(detected.pack);
@@ -169,9 +192,55 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
         setCityIdState(saved);
       } else {
         setNeedsCitySelection(true);
+      }
+      // Always find where the rider is: the saved city is only the first paint.
+      // One permission request first, so the two location calls never race each other's dialog.
+      void ensureLocationPermission().then(() => {
+          void detectMyLocation();
+          void startWatch();
+      });
+    });
+    // Live GPS: follow the rider closely while the app is in front, and look again when it returns.
+    let watcher: Location.LocationSubscription | null = null;
+    const startWatch = async () => {
+      watcher?.remove();
+      watcher = null;
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        if (perm.status !== 'granted') return;
+        if (perm.android?.accuracy === 'coarse') {
+          setGpsIssue('only approximate location is allowed — choose Precise in the phone settings');
+        }
+        // Show something at once from the last known fix, then refine with live GPS.
+        const last = await Location.getLastKnownPositionAsync();
+        if (last) {
+          setUserCoords({ lat: last.coords.latitude, lon: last.coords.longitude });
+          setUserAccuracyM(last.coords.accuracy ?? null);
+        }
+        watcher = await Location.watchPositionAsync(
+          { accuracy: Location.Accuracy.High, distanceInterval: 8, timeInterval: 4000 },
+          (pos) => {
+            setUserCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+            setUserAccuracyM(pos.coords.accuracy ?? null);
+          },
+        );
+      } catch (e) {
+        setGpsIssue(e instanceof Error ? e.message.slice(0, 80) : 'GPS failed');
+      }
+    };
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') {
         void detectMyLocation();
+        void startWatch();
+      } else {
+        watcher?.remove();
+        watcher = null;
       }
     });
+    return () => {
+      sub.remove();
+      watcher?.remove();
+    };
   }, []);
 
   const setCityId = useCallback((nextCityId: string) => {
@@ -333,6 +402,8 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
         pendingDictationTick,
         requestVoiceDictation,
         userCoords,
+        userAccuracyM,
+        gpsIssue,
         detectedCountry,
         detectMyLocation,
         selectGlobalCityByQuery,

@@ -147,8 +147,15 @@ test('UN -> country -> subdivision -> city -> vehicle/driver hierarchy with scop
       assignedVehicleId: 'VEH-ET-AA-001',
     });
     assert.equal(wrongVehicle.status, 400);
-    const ghostCity = await superApi('POST', '/v1/admin/drivers', { name: 'Ghost', cityId: 'nowhere-city' });
-    assert.equal(ghostCity.status, 404);
+    // UN and country admins oversee: they do not register drivers or vehicles themselves.
+    const unDriver = await superApi('POST', '/v1/admin/drivers', { name: 'UN Driver', cityId: hawassaId });
+    assert.equal(unDriver.status, 403);
+    const countryDriver = await etApi('POST', '/v1/admin/drivers', { name: 'Country Driver', cityId: hawassaId });
+    assert.equal(countryDriver.status, 403);
+    const countryVehicle = await etApi('POST', '/v1/admin/vehicles', { plate: 'ET-9-00001', cityId: hawassaId });
+    assert.equal(countryVehicle.status, 403);
+    const ghostCity = await sidamaApi('POST', '/v1/admin/drivers', { name: 'Ghost', cityId: 'nowhere-city' });
+    assert.equal(ghostCity.status, 403);
 
     // Only an OPD auditor (or the UN) can verify accessibility; operators cannot self-certify.
     const selfVerify = await sidamaApi('POST', `/v1/admin/vehicles/${vehicleId}/verify`, {});
@@ -162,7 +169,8 @@ test('UN -> country -> subdivision -> city -> vehicle/driver hierarchy with scop
     assert.equal(addisVerify.status, 200);
     assert.equal(addisVerify.body.vehicle.accessibilitySource, 'verified');
     assert.equal(addisVerify.body.vehicle.verification.verifiedBy, 'ET-OPD-01');
-    const unVerify = await superApi('PATCH', '/v1/admin/vehicles/VEH-ET-AA-002', {
+    const addisOperatorApi = api(srv.baseUrl, await login(srv.baseUrl, 'ADDIS-OP-01', '4321'));
+    const unVerify = await addisOperatorApi('PATCH', '/v1/admin/vehicles/VEH-ET-AA-002', {
       accessibility: { wheelchairRamp: true },
     });
     assert.equal(unVerify.status, 200);

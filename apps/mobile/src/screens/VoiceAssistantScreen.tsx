@@ -1,3 +1,7 @@
+import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
+import { buildSpeechVocabulary, correctTranscript } from '../services/speechCorrection';
+import { runVoiceConversation } from '../services/voiceAgent';
+import { listenOnce, speakAndWait, stopSpeaking } from '../services/nativeSpeech';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
@@ -38,6 +42,8 @@ import {
   askAssistantOnlineFirst,
   createCaregiverShareBeacon,
   fetchLiveDrivers,
+  sendDriverBoardingRequest,
+  fetchBoardingRequestStatus,
   subscribeRiderApproachStream,
 } from '../services/TransitApiClient';
 import {
@@ -103,6 +109,7 @@ export function VoiceAssistantScreen({
     pendingVoiceCommand,
     setPendingVoiceCommand,
     pendingDictationTick,
+    wakePhrase,
   } = useAccessibility();
 
   const [cognitiveStepIdx, setCognitiveStepIdx] = useState(0);
@@ -254,7 +261,8 @@ export function VoiceAssistantScreen({
   const [listening, setListening] = useState(false);
   const [micNotice, setMicNotice] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView | null>(null);
-  const handleAskRef = useRef<(rawInput: string) => Promise<void>>(async () => {});
+  const [showOptions, setShowOptions] = useState(false);
+  const handleAskRef = useRef<(rawInput: string, silent?: boolean) => Promise<string>>(async () => '');
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
@@ -302,9 +310,9 @@ export function VoiceAssistantScreen({
     });
   }, [t.quickPrompts, cityPack]);
 
-  const handleAsk = async (rawInput: string) => {
+  const handleAsk = async (rawInput: string, silent = false): Promise<string> => {
     const text = rawInput.trim();
-    if (!text) return;
+    if (!text) return '';
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -355,7 +363,7 @@ export function VoiceAssistantScreen({
         userMsg,
         { id: `a-${Date.now()}`, role: 'assistant', text: intReply, fallbackNotice: res.fallbackNotice },
       ]);
-      return;
+      return intReply;
     }
 
     const detected = detectSpokenLanguage(text, language);
@@ -396,13 +404,27 @@ export function VoiceAssistantScreen({
       lon: refStop?.lon ?? undefined,
     });
 
-    if (onlineAi?.source === 'ollama' && onlineAi.reply) {
+    // Step-free riders always take the server answer: it only offers buses whose registered
+    // vehicle has a ramp or low floor. The local planner cannot check the vehicle.
+    const stepFreeRider = activeProfiles.includes('step_free');
+    if (onlineAi?.reply && (onlineAi.source === 'ollama' || stepFreeRider)) {
       reply = onlineAi.reply;
+      if (stepFreeRider && onlineAi.source !== 'ollama') {
+        const ramp = (onlineAi.liveBuses ?? []).filter(
+          (b) => b.accessibility?.wheelchairRamp || b.accessibility?.lowFloor,
+        );
+        if (ramp.length > 0) {
+          const b = ramp[0];
+          reply += ` Live now with a ramp or low floor: Bus ${b.routeCode}${
+            b.distanceMeters != null ? `, ${(b.distanceMeters / 1000).toFixed(1)} km away` : ''
+          }.`;
+        }
+      }
       planResult = onlineAi.plan ?? null;
       if (planResult) setTrackedPlan(planResult);
       approachingBuses = onlineAi.approachingBuses ?? [];
       liveBuses = onlineAi.liveBuses ?? [];
-      aiModelLabel = onlineAi.model ? `AI · ${onlineAi.model}` : 'AI';
+      aiModelLabel = onlineAi.model ? `AI · ${onlineAi.model}` : onlineAi.source === 'ollama' ? 'AI' : 'Verified step-free check';
     } else {
 
     const buildLiveDriverSummary = (drivers: LiveBusMarker[]): string => {
@@ -527,12 +549,14 @@ export function VoiceAssistantScreen({
     }
 
     setRoutineState('SPEAKING_SUMMARY');
-    const result = await announceMultimodal({
-      message: reply,
-      profiles: activeProfiles,
-      language: activeT.ttsLocale,
-      haptic: 'arrival',
-    });
+    const result = silent
+      ? { fallbackNotice: undefined }
+      : await announceMultimodal({
+          message: reply,
+          profiles: activeProfiles,
+          language: activeT.ttsLocale,
+          haptic: 'arrival',
+        });
     setRoutineState(planResult ? 'TRACKING_ACTIVE' : 'IDLE');
 
     const botMsg: ChatMessage = {
@@ -554,9 +578,10 @@ export function VoiceAssistantScreen({
 
     setMessages((prev) => [...prev, userMsg, botMsg]);
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    return reply;
   };
 
-  handleAskRef.current = handleAsk;
+  handleAskRef.current = handleAsk as (rawInput: string) => Promise<string>;
 
   useEffect(() => {
     if (!pendingVoiceCommand) return;
@@ -621,15 +646,162 @@ export function VoiceAssistantScreen({
         return;
       }
     }
+    if (Platform.OS !== 'web') {
+      void startUnityConversation();
+      return;
+    }
     const fallbackPrompt = cityQuickPrompts[0];
     setQuery(fallbackPrompt);
     void handleAsk(fallbackPrompt);
+  };
+
+  // Hands-free agent: greets, listens, confirms, answers by voice, offers to start the trip.
+  const talking = useRef(false);
+  const startUnityConversation = async () => {
+    if (talking.current) {
+      talking.current = false;
+      stopSpeaking();
+      return;
+    }
+    try {
+      const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!perm.granted) {
+        setMicNotice('Microphone permission is off. Allow it in Settings, or type below.');
+        setRoutineState('IDLE');
+        return;
+      }
+    } catch {
+      setMicNotice('Speech recognition is not available on this phone. Type below.');
+      return;
+    }
+    talking.current = true;
+    setIsDictating(true);
+    setListening(true);
+    const vocabulary = buildSpeechVocabulary(cityPack.stops, cityPack.city.stopAliases ?? {});
+    const lang = t.ttsLocale;
+    try {
+      await runVoiceConversation({
+        agentName: wakePhrase,
+        vocabulary,
+        speak: (text) => speakAndWait(text, lang),
+        listen: () => listenOnce(lang, vocabulary, setQuery),
+        ask: (text) => handleAskRef.current(text, true),
+        startTrip: () => onNavigateToOnboard(),
+        notifyDriver: async () => {
+          const here = userCoords;
+          const stops = cityPack.stops.filter((st) => st.lat !== null && st.lon !== null);
+          if (!here || stops.length === 0) return "I can't tell where you are yet. Please turn on location and try again.";
+          const near = stops
+            .map((st) => ({ st, d: (st.lat! - here.lat) ** 2 + (st.lon! - here.lon) ** 2 }))
+            .sort((a, b) => a.d - b.d)[0].st;
+          const live = await fetchLiveDrivers(cityPack.city.id, here);
+          const bus = live.find((b) => b.accessibility?.wheelchairRamp) ?? live[0];
+          const req = await sendDriverBoardingRequest({
+            cityId: cityPack.city.id,
+            driverId: bus?.driverId,
+            routeId: bus?.routeId,
+            stopId: near.id,
+            stopName: near.name,
+            profiles,
+            note: 'Wheelchair ramp / boarding assistance requested by voice',
+          });
+          if (req) {
+            let tries = 0;
+            const timer = setInterval(() => {
+              tries += 1;
+              void fetchBoardingRequestStatus(req.id).then((latest) => {
+                if (latest?.status === 'acknowledged') {
+                  clearInterval(timer);
+                  void speakAndWait('Good news. The driver confirmed. They will stop and put the ramp down for you.', lang);
+                }
+              });
+              if (tries >= 40) clearInterval(timer);
+            }, 4000);
+          }
+          return req
+            ? `Done. I told the driver you are waiting at ${near.name}. I'll let you know when they confirm.`
+            : "I couldn't reach the driver. Please show your boarding card at the door.";
+        },
+        cancelled: () => !talking.current,
+        onState: (st) => {
+          setListening(st === 'listening');
+          setRoutineState(st === 'listening' ? 'LISTENING_DESTINATION' : st === 'thinking' ? 'ASSESSING_FLEET' : 'SPEAKING_SUMMARY');
+        },
+      });
+    } finally {
+      talking.current = false;
+      setListening(false);
+      setIsDictating(false);
+      setRoutineState('IDLE');
+    }
+  };
+
+  // Android and iOS: the phone's own speech recogniser (expo-speech-recognition).
+  const startNativeDictation = async () => {
+    try {
+      const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!perm.granted) {
+        setMicNotice('Microphone permission is off. Allow it in Settings, or type below.');
+        setRoutineState('IDLE');
+        return;
+      }
+      setIsDictating(true);
+      setListening(true);
+      const vocabulary = buildSpeechVocabulary(cityPack.stops, cityPack.city.stopAliases ?? {});
+      let heard = '';
+      let alternatives: string[] = [];
+      const subs = [
+        ExpoSpeechRecognitionModule.addListener('result', (ev) => {
+          alternatives = (ev.results ?? []).map((r) => r.transcript).filter(Boolean);
+          heard = alternatives[0] ?? heard;
+          if (heard) setQuery(heard);
+        }),
+        ExpoSpeechRecognitionModule.addListener('error', () => {
+          setMicNotice('Could not hear you. Tap the microphone to retry, or type below.');
+        }),
+        ExpoSpeechRecognitionModule.addListener('end', () => {
+          subs.forEach((s) => s.remove());
+          setListening(false);
+          setIsDictating(false);
+          if (heard) {
+            // Snap place names the recogniser got wrong to the city's real stop names.
+            const fixed = correctTranscript(alternatives.length ? alternatives : [heard], vocabulary);
+            setQuery(fixed);
+            void handleAskRef.current(fixed);
+          } else setRoutineState('IDLE');
+        }),
+      ];
+      ExpoSpeechRecognitionModule.start({
+        lang: t.ttsLocale,
+        interimResults: true,
+        continuous: false,
+        maxAlternatives: 5,
+        contextualStrings: vocabulary,
+      });
+    } catch {
+      setListening(false);
+      setIsDictating(false);
+      setMicNotice('Speech recognition is not available on this phone. Type below.');
+      setRoutineState('IDLE');
+    }
   };
   handleVoiceMicRef.current = handleVoiceMic;
 
   return (
     <View style={styles.root}>
       <View style={styles.langTopBar}>
+        <Pressable
+          onPress={() => setShowOptions((v) => !v)}
+          style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 }}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showOptions }}
+          accessibilityLabel={`Language ${getLanguageMeta(language).name} and more options`}
+        >
+          <Text style={{ fontSize: 16, fontWeight: '700', color: COLORS.text }}>
+            {getLanguageMeta(language).nativeName} · More
+          </Text>
+        </Pressable>
+        {showOptions && (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -660,6 +832,7 @@ export function VoiceAssistantScreen({
             );
           })}
         </ScrollView>
+        )}
       </View>
 
       <View
@@ -672,6 +845,7 @@ export function VoiceAssistantScreen({
           gap: 6,
         }}
       >
+        {routineState !== 'IDLE' && (
         <View
           style={{
             flexDirection: 'row',
@@ -682,10 +856,19 @@ export function VoiceAssistantScreen({
           accessibilityLiveRegion="polite"
           accessibilityLabel={`Voice routine state: ${routineState.replace(/_/g, ' ').toLowerCase()}`}
         >
-          <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.textMuted }}>
-            MODE: {routineConfig.modeId.replace(/_/g, ' ').toUpperCase()} · STATE: {routineState}
+          <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textMuted }}>
+            {routineConfig.modeId.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())} ·{' '}
+            {{
+              IDLE: 'Ready',
+              WAKE_DETECTED: 'Waking up',
+              LISTENING_DESTINATION: 'Listening',
+              ASSESSING_FLEET: 'Checking buses',
+              SPEAKING_SUMMARY: 'Speaking',
+              TRACKING_ACTIVE: 'Tracking your trip',
+            }[routineState as string] ?? 'Ready'}
           </Text>
         </View>
+        )}
         <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
           <Pressable
             onPress={() => void handleAsk('Where am I?')}
@@ -694,36 +877,38 @@ export function VoiceAssistantScreen({
               paddingHorizontal: 12,
               paddingVertical: 8,
               borderRadius: RADIUS.sm,
-              minHeight: 40,
+              minHeight: 48,
               justifyContent: 'center',
             }}
             accessibilityRole="button"
             accessibilityLabel="Where am I? Help"
             accessibilityHint="Speaks your current city, active stop, and next step"
           >
-            <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>
+            <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>
               Where am I? / Help
             </Text>
           </Pressable>
+          {showOptions && (
           <Pressable
             onPress={() => void handleShareLiveTrip()}
             style={{
-              backgroundColor: '#0D9488',
+              backgroundColor: '#0F766E',
               paddingHorizontal: 12,
               paddingVertical: 8,
               borderRadius: RADIUS.sm,
-              minHeight: 40,
+              minHeight: 48,
               justifyContent: 'center',
             }}
             accessibilityRole="button"
             accessibilityLabel="Share Live Trip with caregiver"
             accessibilityHint="Generates a time-bounded read-only trip link with zero permanent PII"
           >
-            <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>
+            <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>
               Share Live Trip
             </Text>
           </Pressable>
-          {activeCognitiveSteps.length > 0 && (
+          )}
+          {showOptions && activeCognitiveSteps.length > 0 && (
             <Pressable
               onPress={() => {
                 setRehearseStepIdx(0);
@@ -734,21 +919,21 @@ export function VoiceAssistantScreen({
                 paddingHorizontal: 12,
                 paddingVertical: 8,
                 borderRadius: RADIUS.sm,
-                minHeight: 40,
+                minHeight: 48,
                 justifyContent: 'center',
               }}
               accessibilityRole="button"
               accessibilityLabel={rehearsingTrip ? 'Close Rehearse My Trip' : 'Rehearse My Trip'}
               accessibilityHint="Walks through your 3 to 4 plain-language steps calmly before leaving home"
             >
-              <Text style={{ color: '#0F172A', fontSize: 12, fontWeight: '800' }}>
+              <Text style={{ color: '#0F172A', fontSize: 13, fontWeight: '800' }}>
                 {rehearsingTrip ? 'Close Rehearsal' : 'Rehearse My Trip'}
               </Text>
             </Pressable>
           )}
         </View>
         {shareBeaconStatus && (
-          <Text style={{ fontSize: 11, fontWeight: '700', color: '#0F766E' }} selectable>
+          <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F766E' }} selectable>
             {shareBeaconStatus}
           </Text>
         )}
@@ -763,7 +948,7 @@ export function VoiceAssistantScreen({
           <View
             style={[
               styles.approachingCard,
-              { borderColor: '#0D9488', borderWidth: 2, backgroundColor: '#ECFDF5' },
+              { borderColor: '#0F766E', borderWidth: 2, backgroundColor: '#ECFDF5' },
             ]}
           >
             <Text style={[styles.approachingTitle, { color: '#0F766E' }]}>
@@ -999,6 +1184,22 @@ export function VoiceAssistantScreen({
             {micNotice}
           </Text>
         )}
+        <Pressable
+          style={[styles.unityBtn, listening && styles.unityBtnLive]}
+          onPress={handleVoiceMic}
+          accessibilityRole="button"
+          accessibilityLabel={listening ? 'Unity is listening. Tap to stop.' : `Talk to ${wakePhrase}`}
+          accessibilityHint="Starts a spoken conversation to plan your trip"
+        >
+          <Ionicons name={listening ? 'radio' : 'mic'} size={26} color={COLORS.white} />
+          <Text style={styles.unityBtnText}>
+            {listening
+              ? 'Listening… tap to stop'
+              : routineState === 'SPEAKING_SUMMARY' || routineState === 'ASSESSING_FLEET'
+                ? `${wakePhrase} is talking · tap to stop`
+                : `Talk to ${wakePhrase}`}
+          </Text>
+        </Pressable>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -1084,7 +1285,7 @@ const styles = StyleSheet.create({
   rtlText: { textAlign: 'right', writingDirection: 'rtl' },
   fallbackNotice: {
     marginTop: 6,
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '700',
     color: COLORS.warning,
   },
@@ -1102,7 +1303,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.sm,
     paddingVertical: 9,
   },
-  planActionText: { color: COLORS.primary, fontWeight: '700', fontSize: 12 },
+  planActionText: { color: COLORS.primary, fontWeight: '700', fontSize: 13 },
   planActionBtnPrimary: {
     flex: 1,
     flexDirection: 'row',
@@ -1113,7 +1314,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.sm,
     paddingVertical: 9,
   },
-  planActionPrimaryText: { color: COLORS.white, fontWeight: '700', fontSize: 12 },
+  planActionPrimaryText: { color: COLORS.white, fontWeight: '700', fontSize: 13 },
   composerArea: {
     backgroundColor: COLORS.surface,
     borderTopWidth: 1,
@@ -1131,7 +1332,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
-  promptChipText: { fontSize: 12, fontWeight: '600', color: COLORS.text },
+  promptChipText: { fontSize: 13, fontWeight: '600', color: COLORS.text },
   composerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1157,7 +1358,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   langDetectedBadge: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '700',
     color: COLORS.primary,
     marginBottom: 4,
@@ -1172,7 +1373,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   approachingTitle: {
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '800',
     color: COLORS.textMuted,
     letterSpacing: 0.5,
@@ -1189,13 +1390,25 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.sm,
     alignItems: 'center',
   },
-  approachingBadgeText: { color: COLORS.white, fontSize: 11, fontWeight: '800' },
-  approachingLine: { fontSize: 12, fontWeight: '700', color: COLORS.text },
-  approachingSub: { fontSize: 11, color: COLORS.textSecondary },
+  approachingBadgeText: { color: COLORS.white, fontSize: 13, fontWeight: '800' },
+  approachingLine: { fontSize: 13, fontWeight: '700', color: COLORS.text },
+  approachingSub: { fontSize: 13, color: COLORS.textSecondary },
+  unityBtn: {
+    marginHorizontal: 14,
+    minHeight: 64,
+    borderRadius: 999,
+    backgroundColor: COLORS.primaryDark,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  unityBtnLive: { backgroundColor: COLORS.danger },
+  unityBtnText: { color: COLORS.white, fontSize: 18, fontWeight: '700' },
   micBtn: { backgroundColor: COLORS.accent },
   micListening: { backgroundColor: COLORS.danger },
   micNoticeText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
     color: COLORS.warning,
     paddingHorizontal: 14,
@@ -1225,12 +1438,12 @@ const styles = StyleSheet.create({
     borderColor: COLORS.primary,
   },
   langChipText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '600',
     color: COLORS.textSecondary,
   },
   langChipTextActive: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '700',
     color: COLORS.primaryDark,
   },

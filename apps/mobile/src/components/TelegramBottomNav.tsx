@@ -138,6 +138,7 @@ export function TelegramBottomNav({
               <Text
                 style={[styles.label, selected && styles.labelSelected]}
                 numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
               >
                 {tab.label}
               </Text>
@@ -199,7 +200,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary,
   },
   label: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '600',
     color: COLORS.textSecondary,
     fontFamily: FONT.family,

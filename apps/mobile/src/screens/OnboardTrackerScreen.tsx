@@ -533,7 +533,7 @@ export function OnboardTrackerScreen() {
                 )}
                 <View style={styles.stepItem}>
                   <View style={[styles.stepDot, active && styles.stepDotActive]} />
-                  <Text style={styles.stepLabel}>{label}</Text>
+                  <Text style={styles.stepLabel} maxFontSizeMultiplier={1.15} numberOfLines={1}>{label}</Text>
                 </View>
               </React.Fragment>
             );
@@ -573,9 +573,11 @@ export function OnboardTrackerScreen() {
               ]}
             >
               {trackedDriver
-                ? trackedDriver.isMoving
-                  ? 'MOVING LIVE'
-                  : 'STATIONARY'
+                ? Date.now() - Date.parse(trackedDriver.marker.updatedAtIso) > 45_000
+                  ? 'SIGNAL LOST'
+                  : trackedDriver.isMoving
+                    ? 'MOVING LIVE'
+                    : 'STATIONARY'
                 : 'NO ACTIVE DRIVER'}
             </Text>
           </View>
@@ -717,7 +719,7 @@ export function OnboardTrackerScreen() {
                 {activeDrivers.map((d) => {
                   const selected = d.marker.driverId === trackedDriver.marker.driverId;
                   return (
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       key={d.marker.driverId}
                       style={[styles.driverChip, selected && styles.driverChipActive]}
                       onPress={() => setSelectedDriverId(d.marker.driverId)}
@@ -908,7 +910,7 @@ const styles = StyleSheet.create({
   heroStageLabel: {
     flex: 1,
     color: COLORS.white,
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '800',
     letterSpacing: 0.7,
     fontFamily: FONT.family,
@@ -923,7 +925,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   streamDot: { width: 7, height: 7, borderRadius: 999 },
-  streamBadgeText: { color: COLORS.white, fontSize: 10, fontWeight: '800' },
+  streamBadgeText: { color: COLORS.white, fontSize: 13, fontWeight: '800' },
   heroStatus: {
     color: COLORS.white,
     fontSize: 16,
@@ -940,7 +942,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.22)',
   },
-  stepItem: { alignItems: 'center', gap: 4 },
+  stepItem: { alignItems: 'center', gap: 4, flexShrink: 1 },
   stepDot: {
     width: 10,
     height: 10,
@@ -957,7 +959,7 @@ const styles = StyleSheet.create({
   stepConnectorActive: {
     backgroundColor: COLORS.white,
   },
-  stepLabel: { color: COLORS.white, fontSize: 11, fontWeight: '600' },
+  stepLabel: { color: COLORS.white, fontSize: 13, fontWeight: '600' },
   card: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
@@ -971,6 +973,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
   },
   destTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   cardTitle: { fontSize: 13, fontWeight: '700', color: COLORS.textSecondary },
@@ -978,7 +982,7 @@ const styles = StyleSheet.create({
   motionPillMoving: { backgroundColor: '#D1FAE5' },
   motionPillSteady: { backgroundColor: '#FEF3C7' },
   motionPillIdle: { backgroundColor: COLORS.surfaceMuted },
-  motionPillText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
+  motionPillText: { fontSize: 13, fontWeight: '800', letterSpacing: 0.4 },
   motionPillTextMoving: { color: '#065F46' },
   motionPillTextSteady: { color: '#92400E' },
   motionPillTextIdle: { color: COLORS.textMuted },
@@ -990,9 +994,9 @@ const styles = StyleSheet.create({
     padding: 10,
     gap: 2,
   },
-  telemetryLabel: { fontSize: 11, fontWeight: '600', color: COLORS.textMuted },
+  telemetryLabel: { fontSize: 13, fontWeight: '600', color: COLORS.textMuted },
   telemetryValue: { fontSize: 16, fontWeight: '800', color: COLORS.text },
-  telemetrySub: { fontSize: 11, color: COLORS.textSecondary },
+  telemetrySub: { fontSize: 13, color: COLORS.textSecondary },
   telemetryFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1001,8 +1005,8 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingTop: 4,
   },
-  telemetryFooterText: { fontSize: 12, fontWeight: '700', color: COLORS.primaryDark },
-  telemetryFooterMeta: { fontSize: 11, color: COLORS.textMuted },
+  telemetryFooterText: { fontSize: 13, fontWeight: '700', color: COLORS.primaryDark },
+  telemetryFooterMeta: { fontSize: 13, color: COLORS.textMuted },
   driverSwitchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
   driverChip: {
     backgroundColor: COLORS.surfaceMuted,
@@ -1016,7 +1020,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary,
     borderColor: COLORS.primary,
   },
-  driverChipText: { fontSize: 12, fontWeight: '700', color: COLORS.text },
+  driverChipText: { fontSize: 13, fontWeight: '700', color: COLORS.text },
   driverChipTextActive: { color: COLORS.white },
   accBadgeRow: {
     flexDirection: 'row',
@@ -1036,7 +1040,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   accBadgeText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '700',
     color: '#065F46',
   },
@@ -1057,7 +1061,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   rampStatusText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     color: '#0369A1',
     marginTop: 4,
@@ -1068,7 +1072,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: RADIUS.sm,
   },
-  changeBtnText: { color: COLORS.primaryDark, fontSize: 12, fontWeight: '700' },
+  changeBtnText: { color: COLORS.primaryDark, fontSize: 13, fontWeight: '700' },
   stopName: { fontSize: 17, fontWeight: '800', color: COLORS.text },
   stopCue: { fontSize: 13, color: COLORS.textSecondary },
   pickerBox: { gap: 6, marginTop: 6 },

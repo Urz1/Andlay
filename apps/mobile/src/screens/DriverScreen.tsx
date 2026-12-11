@@ -8,6 +8,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Haptics from 'expo-haptics';
+import * as Speech from 'expo-speech';
 import { Ionicons } from '@expo/vector-icons';
 import {
   computeBearingDeg,
@@ -37,6 +40,14 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
   const { cityPack, setCityId } = useAccessibility();
   const [driverIdInput, setDriverIdInput] = useState(initialDriverId);
   const [pinInput, setPinInput] = useState('');
+  const [showPin, setShowPin] = useState(false);
+  const pendingSeen = useRef(0);
+  useEffect(() => {
+    if (initialDriverId) return;
+    AsyncStorage.getItem('@im_last_driver_id_v1')
+      .then((v) => v && setDriverIdInput((cur) => cur || v))
+      .catch(() => undefined);
+  }, [initialDriverId]);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [signedDriver, setSignedDriver] = useState<RegisteredDriver | null>(null);
@@ -469,6 +480,16 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
     }, 1800);
   };
 
+  const pendingCount = boardingRequests.filter((r) => r.status !== 'acknowledged').length;
+  useEffect(() => {
+    if (pendingCount > pendingSeen.current) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined);
+      const next = boardingRequests.find((r) => r.status !== 'acknowledged');
+      Speech.speak(`Rider needs a ramp${next ? ` at ${next.stopName}` : ''}.`, { rate: 0.95 });
+    }
+    pendingSeen.current = pendingCount;
+  }, [pendingCount]);
+
   if (!signedDriver) {
     return (
       <ScrollView style={styles.root} contentContainerStyle={styles.content}>
@@ -493,29 +514,44 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
           <Text style={styles.sectionLabel}>DRIVER CREDENTIALS</Text>
           <View style={{ gap: SPACE.sm }}>
             <TextInput
-              style={styles.input}
+              style={[styles.input, { minHeight: 64, fontSize: 20 }]}
               value={driverIdInput}
               onChangeText={setDriverIdInput}
+              onBlur={() => {
+                if (driverIdInput.trim())
+                  AsyncStorage.setItem('@im_last_driver_id_v1', driverIdInput.trim()).catch(() => undefined);
+              }}
               placeholder="Driver ID (e.g. DRV-101)"
               placeholderTextColor={COLORS.textMuted}
               autoCapitalize="characters"
+              autoCorrect={false}
               accessibilityLabel="Driver ID"
             />
-            <TextInput
-              style={styles.input}
-              value={pinInput}
-              onChangeText={setPinInput}
-              placeholder="4-digit PIN"
-              placeholderTextColor={COLORS.textMuted}
-              secureTextEntry
-              keyboardType="number-pad"
-              accessibilityLabel="Driver PIN"
-            />
+            <View style={{ flexDirection: 'row', gap: SPACE.sm, alignItems: 'center' }}>
+              <TextInput
+                style={[styles.input, { flex: 1, minHeight: 64, fontSize: 20 }]}
+                value={pinInput}
+                onChangeText={setPinInput}
+                placeholder="4-digit PIN"
+                placeholderTextColor={COLORS.textMuted}
+                secureTextEntry={!showPin}
+                keyboardType="number-pad"
+                accessibilityLabel="Driver PIN"
+              />
+              <Pressable
+                onPress={() => setShowPin((v) => !v)}
+                style={{ width: 64, height: 64, alignItems: 'center', justifyContent: 'center' }}
+                accessibilityRole="button"
+                accessibilityLabel={showPin ? 'Hide PIN' : 'Show PIN'}
+              >
+                <Ionicons name={showPin ? 'eye-off-outline' : 'eye-outline'} size={26} color={COLORS.primaryDark} />
+              </Pressable>
+            </View>
             {loginError && (
               <Text style={styles.errorText}>{loginError}</Text>
             )}
             <Pressable
-              style={styles.primaryBtn}
+              style={[styles.primaryBtn, { minHeight: 64 }]}
               onPress={() => void handleSignIn()}
               disabled={signingIn}
               accessibilityRole="button"
@@ -589,6 +625,58 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
         </View>
 
         <Text style={styles.statusMessage}>{statusMessage}</Text>
+      </View>
+
+      {boardingRequests.length > 0 && (
+        <View style={[styles.card, styles.requestCard]}>
+          <Text style={[styles.sectionLabel, { color: '#9A3412' }]}>
+            RIDER NEEDS A RAMP ({boardingRequests.length})
+          </Text>
+          {boardingRequests.slice(0, 3).map((req) => (
+            <View key={req.id} style={styles.requestRow}>
+              <Ionicons name="accessibility" size={18} color="#C2410C" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.requestStop}>
+                  Ramp / Boarding Help at {req.stopName}
+                </Text>
+                <Text style={styles.requestMeta}>
+                  {req.profiles.join(', ')}
+                  {req.note ? ` · ${req.note}` : ''}
+                </Text>
+              </View>
+              {req.status === 'acknowledged' ? (
+                <Text style={styles.requestMeta}>Acknowledged</Text>
+              ) : (
+                <Pressable
+                  style={{ minHeight: 64, minWidth: 120, backgroundColor: '#166534', borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Acknowledge boarding request at ${req.stopName}`}
+                  onPress={() => {
+                    void acknowledgeBoardingRequest(req.id, signedDriver!.driverId, pinInput.trim()).then(
+                      (updated) => {
+                        if (updated) {
+                          setBoardingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+                        }
+                      },
+                    );
+                  }}
+                >
+                  <Text style={[styles.requestStop, { color: '#FFFFFF', fontSize: 18 }]}>I see you</Text>
+                </Pressable>
+              )}
+            </View>
+          ))}
+        </View>
+      )}
+
+      <View
+        accessible
+        accessibilityLiveRegion="polite"
+        style={{ minHeight: 72, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: broadcastMode !== 'offline' ? '#065F46' : '#334155' }}
+      >
+        <Text style={{ color: '#FFFFFF', fontSize: 26, fontWeight: '900' }}>
+          {broadcastMode !== 'offline' ? 'ON AIR · riders can see your bus' : 'OFF AIR · riders cannot see you'}
+        </Text>
       </View>
 
       <View style={styles.card}>
@@ -674,7 +762,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
               {cityPack.stops.slice(0, 10).map((s) => {
                 const active = s.id === originStopId;
                 return (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={`o-${s.id}`}
                     style={[styles.stopPickChip, active && styles.stopPickChipActive]}
                     onPress={() => setOriginStopId(s.id)}
@@ -691,7 +779,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
               {cityPack.stops.slice(0, 10).map((s) => {
                 const active = s.id === destStopId;
                 return (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={`d-${s.id}`}
                     style={[styles.stopPickChip, active && styles.stopPickChipActive]}
                     onPress={() => setDestStopId(s.id)}
@@ -716,13 +804,13 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
               Tap directly on the map below to plot your real-time route around traffic or detours.
             </Text>
             <View style={styles.manualBtnRow}>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={styles.manualSmallBtn}
                 onPress={() => setManualPoints((curr) => curr.slice(0, -1))}
               >
                 <Text style={styles.manualSmallBtnText}>Undo Point</Text>
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={styles.manualSmallBtn}
                 onPress={() => setManualPoints([])}
               >
@@ -806,47 +894,6 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
           })}
         </View>
       </View>
-
-      {boardingRequests.length > 0 && (
-        <View style={[styles.card, styles.requestCard]}>
-          <Text style={[styles.sectionLabel, { color: '#9A3412' }]}>
-            INCOMING RIDER BOARDING REQUESTS ({boardingRequests.length})
-          </Text>
-          {boardingRequests.slice(0, 3).map((req) => (
-            <View key={req.id} style={styles.requestRow}>
-              <Ionicons name="accessibility" size={18} color="#C2410C" />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.requestStop}>
-                  Ramp / Boarding Help at {req.stopName}
-                </Text>
-                <Text style={styles.requestMeta}>
-                  {req.profiles.join(', ')}
-                  {req.note ? ` · ${req.note}` : ''}
-                </Text>
-              </View>
-              {req.status === 'acknowledged' ? (
-                <Text style={styles.requestMeta}>Acknowledged</Text>
-              ) : (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Acknowledge boarding request at ${req.stopName}`}
-                  onPress={() => {
-                    void acknowledgeBoardingRequest(req.id, signedDriver!.driverId, pinInput.trim()).then(
-                      (updated) => {
-                        if (updated) {
-                          setBoardingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-                        }
-                      },
-                    );
-                  }}
-                >
-                  <Text style={[styles.requestStop, { color: '#166534' }]}>I see you · Acknowledge</Text>
-                </Pressable>
-              )}
-            </View>
-          ))}
-        </View>
-      )}
 
       <View style={styles.card}>
         <Text style={styles.sectionLabel}>4. BROADCAST TO RIDERS</Text>
@@ -1027,7 +1074,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   statusPillText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
   },
   statusMessage: {
@@ -1044,7 +1091,7 @@ const styles = StyleSheet.create({
     ...SHADOW.card,
   },
   sectionLabel: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '800',
     letterSpacing: 0.7,
     color: COLORS.textMuted,
@@ -1072,7 +1119,7 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   routeChipName: {
-    fontSize: 11,
+    fontSize: 13,
     color: COLORS.textSecondary,
     fontWeight: '600',
   },
@@ -1104,7 +1151,7 @@ const styles = StyleSheet.create({
     color: COLORS.primaryDark,
   },
   dirSub: {
-    fontSize: 11,
+    fontSize: 13,
     color: COLORS.textSecondary,
     marginTop: 2,
   },
@@ -1188,7 +1235,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceMuted,
   },
   signOutText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '700',
     color: COLORS.textSecondary,
   },
@@ -1214,7 +1261,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.primary,
   },
   featureChipText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     color: COLORS.text,
   },
@@ -1239,7 +1286,7 @@ const styles = StyleSheet.create({
     color: '#7C2D12',
   },
   requestMeta: {
-    fontSize: 12,
+    fontSize: 13,
     color: '#9A3412',
   },
   pathHeaderRow: {
@@ -1260,11 +1307,11 @@ const styles = StyleSheet.create({
   },
   voiceSelectText: {
     color: COLORS.white,
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '800',
   },
   voiceNoteText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
     color: COLORS.primaryDark,
   },
@@ -1287,7 +1334,7 @@ const styles = StyleSheet.create({
     borderColor: '#4F46E5',
   },
   pathModeText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     color: COLORS.text,
   },
@@ -1309,7 +1356,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.primary,
   },
   stopPickText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
     color: COLORS.text,
   },
@@ -1327,7 +1374,7 @@ const styles = StyleSheet.create({
     borderColor: '#818CF8',
   },
   manualSmallBtnText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     color: '#3730A3',
   },
@@ -1344,7 +1391,7 @@ const styles = StyleSheet.create({
     borderColor: '#0F172A',
   },
   trafficToggleText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '800',
     color: COLORS.text,
   },
@@ -1355,5 +1402,5 @@ const styles = StyleSheet.create({
   },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   legendDot: { width: 8, height: 8, borderRadius: 4 },
-  legendText: { fontSize: 11, fontWeight: '600', color: COLORS.textSecondary },
+  legendText: { fontSize: 13, fontWeight: '600', color: COLORS.textSecondary },
 });

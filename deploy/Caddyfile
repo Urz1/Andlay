@@ -1,0 +1,29 @@
+# Production routing: one origin for landing, admin and API.
+# Build first:  pnpm build   (landing -> apps/landing/dist, admin -> apps/admin/dist)
+# Run the API:  node apps/api/dist/server.js  (listens on :4000)
+{$SITE_ADDRESS::80} {
+	encode gzip
+
+	handle /v1/* {
+		reverse_proxy localhost:4000
+	}
+
+	# The sign-in page is part of the landing app.
+	handle /admin/login {
+		root * apps/landing/dist
+		rewrite * /index.html
+		file_server
+	}
+
+	handle_path /admin/* {
+		root * apps/admin/dist
+		try_files {path} /index.html
+		file_server
+	}
+
+	handle {
+		root * apps/landing/dist
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -222,8 +222,8 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { fontSize: 18, fontWeight: '700', color: COLORS.text },
   closeBtn: {
-    width: 44,
-    height: 44,
+    width: 48,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: RADIUS.pill,
@@ -248,5 +248,5 @@ const styles = StyleSheet.create({
   cityInfo: { flex: 1, paddingRight: 10, gap: 2 },
   cityName: { fontSize: 15, fontWeight: '700', color: COLORS.text },
   cityNameSelected: { color: COLORS.primaryDark },
-  cityMeta: { fontSize: 12, color: COLORS.textSecondary },
+  cityMeta: { fontSize: 13, color: COLORS.textSecondary },
 });

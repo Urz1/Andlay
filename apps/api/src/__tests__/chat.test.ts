@@ -314,7 +314,7 @@ test('driver cannot broadcast a route that does not exist or is not assigned to 
     const pos = { driverId: 'DEMO-ADDIS-01', cityId: 'addis-piassa-corridor', routeCode: 'X', lat: 9.03, lon: 38.75 };
     assert.equal((await post('/v1/drivers/position', { ...pos, routeId: 'made-up-route' })).status, 400);
     assert.equal((await post('/v1/drivers/position', { ...pos, routeId: 'sheger-piassa-yeka-abado' })).status, 200);
-    const reg = await fetch(`${base}/v1/admin/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: 'UN-SUPER-01', pin: '9999' }) });
+    const reg = await fetch(`${base}/v1/admin/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: 'ADDIS-OP-01', pin: '4321' }) });
     const token = ((await reg.json()) as any).token as string;
     const patch = await fetch(`${base}/v1/admin/drivers/DEMO-ADDIS-01`, {
       method: 'PATCH',
