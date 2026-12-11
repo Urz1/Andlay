@@ -1,3 +1,4 @@
+import { fetch as streamFetch } from 'expo/fetch';
 import { ensureLocationPermission } from './permissions';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
@@ -43,7 +44,7 @@ import {
 } from './packCache';
 
 const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL ?? process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:4000';
+  process.env.EXPO_PUBLIC_API_URL ?? process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:4061';
 
 const HAZARD_QUEUE_KEY = 'im_queued_hazards_v1';
 const OUTBOX_VECTOR_CLOCK_KEY = 'im_outbox_vector_clock_v1';
@@ -568,6 +569,7 @@ export function subscribeRiderApproachStream(params: {
   destination?: string;
   profile?: string;
   connectTimeoutMs?: number;
+  onConnected?: () => void;
   onDriverPosition: (marker: LiveBusMarker) => void;
   onDriverOffline?: (payload: { driverId: string; cityId: string; routeId?: string }) => void;
   onCorridorHazard?: (hazard: HazardReport) => void;
@@ -582,6 +584,7 @@ export function subscribeRiderApproachStream(params: {
     destination,
     profile,
     connectTimeoutMs = 5000,
+    onConnected,
     onDriverPosition,
     onDriverOffline,
     onCorridorHazard,
@@ -607,7 +610,8 @@ export function subscribeRiderApproachStream(params: {
       if (stopId) qs.set('stopId', stopId);
       if (destination) qs.set('destination', destination);
       if (profile) qs.set('profile', profile);
-      const res = await fetch(`${API_BASE_URL}/v1/rider/events?${qs.toString()}`, {
+      // React Native's own fetch cannot stream; expo/fetch can, which the live stream needs.
+      const res = await streamFetch(`${API_BASE_URL}/v1/rider/events?${qs.toString()}`, {
         headers: lastEventId ? { 'Last-Event-ID': lastEventId } : {},
         signal: controller.signal,
       });
@@ -616,6 +620,7 @@ export function subscribeRiderApproachStream(params: {
         throw new Error(`Rider SSE HTTP ${res.status}`);
       }
       attempt = 0;
+      onConnected?.();
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';

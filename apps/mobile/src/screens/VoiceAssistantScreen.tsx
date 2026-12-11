@@ -828,24 +828,35 @@ export function VoiceAssistantScreen({
 
   return (
     <View style={styles.root}>
-      <View style={styles.langTopBar}>
-        <Pressable
-          onPress={() => setShowOptions((v) => !v)}
-          style={styles.langPill}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: showOptions }}
-          accessibilityLabel={`Language ${getLanguageMeta(language).name} and more options`}
-        >
-          <Ionicons name="language-outline" size={20} color={COLORS.primaryDark} />
-          <Text style={{ fontSize: 16, fontWeight: '700', color: COLORS.text }}>
-            {getLanguageMeta(language).nativeName}
-          </Text>
-          <Ionicons name={showOptions ? 'chevron-up' : 'chevron-down'} size={18} color={COLORS.textSecondary} />
-        </Pressable>
+      <View style={styles.hero}>
+        <View style={styles.heroRow}>
+          <View style={styles.unityAvatar} accessible={false}>
+            <Ionicons name={listening ? 'radio' : 'sparkles'} size={24} color="#0B1F3A" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.heroTitle} accessibilityRole="header">Where to?</Text>
+            <Text style={styles.heroSub} numberOfLines={1}>
+              {cityPack.city.name.split('(')[0].trim()}
+              {listening ? ' · Listening' : routineState === 'SPEAKING_SUMMARY' ? ' · Speaking' : routineState === 'ASSESSING_FLEET' ? ' · Checking buses' : ''}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => setShowOptions((v) => !v)}
+            style={styles.langPill}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showOptions }}
+            accessibilityLabel={`Language ${getLanguageMeta(language).name} and more options`}
+          >
+            <Ionicons name="language-outline" size={20} color="#0B1F3A" />
+            <Text style={{ fontSize: 16, fontWeight: '700', color: '#0B1F3A' }}>
+              {getLanguageMeta(language).nativeName}
+            </Text>
+          </Pressable>
+        </View>
         {showOptions && (
         <ScrollView
           horizontal
-          style={{ alignSelf: 'stretch' }}
+          style={{ alignSelf: 'stretch', marginHorizontal: -16 }}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.langQuickStrip}
         >
@@ -875,77 +886,34 @@ export function VoiceAssistantScreen({
           })}
         </ScrollView>
         )}
-      </View>
 
-      <View
-        style={{
-          paddingHorizontal: 16,
-          paddingVertical: 6,
-          gap: 6,
-        }}
-      >
-        {routineState !== 'IDLE' && (
-        <View
-          style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-          accessible
-          accessibilityLiveRegion="polite"
-          accessibilityLabel={`Voice routine state: ${routineState.replace(/_/g, ' ').toLowerCase()}`}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ marginHorizontal: -16 }}
+          contentContainerStyle={styles.chipRow}
         >
-          <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textMuted }}>
-            {routineConfig.modeId.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())} ·{' '}
-            {{
-              IDLE: 'Ready',
-              WAKE_DETECTED: 'Waking up',
-              LISTENING_DESTINATION: 'Listening',
-              ASSESSING_FLEET: 'Checking buses',
-              SPEAKING_SUMMARY: 'Speaking',
-              TRACKING_ACTIVE: 'Tracking your trip',
-            }[routineState as string] ?? 'Ready'}
-          </Text>
-        </View>
-        )}
-        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
           <Pressable
             onPress={() => void handleAsk('Where am I?')}
-            style={{
-              backgroundColor: '#0F172A',
-              paddingHorizontal: 12,
-              paddingVertical: 8,
-              borderRadius: RADIUS.sm,
-              minHeight: 48,
-              justifyContent: 'center',
-            }}
+            style={styles.chip}
             accessibilityRole="button"
             accessibilityLabel="Where am I? Help"
             accessibilityHint="Speaks your current city, active stop, and next step"
           >
-            <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>
-              Where am I?
-            </Text>
+            <Ionicons name="locate" size={18} color="#0B1F3A" />
+            <Text style={styles.chipText}>Where am I?</Text>
           </Pressable>
+          {cityQuickPrompts.slice(0, 4).map((q) => (
+            <Pressable key={q} onPress={() => void handleAsk(q)} style={styles.chip} accessibilityRole="button" accessibilityLabel={q}>
+              <Ionicons name="chatbubble-ellipses-outline" size={18} color="#0B1F3A" />
+              <Text style={styles.chipText} numberOfLines={1}>{q}</Text>
+            </Pressable>
+          ))}
           {showOptions && (
-          <Pressable
-            onPress={() => void handleShareLiveTrip()}
-            style={{
-              backgroundColor: '#0F766E',
-              paddingHorizontal: 12,
-              paddingVertical: 8,
-              borderRadius: RADIUS.sm,
-              minHeight: 48,
-              justifyContent: 'center',
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Share Live Trip with caregiver"
-            accessibilityHint="Generates a time-bounded read-only trip link with zero permanent PII"
-          >
-            <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>
-              Share Live Trip
-            </Text>
-          </Pressable>
+            <Pressable onPress={() => void handleShareLiveTrip()} style={styles.chip} accessibilityRole="button" accessibilityLabel="Share Live Trip with caregiver" accessibilityHint="Generates a time-bounded read-only trip link with zero permanent PII">
+              <Ionicons name="share-social-outline" size={18} color="#0B1F3A" />
+              <Text style={styles.chipText}>Share Live Trip</Text>
+            </Pressable>
           )}
           {showOptions && activeCognitiveSteps.length > 0 && (
             <Pressable
@@ -953,26 +921,18 @@ export function VoiceAssistantScreen({
                 setRehearseStepIdx(0);
                 setRehearsingTrip((prev) => !prev);
               }}
-              style={{
-                backgroundColor: rehearsingTrip ? '#FACC15' : '#E2E8F0',
-                paddingHorizontal: 12,
-                paddingVertical: 8,
-                borderRadius: RADIUS.sm,
-                minHeight: 48,
-                justifyContent: 'center',
-              }}
+              style={styles.chip}
               accessibilityRole="button"
               accessibilityLabel={rehearsingTrip ? 'Close Rehearse My Trip' : 'Rehearse My Trip'}
               accessibilityHint="Walks through your 3 to 4 plain-language steps calmly before leaving home"
             >
-              <Text style={{ color: '#0F172A', fontSize: 13, fontWeight: '800' }}>
-                {rehearsingTrip ? 'Close Rehearsal' : 'Rehearse My Trip'}
-              </Text>
+              <Ionicons name="footsteps-outline" size={18} color="#0B1F3A" />
+              <Text style={styles.chipText}>{rehearsingTrip ? 'Close Rehearsal' : 'Rehearse My Trip'}</Text>
             </Pressable>
           )}
-        </View>
+        </ScrollView>
         {shareBeaconStatus && (
-          <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F766E' }} selectable>
+          <Text style={{ fontSize: 14, fontWeight: '700', color: '#0B1F3A' }} selectable>
             {shareBeaconStatus}
           </Text>
         )}
@@ -1230,7 +1190,7 @@ export function VoiceAssistantScreen({
           accessibilityLabel={listening ? 'Unity is listening. Tap to stop.' : `Talk to ${wakePhrase}`}
           accessibilityHint="Starts a spoken conversation to plan your trip"
         >
-          <Ionicons name={listening ? 'radio' : 'mic'} size={26} color={COLORS.white} />
+          <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: listening ? '#FFFFFF' : '#FFC20E', alignItems: 'center', justifyContent: 'center' }}><Ionicons name={listening ? 'radio' : 'mic'} size={24} color={listening ? COLORS.danger : '#0B1F3A'} /></View>
           <Text style={styles.unityBtnText}>
             {listening
               ? query
@@ -1271,28 +1231,35 @@ export function VoiceAssistantScreen({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.bg },
-  chatList: { padding: 14, gap: 12 },
+  chatList: { padding: 16, gap: 14 },
+  hero: { backgroundColor: '#FFC20E', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 14, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, gap: 12 },
+  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  unityAvatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  heroTitle: { fontSize: 30, fontWeight: '800', color: '#0B1F3A', letterSpacing: -0.8 },
+  heroSub: { fontSize: 15, color: '#0B1F3A', fontWeight: '600' },
+  chipRow: { paddingHorizontal: 16, gap: 8 },
+  chip: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 999, backgroundColor: '#FFFFFF' },
+  chipText: { fontSize: 15, fontWeight: '700', color: '#0B1F3A', maxWidth: 200 },
   bubbleWrap: { maxWidth: '92%', gap: 8 },
   bubbleWrapUser: { alignSelf: 'flex-end' },
   bubbleWrapBot: { alignSelf: 'flex-start', width: '100%' },
   bubble: {
-    padding: 12,
-    borderRadius: RADIUS.md,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 22,
   },
   bubbleUser: {
-    backgroundColor: COLORS.primary,
-    borderBottomRightRadius: 4,
+    backgroundColor: '#0B1F3A',
+    borderBottomRightRadius: 6,
   },
   bubbleBot: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderBottomLeftRadius: 4,
-    ...SHADOW.card,
+    backgroundColor: '#FFFFFF',
+    borderBottomLeftRadius: 6,
+    boxShadow: '0 2px 10px rgba(11,31,58,0.08)',
   },
-  bubbleText: { fontSize: 14, lineHeight: 20 },
+  bubbleText: { fontSize: 16, lineHeight: 23 },
   bubbleTextUser: { color: COLORS.white, fontWeight: '600' },
-  bubbleTextBot: { color: COLORS.text },
+  bubbleTextBot: { color: '#0B1F3A' },
   largeText: { fontSize: 16, fontWeight: '700', lineHeight: 23 },
   rtlText: { textAlign: 'right', writingDirection: 'rtl' },
   fallbackNotice: {
@@ -1352,13 +1319,12 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    backgroundColor: COLORS.surfaceMuted,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    backgroundColor: '#FFFFFF',
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    minHeight: 52,
+    fontSize: 16,
     color: COLORS.text,
   },
   iconCircle: {
@@ -1405,10 +1371,10 @@ const styles = StyleSheet.create({
   approachingLine: { fontSize: 13, fontWeight: '700', color: COLORS.text },
   approachingSub: { fontSize: 13, color: COLORS.textSecondary },
   unityBtn: {
-    marginHorizontal: 14,
-    minHeight: 64,
+    marginHorizontal: 16,
+    minHeight: 68,
     borderRadius: 999,
-    backgroundColor: COLORS.primaryDark,
+    backgroundColor: '#0B1F3A',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1438,12 +1404,10 @@ const styles = StyleSheet.create({
     minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
+    gap: 6,
+    paddingHorizontal: 14,
     borderRadius: 24,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
+    backgroundColor: '#FFFFFF',
   },
   langChip: {
     backgroundColor: COLORS.surfaceMuted,
@@ -1469,5 +1433,5 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.primaryDark,
   },
-  sendBtn: { backgroundColor: COLORS.primary },
+  sendBtn: { backgroundColor: '#0B1F3A', width: 52, height: 52 },
 });

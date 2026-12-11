@@ -215,6 +215,9 @@ export function OnboardTrackerScreen() {
       stopId: targetStop?.id,
       profile: resolveToolProfile(profiles),
       connectTimeoutMs: 6000,
+      onConnected: () => {
+        if (active) setStreamConnected(true);
+      },
       onDriverPosition: (marker) => {
         if (!active) return;
         ingestDriverMarker(marker);
@@ -244,8 +247,17 @@ export function OnboardTrackerScreen() {
       },
     });
 
+    // Safety net: even if the live stream drops, the card still refreshes every few seconds.
+    const poll = setInterval(() => {
+      void fetchLiveDrivers(cityPack.city.id, stopCoords).then((list) => {
+        if (!active) return;
+        list.forEach((m) => ingestDriverMarker(m));
+      });
+    }, 4000);
+
     return () => {
       active = false;
+      clearInterval(poll);
       unsubscribe();
     };
   }, [
@@ -533,7 +545,15 @@ export function OnboardTrackerScreen() {
             </Text>
           </View>
         </View>
-        <Text style={styles.heroStatus}>{statusText}</Text>
+        <Text style={styles.heroStatus}>
+          {!targetStop
+            ? trackedDriver
+              ? `Bus ${trackedDriver.marker.routeCode ?? ''} is live in your city. Choose your stop to get arrival alerts.`.replace('  ', ' ')
+              : streamConnected
+                ? 'Connected. No bus is online right now. Choose your stop and we will tell you when one appears.'
+                : 'Connecting to live buses...'
+            : statusText}
+        </Text>
         {trackedDriver && (trackedDriver.marker.driverName || trackedDriver.marker.vehiclePlate) && (
           <Text style={styles.heroStatus}>
             Your driver: {trackedDriver.marker.driverName ?? 'on this bus'}

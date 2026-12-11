@@ -117,15 +117,15 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
   const [loadingCity, setLoadingCity] = useState<boolean>(false);
   const [cityLoadError, setCityLoadError] = useState<string | null>(null);
   const [extraHazards, setExtraHazards] = useState<HazardReport[]>([]);
-  const [wakeWordEnabled, setWakeWordEnabledRaw] = useState<boolean>(true);
+  const [wakeWordEnabled, setWakeWordEnabledRaw] = useState<boolean>(false);
   useEffect(() => {
-    void AsyncStorage.getItem('@im_wake_disabled_v1').then((v) => {
-      if (v === '1') setWakeWordEnabledRaw(false);
+    void AsyncStorage.getItem('@im_wake_enabled_v1').then((v) => {
+      if (v === '1') setWakeWordEnabledRaw(true);
     });
   }, []);
   const setWakeWordEnabled = (enabled: boolean) => {
     setWakeWordEnabledRaw(enabled);
-    void AsyncStorage.setItem('@im_wake_disabled_v1', enabled ? '0' : '1');
+    void AsyncStorage.setItem('@im_wake_enabled_v1', enabled ? '1' : '0');
   };
   const [wakePhrase, setWakePhrase] = useState<string>('Unity');
   const [wakeStatus, setWakeStatus] = useState<WakeWordStatus>('off');

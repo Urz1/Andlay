@@ -454,19 +454,24 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
     [cityPack, journeyPlan, debouncedOrigin, debouncedDest, etas, profiles],
   );
 
+  const [nearbyState, setNearbyState] = useState<'idle' | 'loading' | 'done' | 'nolocation'>('idle');
+  const [showAllLines, setShowAllLines] = useState(false);
+  const [showBarriers, setShowBarriers] = useState(false);
   const loadNearbyStops = async () => {
-    const anchor = cityPack.stops.find((s) => s.lat !== null && s.lon !== null);
-    if (!anchor || anchor.lat === null || anchor.lon === null) {
+    // Use where the rider actually is; fall back to the city's first stop only so the list is never empty in a demo.
+    const here = userCoords ?? null;
+    const anchor = here ?? cityPack.stops.find((s) => s.lat !== null && s.lon !== null && s.lat !== undefined);
+    const lat = anchor ? (anchor as { lat: number | null }).lat : null;
+    const lon = anchor ? ('lon' in anchor ? (anchor as { lon: number | null }).lon : null) : null;
+    if (lat === null || lon === null) {
       setNearbyStops([]);
+      setNearbyState('nolocation');
       return;
     }
-    const res = await findNearbyStopsOnlineFirst({
-      pack: cityPack,
-      lat: anchor.lat,
-      lon: anchor.lon,
-      radiusMeters: 800,
-    });
-    setNearbyStops(res.stops.slice(0, 8));
+    setNearbyState('loading');
+    const res = await findNearbyStopsOnlineFirst({ pack: cityPack, lat, lon, radiusMeters: 1200 });
+    setNearbyStops(res.stops.slice(0, 10));
+    setNearbyState(here ? 'done' : 'nolocation');
   };
 
   const visibleRoutes = useMemo(() => {
@@ -942,22 +947,24 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
 
           {sheetMode === 'plan' && (
             <>
-              <View style={[styles.prefStrip, { flexWrap: 'wrap' }]}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.prefStrip}>
                 {PREFERENCES.map((p) => {
                   const active = preference === p.key;
+                  const icon = ({ balanced: 'sparkles-outline', accessibility: 'accessibility-outline', safety: 'shield-checkmark-outline', affordability: 'cash-outline' } as const)[p.key as 'balanced'];
                   return (
-                    <Pressable accessibilityRole="button"
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
                       key={p.key}
                       style={[styles.prefChip, active && styles.prefChipActive]}
                       onPress={() => setPreference(p.key)}
                     >
-                      <Text style={active ? styles.prefTextActive : styles.prefText}>
-                        {p.label}
-                      </Text>
+                      <Ionicons name={icon ?? 'ellipse-outline'} size={18} color={active ? '#FFFFFF' : '#0B1F3A'} />
+                      <Text style={active ? styles.prefTextActive : styles.prefText}>{p.label}</Text>
                     </Pressable>
                   );
                 })}
-              </View>
+              </ScrollView>
 
               {journeyPlan && (
                 <View style={styles.tripCard}>
@@ -1023,11 +1030,16 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                     <Text style={styles.warnText}>{journeyPlan.safetyWarnings![0]}</Text>
                   )}
 
-                  {journeyPlan.guidanceSteps.map((step, i) => (
-                    <Text key={i} style={styles.stepText}>
-                      {i + 1}. {step}
-                    </Text>
-                  ))}
+                  <View style={{ gap: 10, marginTop: 4 }}>
+                    {journeyPlan.guidanceSteps.map((step, i) => (
+                      <View key={i} style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
+                        <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: '#FFC20E', alignItems: 'center', justifyContent: 'center' }}>
+                          <Text style={{ fontSize: 14, fontWeight: '800', color: '#0B1F3A' }}>{i + 1}</Text>
+                        </View>
+                        <Text style={[styles.stepText, { flex: 1, fontSize: 16, lineHeight: 22, color: '#0B1F3A' }]}>{step}</Text>
+                      </View>
+                    ))}
+                  </View>
 
                   {journeyPlan.stops.length > 0 && (
                     <View style={{ flexDirection: 'row', gap: SPACE.sm, flexWrap: 'wrap' }}>
@@ -1083,9 +1095,18 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                   )}
 
                   <View style={{ marginTop: SPACE.sm, paddingTop: SPACE.sm, borderTopWidth: 1, borderTopColor: COLORS.border }}>
-                    <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.textMuted, letterSpacing: 0.6, marginBottom: 6 }}>
-                      BLOCKED? REPORT IT
-                    </Text>
+                    <Pressable
+                      onPress={() => setShowBarriers((v) => !v)}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: showBarriers }}
+                      accessibilityLabel="Blocked? Report a barrier"
+                      style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+                    >
+                      <Ionicons name="alert-circle-outline" size={20} color="#991B1B" />
+                      <Text style={{ flex: 1, fontSize: 16, fontWeight: '700', color: '#991B1B' }}>Blocked? Report it</Text>
+                      <Ionicons name={showBarriers ? 'chevron-up' : 'chevron-down'} size={20} color="#991B1B" />
+                    </Pressable>
+                    {showBarriers && (
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                       {ONE_TAP_BARRIERS.map((b) => (
                         <Pressable
@@ -1111,6 +1132,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                         </Pressable>
                       ))}
                     </View>
+                    )}
                     {barrierRerouteBanner && (
                       <View
                         style={{
@@ -1134,7 +1156,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
 
               {(journeyPlan?.alternatives?.length ?? 0) > 1 && (
                 <View style={styles.altCard}>
-                  <Text style={styles.altHeader}>Other Options</Text>
+                  <Text style={styles.altHeader}>Other ways to go</Text>
                   {journeyPlan!.alternatives!.slice(1).map((alt, idx) => (
                     <View key={idx} style={styles.altRow}>
                       <Text style={styles.altText} numberOfLines={1}>
@@ -1425,7 +1447,10 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                 <Text style={styles.beaconNote}>{beaconFeedback}</Text>
               )}
 
-              {visibleRoutes.slice(0, 15).map((route) => {
+              <Text style={{ fontSize: 15, color: '#31435c' }}>
+                {visibleRoutes.length} lines. Tap a line to see what you can do with it.
+              </Text>
+              {visibleRoutes.slice(0, showAllLines ? 200 : 15).map((route) => {
                 const isDemo = Boolean((cityPack.city as { demo?: boolean }).demo);
                 const patterns = getRoutePatterns(route);
                 const primaryStopId = patterns[0]?.stopIds[0] ?? route.stopIds[0];
@@ -1465,6 +1490,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                         <Text style={styles.etaNum}>{eta.minutesAway}</Text>
                         <Text style={styles.etaUnit}>min</Text>
                       </View>
+                      <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={20} color={COLORS.textSecondary} />
                     </Pressable>
 
                     {expanded && (
@@ -1476,13 +1502,13 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                             setSheetMode('plan');
                           }}
                         >
-                          <Text style={styles.smallBtnText}>Show on Map</Text>
+                          <Text style={styles.smallBtnText}>Show on map</Text>
                         </Pressable>
                         <Pressable accessibilityRole="button"
                           style={styles.smallBtn}
                           onPress={() => void handleReportBeacon(route.id, route.code)}
                         >
-                          <Text style={styles.smallBtnText}>Beacon (2m)</Text>
+                          <Text style={styles.smallBtnText}>I'm waiting here</Text>
                         </Pressable>
                         <Pressable accessibilityRole="button"
                           style={styles.smallBtnPrimary}
@@ -1494,46 +1520,69 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                             onNavigateToOnboard();
                           }}
                         >
-                          <Text style={styles.smallBtnPrimaryText}>GO</Text>
+                          <Text style={styles.smallBtnPrimaryText}>Go</Text>
                         </Pressable>
                       </View>
                     )}
                   </View>
                 );
               })}
+              {visibleRoutes.length > 15 && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setShowAllLines((v) => !v)}
+                  style={{ minHeight: 48, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Text style={styles.linkText}>{showAllLines ? 'Show fewer lines' : `Show all ${visibleRoutes.length} lines`}</Text>
+                </Pressable>
+              )}
+              {visibleRoutes.length === 0 && (
+                <Text style={{ fontSize: 16, color: '#31435c' }}>No lines match “{searchFilter}”. Try another name or number.</Text>
+              )}
             </View>
           )}
 
           {sheetMode === 'nearby' && (
-            <View style={styles.altCard}>
+            <View style={{ gap: SPACE.sm }}>
               <View style={styles.tripTop}>
-                <Text style={styles.altHeader}>Stops within 800m</Text>
-                <Pressable accessibilityRole="button" onPress={() => void loadNearbyStops()}>
-                  <Text style={styles.linkText}>Scan</Text>
+                <Text style={styles.altHeader}>Stops near you</Text>
+                <Pressable accessibilityRole="button" onPress={() => void loadNearbyStops()} style={{ minHeight: 48, justifyContent: 'center' }}>
+                  <Text style={styles.linkText}>Scan again</Text>
                 </Pressable>
               </View>
-              {nearbyStops.length === 0 ? (
-                <Text style={styles.altText}>No geo-located stops nearby.</Text>
+              {nearbyState === 'nolocation' && (
+                <Text style={{ fontSize: 15, color: '#31435c' }}>
+                  Your location isn't available yet, so these stops are near the city centre. Turn on location for stops near you.
+                </Text>
+              )}
+              {nearbyState === 'loading' && <Text style={{ fontSize: 16, color: '#31435c' }}>Looking for stops…</Text>}
+              {nearbyState !== 'loading' && nearbyStops.length === 0 ? (
+                <Text style={{ fontSize: 16, color: '#31435c' }}>No stops found nearby. Tap “Scan again”.</Text>
               ) : (
                 nearbyStops.map((n) => (
-                  <View key={n.stop.id} style={styles.altRow}>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={styles.lineName} numberOfLines={1}>
-                        {n.stop.name}
-                      </Text>
-                      <Text style={styles.lineMeta}>
-                        {n.distanceMeters}m · {n.servingRouteIds.length} line(s)
-                      </Text>
+                  <View key={n.stop.id} style={styles.lineCard}>
+                    <View style={styles.lineTop}>
+                      <View style={{ width: 56, height: 56, borderRadius: 16, backgroundColor: '#FFF3C4', alignItems: 'center', justifyContent: 'center' }}>
+                        <Text style={{ fontSize: 16, fontWeight: '800', color: '#0B1F3A' }}>
+                          {n.distanceMeters >= 1000 ? `${(n.distanceMeters / 1000).toFixed(1)}km` : `${n.distanceMeters}m`}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.lineName} numberOfLines={2}>{n.stop.name}</Text>
+                        <Text style={styles.lineMeta}>{n.servingRouteIds.length} line{n.servingRouteIds.length === 1 ? '' : 's'} stop here</Text>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Go to ${n.stop.name}`}
+                        style={styles.smallBtnPrimary}
+                        onPress={() => {
+                          setSelectedStopId(n.stop.id);
+                          onNavigateToOnboard();
+                        }}
+                      >
+                        <Text style={styles.smallBtnPrimaryText}>Go</Text>
+                      </Pressable>
                     </View>
-                    <Pressable accessibilityRole="button"
-                      style={styles.smallBtnPrimary}
-                      onPress={() => {
-                        setSelectedStopId(n.stop.id);
-                        onNavigateToOnboard();
-                      }}
-                    >
-                      <Text style={styles.smallBtnPrimaryText}>GO</Text>
-                    </Pressable>
                   </View>
                 ))
               )}
@@ -1953,24 +2002,20 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontFamily: FONT.family,
   },
-  prefStrip: { gap: SPACE.sm },
+  prefStrip: { gap: SPACE.sm, paddingRight: SPACE.md },
   prefChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
     borderRadius: RADIUS.pill,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    minHeight: 48, justifyContent: 'center',
+    backgroundColor: '#EEF2F7',
+    minHeight: 48,
+    justifyContent: 'center',
   },
-  prefChipActive: { backgroundColor: COLORS.primaryLight, borderColor: COLORS.primary },
-  prefText: { ...FONT.caption, color: COLORS.textSecondary, fontFamily: FONT.family },
-  prefTextActive: {
-    ...FONT.caption,
-    fontWeight: '700',
-    color: COLORS.primaryDark,
-    fontFamily: FONT.family,
-  },
+  prefChipActive: { backgroundColor: '#0B1F3A' },
+  prefText: { fontSize: 15, fontWeight: '700', color: '#0B1F3A', fontFamily: FONT.family },
+  prefTextActive: { fontSize: 15, fontWeight: '700', color: '#FFFFFF', fontFamily: FONT.family },
   tripCard: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
@@ -2090,17 +2135,20 @@ const styles = StyleSheet.create({
   },
   smallBtn: {
     flex: 1,
-    backgroundColor: COLORS.surfaceMuted,
-    paddingVertical: 8,
-    borderRadius: RADIUS.sm,
+    backgroundColor: '#EEF2F7',
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    borderRadius: RADIUS.md,
     alignItems: 'center',
   },
   smallBtnText: { ...FONT.caption, fontWeight: '700', color: COLORS.text, fontFamily: FONT.family },
   smallBtnPrimary: {
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: RADIUS.sm,
+    backgroundColor: '#0B1F3A',
+    paddingHorizontal: 20,
+    minHeight: 48,
+    justifyContent: 'center',
+    borderRadius: RADIUS.md,
     alignItems: 'center',
   },
   smallBtnPrimaryText: {

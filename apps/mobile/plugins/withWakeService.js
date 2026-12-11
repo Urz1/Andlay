@@ -89,7 +89,7 @@ class WakeService : Service() {
     r.setRecognitionListener(object : RecognitionListener {
       private fun check(b: Bundle?) {
         val list = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: return
-        if (list.any { it.lowercase().contains(wake) }) wakeUp()
+        if (list.any { Regex("\\\\b" + Regex.escape(wake) + "\\\\b").containsMatchIn(it.lowercase()) }) wakeUp()
       }
       override fun onPartialResults(partialResults: Bundle?) = check(partialResults)
       override fun onResults(results: Bundle?) { failures = 0; check(results); again() }

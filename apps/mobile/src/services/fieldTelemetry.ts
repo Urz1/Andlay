@@ -88,7 +88,7 @@ const DEFAULT_API_BASE =
     globalThis as {
       process?: { env?: Record<string, string | undefined> };
     }
-  ).process?.env?.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+  ).process?.env?.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:4061';
 
 export const fieldTelemetry = new FieldTelemetryBatcher(
   () => `${DEFAULT_API_BASE}/v1/telemetry/batch`,

@@ -179,9 +179,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     gap: 3,
   },
-  tabItemSelected: {
-    backgroundColor: 'rgba(13, 148, 136, 0.08)',
-  },
+  // The glowing icon is the only selected-state cue; no second background behind the whole tab.
+  tabItemSelected: {},
   iconPill: {
     position: 'relative',
     paddingHorizontal: 14,
@@ -190,9 +189,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconPillSelected: {
-    backgroundColor: COLORS.primaryLight,
-  },
+  iconPillSelected: {},
   badgeDot: {
     position: 'absolute',
     top: 2,
