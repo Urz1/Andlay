@@ -2081,7 +2081,7 @@ export function App() {
               <section className="panel-card">
                 <div className="panel-header">
                   <h2 className="panel-title">
-                    Network Coverage &amp; Data Quality ({pack.city.name})
+                    Network coverage
                   </h2>
                   <span className="badge blue">
                     Source: {pack.city.attribution ?? pack.sourceProvenance?.source ?? 'GTFS'}
@@ -2170,11 +2170,7 @@ export function App() {
                 {cityLiveDrivers.length === 0 ? (
                   <div className="empty-state">
                     <Inbox size={16} aria-hidden="true" />
-                    <span>
-                      No drivers are currently broadcasting in {pack.city.name}. Launch any
-                      registered driver&apos;s phone console below to stream live GPS &amp;
-                      accessibility capabilities.
-                    </span>
+                    <span>No buses on air.</span>
                   </div>
                 ) : (
                   <div className="table-wrap">
@@ -2252,13 +2248,13 @@ export function App() {
               <section className="panel-card">
                 <div className="panel-header">
                   <h2 className="panel-title">
-                    Incoming Rider Boarding Requests ({cityBoardingRequests.length})
+                    Ramp requests ({cityBoardingRequests.length})
                   </h2>
                 </div>
                 {cityBoardingRequests.length === 0 ? (
                   <div className="empty-state">
                     <Inbox size={16} aria-hidden="true" />
-                    <span>No active ramp or boarding assistance requests in {pack.city.name}.</span>
+                    <span>No ramp requests.</span>
                   </div>
                 ) : (
                   <div className="table-wrap">
@@ -2291,7 +2287,7 @@ export function App() {
               <section className="panel-card">
                 <div className="panel-header">
                   <h2 className="panel-title">
-                    Bus Driver Registry ({registeredDrivers.length} in {pack.city.name})
+                    Drivers ({registeredDrivers.length})
                   </h2>
                 </div>
                 {canManageVehicles ? (
@@ -2381,7 +2377,7 @@ export function App() {
                 {registeredDrivers.length === 0 ? (
                   <div className="empty-state">
                     <Inbox size={16} aria-hidden="true" />
-                    <span>No drivers registered for {pack.city.name} yet.</span>
+                    <span>No drivers yet.</span>
                   </div>
                 ) : (
                   <div className="table-wrap">
@@ -2463,7 +2459,7 @@ export function App() {
             <section className="panel-card">
               <div className="panel-header">
                 <h2 className="panel-title">
-                  Vehicle Registry ({vehicles.length} in {pack.city.name})
+                  Vehicles ({vehicles.length})
                 </h2>
                 <span className="badge blue">
                   {vehicles.filter((v) => v.accessibilitySource === 'verified').length} OPD verified
@@ -2544,7 +2540,7 @@ export function App() {
               {vehicles.length === 0 ? (
                 <div className="empty-state">
                   <Inbox size={16} aria-hidden="true" />
-                  <span>No vehicles registered for {pack.city.name} yet.</span>
+                  <span>No vehicles yet.</span>
                 </div>
               ) : (
                 <div className="table-wrap">
@@ -2910,7 +2906,7 @@ export function App() {
               <section className="panel-card">
                 <div className="panel-header">
                   <h2 className="panel-title">
-                    Simulated Payments &amp; Voucher Ledger ({pack.city.currency})
+                    Vouchers ({pack.city.currency})
                   </h2>
                   <span className="badge amber">SimulatedProvider</span>
                 </div>
@@ -3003,7 +2999,7 @@ export function App() {
                 {voucherState.ledger.length === 0 ? (
                   <div className="empty-state">
                     <Inbox size={16} aria-hidden="true" />
-                    <span>No voucher ledger entries recorded yet.</span>
+                    <span>No vouchers yet.</span>
                   </div>
                 ) : (
                   <div className="table-wrap">
@@ -3034,7 +3030,7 @@ export function App() {
               <section className="panel-card">
                 <div className="panel-header">
                   <h2 className="panel-title">
-                    Interactive 3GPP USSD Simulator ({pack.city.name})
+                    Phone menu test (*889#)
                   </h2>
                   <span className="badge blue">
                     {ussdMeta
@@ -3056,7 +3052,7 @@ export function App() {
                     margin: '0 0 12px',
                   }}
                 >
-                  {ussdOutput ?? `Click "Dial *889#" to test ${pack.city.name} USSD menus.`}
+                  {ussdOutput ?? 'Press Dial *889# to try the menu.'}
                 </pre>
                 <div className="form-row">
                   <input autoComplete="off"
