@@ -7,10 +7,10 @@ export function Hero() {
       <Skyline className="skyline-hero" />
       <div className="hero-inner">
         <div className="hero-copy reveal">
-          <h1>Public transport that works for every rider.</h1>
+          <h1>Say where you're going. The bus finds you.</h1>
           <p className="hero-sub">
-            Blind, Deaf, in a wheelchair, neurodivergent or older. One platform finds the right bus for each rider,
-            in any country.
+            Amina is blind. She speaks, and the voice agent finds her bus. Daniel uses a wheelchair. One button
+            tells the driver he is waiting. Public transport for every rider, in any country.
           </p>
           <div className="hero-actions">
             <a className="btn-dark" href="#journey">See how it works</a>

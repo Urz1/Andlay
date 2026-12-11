@@ -36,6 +36,10 @@
 - Voice agent model: default is qwen2.5:3b through Ollama (kept loaded at server start); a 7b model needs more than 14 s per question on this PC's CPU. Agent budget 25 s, then the basic fallback answers — `apps/api/src/agent/ollamaPool.ts`, `apps/api/src/server.ts`
 - Speech recognition on the phone is biased with the city's stop names and corrects near-miss place names — `apps/mobile/src/services/speechCorrection.ts`
 
+- Optional rider account: register with name, phone, password and country (chosen from a list, suggested from location), saved access needs follow the rider to any phone; passwords stored hashed; per-country rider counts shown to admins. API tests cover it (43 pass); registration checked on a real phone 2026-12-11 — `apps/api/src/app.ts` (`/v1/riders/*`), `apps/mobile/src/components/RiderAccountCard.tsx`
+- Driver app: separate Drive, My bus and Profile pages; driver can change their own PIN; rider sees the driver's first name and bus plate on a live bus — `apps/mobile/src/screens/DriverScreen.tsx`, `apps/api/src/app.ts`
+- Storage: the API saves its state to Postgres when `DB_URL` is set (JSON file otherwise); checked against a live Neon database 2026-12-11 — `apps/api/src/pgStore.ts`
+
 ## PARTIAL (exists but incomplete)
 - Native speech-to-text: the mic button starts the phone's recogniser (expo-speech-recognition); on a real phone the system mic indicator and listening state appeared. A spoken sentence has not been checked end to end — `apps/mobile/src/screens/VoiceAssistantScreen.tsx`
 - Voice agent for blind riders: wake-word matching and web speech recognition exist; native phone speech-to-text is new and only partly checked — `apps/mobile/src/services/wakeWord.ts`, `apps/mobile/src/screens/VoiceAssistantScreen.tsx`

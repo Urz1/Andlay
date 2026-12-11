@@ -1,4 +1,5 @@
 import { TransitPattern } from './Backgrounds';
+import { ADMIN_LOGIN_URL } from './TopBar';
 // Store links are placeholders until the app is published.
 const STORE_PLACEHOLDER = '#get-app';
 
@@ -24,7 +25,7 @@ export function GetApp() {
         <div className="paths">
           <div className="path">
             <h3>I'm a rider</h3>
-            <p>Install. Say where you are going.</p>
+            <p>Install. Say where you are going. Add an account if you want your access needs on every phone.</p>
             <div className="badges">
               <Badge store="App Store" line="Download on the" />
               <Badge store="Google Play" line="Get it on" />
@@ -34,7 +35,7 @@ export function GetApp() {
             <h3>I'm a driver</h3>
             <p>Your operator registers you. Sign in with your ID and PIN.</p>
             <div className="badges">
-              <a className="btn-outline" href={STORE_PLACEHOLDER}>Register as a driver</a>
+              <a className="btn-outline" href={ADMIN_LOGIN_URL}>Operator log in</a>
             </div>
           </div>
         </div>

@@ -35,8 +35,8 @@ export function Footer() {
         <nav aria-label="Account">
           <h2 className="footer-h">Account</h2>
           <a href={ADMIN_LOGIN_URL}>Log in</a>
-          <a href="#get-app">Register as a rider</a>
-          <a href="#get-app">Register as a driver</a>
+          <a href="#get-app">For riders</a>
+          <a href="#get-app">For drivers</a>
         </nav>
       </div>
       <div className="wrap footer-base">
