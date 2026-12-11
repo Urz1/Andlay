@@ -78,8 +78,7 @@ export function VoiceProviderPanel({ apiBase, authHeaders }: Props) {
         <h2 className="panel-title" id="voice-provider-title">Voice provider</h2>
       </div>
       <p style={{ fontSize: 16 }}>
-        Riders hear Unity through this voice. Bring your own key only if you want a cloud voice. When a cloud voice is
-        on, the sentences Unity speaks are sent to that provider.
+        Pick the voice riders hear. A cloud voice sends Unity’s spoken sentences to that provider.
       </p>
       <div className="form-row">
         <label htmlFor="vp-provider" style={{ fontSize: 16, fontWeight: 700 }}>Provider</label>
@@ -119,7 +118,7 @@ export function VoiceProviderPanel({ apiBase, authHeaders }: Props) {
       <p role="status" aria-live="polite" style={{ fontSize: 16 }}>{note}</p>
       {view?.devEncryptionKey && (
         <p style={{ fontSize: 16 }}>
-          Set IM_SECRETS_KEY on the server before storing a real key. Right now a development default encrypts it.
+          Set IM_SECRETS_KEY before storing a real key.
         </p>
       )}
     </section>

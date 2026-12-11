@@ -168,12 +168,16 @@ h3 { font-size: 1.5rem; line-height: 1.2; }
 
 /* how it is run */
 .how .lead { margin-bottom: 40px; }
-.levels { list-style: none; margin: 0 0 64px; padding: 0; position: relative; display: grid; gap: 0; max-width: 860px; }
-.levels::before { content: ''; position: absolute; left: 23px; top: 24px; bottom: 24px; width: 4px; background: #0B1F3A; }
-.level { display: grid; grid-template-columns: 48px 200px 1fr; gap: 24px; align-items: start; padding: 20px 0; }
-.level-node { width: 48px; height: 48px; border-radius: 50%; background: #FFC20E; color: #0B1F3A; font-weight: 800; font-size: 1.25rem; display: flex; align-items: center; justify-content: center; position: relative; box-shadow: 0 0 0 6px #FFFFFF; }
-.level-name { font-weight: 800; font-size: 1.5rem; line-height: 48px; }
-.level-text { font-size: 1.125rem; padding-top: 10px; }
+/* levels: a staircase from the UN down to the driver */
+.levels { list-style: none; margin: 0 0 64px; padding: 0; display: grid; gap: 10px; }
+.level { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 20px 28px; border-radius: 8px; min-height: 76px; }
+.level:nth-child(1) { width: 100%; background: #0B1F3A; color: #FFFFFF; }
+.level:nth-child(2) { width: 84%; background: #17335A; color: #FFFFFF; }
+.level:nth-child(3) { width: 68%; background: #FFC20E; color: #0B1F3A; }
+.level:nth-child(4) { width: 52%; background: #FFD65C; color: #0B1F3A; }
+.level-node { display: none; }
+.level-name { font-weight: 800; font-size: 1.5rem; line-height: 1.2; }
+.level-text { font-size: 1.125rem; }
 .facts { list-style: none; margin: 0; padding: 40px 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; box-shadow: 0 -1px 0 rgba(11, 31, 58, 0.2); }
 .facts strong { display: block; font-size: clamp(2.5rem, 5vw, 4rem); line-height: 1; font-weight: 800; letter-spacing: -0.03em; margin-bottom: 8px; }
 .facts span { font-size: 1.125rem; max-width: 28ch; display: block; }
@@ -333,9 +337,7 @@ h3 { font-size: 1.5rem; line-height: 1.2; }
   .skyline-navy { height: 100px; }
   .hero { padding: 112px 20px 72px; }
   .band-white, .band-navy, .band-yellow { padding: 72px 20px; }
-  .level { grid-template-columns: 48px 1fr; gap: 4px 16px; }
-  .level-name { line-height: 48px; }
-  .level-text { grid-column: 2; padding-top: 0; }
+  .level, .level:nth-child(n) { width: 100%; }
   .facts { grid-template-columns: 1fr; gap: 28px; }
   .footer { padding: 56px 20px 24px; }
 }

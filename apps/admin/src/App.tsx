@@ -219,7 +219,7 @@ const SECTION_META: Record<
   },
   system: {
     title: 'System SLA & Security',
-    subtitle: 'Multi-tenant OpenLIT / OpenTelemetry SLA & session credentials',
+    subtitle: 'Service health and access',
     Icon: ShieldCheck,
     roles: ['super_admin', 'country_admin'],
   },
@@ -255,6 +255,8 @@ export function App() {
   const [loginUserId, setLoginUserId] = useState('UN-SUPER-01');
   const [loginPin, setLoginPin] = useState('9999');
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [showAllRoutes, setShowAllRoutes] = useState(false);
+  const [showAllStops, setShowAllStops] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
 
   const defaultCityId = 'addis-central-spine';
@@ -1383,8 +1385,7 @@ export function App() {
             <div>
               <h1 className="topbar-title">{activeSectionInfo.title}</h1>
               <div className="topbar-sub">
-                {sessionUser.userId} ({sessionUser.role.replace(/_/g, ' ')}) ·{' '}
-                {pack.city.name} ({pack.city.currency})
+                {sessionUser.role.replace(/_/g, ' ')} · {pack.city.name.split('(')[0].trim()}
               </div>
             </div>
           </div>
@@ -2685,7 +2686,7 @@ export function App() {
             <section className="panel-card">
               <div className="panel-header">
                 <h2 className="panel-title">
-                  Audited Transit Stops ({pack.stops.length} in {pack.city.name})
+                  Stops ({pack.stops.length})
                 </h2>
                 <input autoComplete="off"
                   aria-label="Filter stops"
@@ -2696,30 +2697,42 @@ export function App() {
                   style={{ width: 260 }}
                 />
               </div>
+              {(() => {
+                const n = pack.stops.length || 1;
+                const verified = pack.stops.filter((x) => x.accessibility.opdVerified).length;
+                const ramp = pack.stops.filter((x) => x.accessibility.curbRampSlopeOk).length;
+                const tactile = pack.stops.filter((x) => x.accessibility.tactilePavingStatus === 'intact').length;
+                const pct = (c: number) => Math.round((c / n) * 100);
+                return (
+                  <div className="overview-row" style={{ marginBottom: 20 }}>
+                    <ScoreRing value={pct(verified)} label="Verified" caption={`${verified} of ${pack.stops.length}`} />
+                    <RankBars
+                      unit="%"
+                      rows={[
+                        { key: 'v', label: 'Checked by an auditor', sub: `${verified} stops`, value: pct(verified) },
+                        { key: 'r', label: 'Curb ramp passes', sub: `${ramp} stops`, value: pct(ramp) },
+                        { key: 't', label: 'Tactile paving', sub: `${tactile} stops`, value: pct(tactile) },
+                      ]}
+                    />
+                  </div>
+                );
+              })()}
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
                       <th>Stop</th>
                       <th>Wheelchair</th>
-                      <th>Curb Ramp</th>
-                      <th>Tactile Paving</th>
-                      <th>Safety</th>
-                      <th>Provenance</th>
-                      <th>OPD Action</th>
+                      <th>Ramp</th>
+                      <th>Tactile</th>
+                      <th>Edit</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredStops.map((stop) => (
+                    {filteredStops.slice(0, showAllStops ? 200 : 10).map((stop) => (
                       <tr key={stop.id}>
                         <td>
                           <strong>{stop.name}</strong>
-                          <br />
-                          <span style={{ fontSize: 16, color: '#64748b' }}>
-                            {stop.lat !== null && stop.lon !== null
-                              ? `${stop.lat.toFixed(4)}, ${stop.lon.toFixed(4)}`
-                              : 'GPS unmapped'}
-                          </span>
                         </td>
                         <td>
                           <span
@@ -2735,17 +2748,9 @@ export function App() {
                           </span>
                         </td>
                         <td>
-                          {stop.accessibility.curbRampSlopeOk ? 'Pass (<=8%)' : 'No / Unaudited'}
+                          {stop.accessibility.curbRampSlopeOk ? 'Pass' : '–'}
                         </td>
                         <td>{stop.accessibility.tactilePavingStatus}</td>
-                        <td>
-                          {stop.accessibility.safetyRating === 'unaudited'
-                            ? 'Unaudited'
-                            : `${stop.accessibility.safetyRating}/5`}
-                        </td>
-                        <td style={{ fontSize: 16, color: '#475569' }}>
-                          {stop.accessibility.opdVerified ? 'OPD-verified' : 'Unaudited'}
-                        </td>
                         <td>
                           <div className="form-row">
                             <button
@@ -2758,7 +2763,7 @@ export function App() {
                                 )
                               }
                             >
-                              Toggle Ramp
+                              Ramp
                             </button>
                             <button
                               type="button"
@@ -2770,7 +2775,7 @@ export function App() {
                                 )
                               }
                             >
-                              Cycle Tactile
+                              Tactile
                             </button>
                             <button
                               type="button"
@@ -2782,7 +2787,7 @@ export function App() {
                                 )
                               }
                             >
-                              Cycle Wheelchair
+                              Wheelchair
                             </button>
                           </div>
                         </td>
@@ -2791,6 +2796,11 @@ export function App() {
                   </tbody>
                 </table>
               </div>
+              {filteredStops.length > 10 && (
+                <button type="button" className="btn" style={{ marginTop: 12 }} onClick={() => setShowAllStops((v) => !v)}>
+                  {showAllStops ? 'Show fewer' : `Show more (${Math.min(filteredStops.length, 200)})`}
+                </button>
+              )}
             </section>
           )}
 
@@ -2810,7 +2820,7 @@ export function App() {
                 {pack.hazards.length === 0 ? (
                   <div className="empty-state">
                     <CheckCircle2 size={16} aria-hidden="true" />
-                    <span>No active accessibility hazards reported in {pack.city.name}.</span>
+                    <span>No hazards reported.</span>
                   </div>
                 ) : (
                   <div className="table-wrap">
@@ -2861,45 +2871,62 @@ export function App() {
 
               <section className="panel-card">
                 <div className="panel-header">
-                  <h2 className="panel-title">Transit Routes &amp; Live ETAs ({pack.routes.length})</h2>
+                  <h2 className="panel-title">Routes ({pack.routes.length})</h2>
                 </div>
+                {(() => {
+                  const stepFree = pack.routes.filter(
+                    (r) => r.vehicleAccessibility.rampOrLift || r.vehicleAccessibility.floorType === 'low_floor_kneeling',
+                  ).length;
+                  const audio = pack.routes.filter((r) => r.vehicleAccessibility.audioStopAnnouncements).length;
+                  const pct = (n: number) => (pack.routes.length ? Math.round((n / pack.routes.length) * 100) : 0);
+                  return (
+                    <div className="overview-row" style={{ marginBottom: 20 }}>
+                      <ScoreRing value={pct(stepFree)} label="Step-free" caption={`${stepFree} of ${pack.routes.length}`} />
+                      <RankBars
+                        unit="%"
+                        rows={[
+                          { key: 'sf', label: 'Ramp or low floor', sub: `${stepFree} routes`, value: pct(stepFree) },
+                          { key: 'au', label: 'Spoken stops', sub: `${audio} routes`, value: pct(audio) },
+                        ]}
+                      />
+                    </div>
+                  );
+                })()}
                 <div className="table-wrap">
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th>Code</th>
                         <th>Route</th>
-                        <th>Mode</th>
-                        <th>Directions</th>
-                        <th>Floor</th>
-                        <th>Audio Alerts</th>
-                        <th>Live ETA</th>
+                        <th>Between</th>
+                        <th>Bus</th>
+                        <th>Next</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {pack.routes.slice(0, 40).map((route) => {
+                      {pack.routes.slice(0, showAllRoutes ? 80 : 8).map((route) => {
                         const eta = etaByRoute.get(route.id);
+                        const va = route.vehicleAccessibility;
                         return (
                           <tr key={route.id}>
                             <td><strong>{route.code}</strong></td>
                             <td>{route.name}</td>
-                            <td>{route.mode}</td>
-                            <td>{route.patterns?.length || 1} dir</td>
-                            <td>{route.vehicleAccessibility.floorType}</td>
                             <td>
-                              {route.vehicleAccessibility.audioStopAnnouncements ? 'Yes' : 'No'}
+                              <span className="badge">
+                                {va.rampOrLift ? 'Ramp' : va.floorType === 'low_floor_kneeling' ? 'Low floor' : 'Steps'}
+                              </span>
                             </td>
-                            <td>
-                              {eta
-                                ? `${eta.minutesAway} min (${eta.dataSource})`
-                                : 'Scheduled'}
-                            </td>
+                            <td>{eta ? `${eta.minutesAway} min` : '–'}</td>
                           </tr>
                         );
                       })}
                     </tbody>
                   </table>
                 </div>
+                {pack.routes.length > 8 && (
+                  <button type="button" className="btn" style={{ marginTop: 12 }} onClick={() => setShowAllRoutes((v) => !v)}>
+                    {showAllRoutes ? 'Show fewer' : `Show all ${Math.min(pack.routes.length, 80)}`}
+                  </button>
+                )}
               </section>
             </>
           )}
@@ -3136,43 +3163,32 @@ export function App() {
                     Verify &amp; Refresh Live Data
                   </button>
                 </div>
-                <p className="mono-label" style={{ marginTop: 12, marginBottom: 0 }}>
-                  Signed in as <strong>{sessionUser.userId}</strong> ({sessionUser.role}) · WCAG
-                  touch target standard: 48dp · Zero PII on telemetry spans.
-                </p>
+                
               </section>
 
               {telemetrySummary.length > 0 && (
                 <section className="panel-card">
                   <div className="panel-header">
                     <h2 className="panel-title">
-                      Multi-Tenant OpenLIT / OpenTelemetry SLA (Zero PII)
+                      Service health
                     </h2>
                   </div>
-                  <div className="kpi-grid">
-                    {telemetrySummary.map((tenant) => (
-                      <div key={tenant.cityId} className="kpi-card">
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                          }}
-                        >
-                          <strong style={{ fontSize: 16 }}>{tenant.cityId}</strong>
-                          <span className={`badge ${tenant.sseHealthy ? 'green' : 'amber'}`}>
-                            {tenant.sseHealthy ? 'SSE HEALTHY' : 'DEGRADED'}
-                          </span>
-                        </div>
-                        <div className="kpi-sub" style={{ marginTop: 6 }}>
-                          p95 Latency: <strong>{tenant.p95LatencyMs} ms</strong> ({tenant.spanCount}{' '}
-                          spans)
-                        </div>
-                        <div className="kpi-sub">
-                          &lt;50ms Fallback Rate: <strong>{tenant.offlineFallbackRatePct}%</strong>
-                        </div>
-                      </div>
-                    ))}
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr><th>City</th><th>Live feed</th><th>p95 (ms)</th><th>Offline use</th></tr>
+                      </thead>
+                      <tbody>
+                        {telemetrySummary.map((tenant) => (
+                          <tr key={tenant.cityId}>
+                            <td><strong>{tenant.cityId}</strong></td>
+                            <td><span className={`badge ${tenant.sseHealthy ? 'green' : 'amber'}`}>{tenant.sseHealthy ? 'Healthy' : 'Degraded'}</span></td>
+                            <td>{tenant.p95LatencyMs}</td>
+                            <td>{tenant.offlineFallbackRatePct}%</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </section>
               )}
