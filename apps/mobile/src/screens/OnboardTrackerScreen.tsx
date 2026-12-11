@@ -309,7 +309,7 @@ export function OnboardTrackerScreen() {
       if (!alertsArmed) {
         setStage('idle');
         setStatusText(
-          'Waiting for a live driver on the Driver Console — movement will appear automatically.',
+          'Waiting for your bus',
         );
       }
       return;
@@ -741,8 +741,7 @@ export function OnboardTrackerScreen() {
           </>
         ) : (
           <Text style={styles.stopCue}>
-            No driver is currently broadcasting in {cityPack.city.name}. Start live GPS or Drive
-            mode in the Driver Console to see real-time bus movement here automatically.
+            No bus on air yet.
           </Text>
         )}
       </View>
@@ -785,7 +784,7 @@ export function OnboardTrackerScreen() {
         <Text style={styles.stopCue}>
           {targetStop?.accessibility.opdVerified && targetStop.accessibility.landmarkAudioCue
             ? `Landmark: ${targetStop.accessibility.landmarkAudioCue}`
-            : 'Automatic alerts trigger at 400m (get ready) and 180m (exit now) as the driver approaches.'}
+            : 'You get an alert as the bus nears.'}
         </Text>
 
         {pickerOpen && (

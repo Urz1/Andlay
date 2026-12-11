@@ -77,7 +77,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
   });
   const [boardingRequests, setBoardingRequests] = useState<DriverBoardingRequest[]>([]);
   const [statusMessage, setStatusMessage] = useState<string>(
-    'Offline — select your route and go online to broadcast live bus location.',
+    'Pick your route, then go on air.',
   );
 
   const watchIdRef = useRef<number | null>(null);
@@ -501,13 +501,10 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
             <View style={{ flex: 1 }}>
               <Text style={styles.heroTitle}>Bus Driver Sign-In</Text>
               <Text style={styles.heroSub}>
-                Registered drivers only · Provisioned via Admin
+                Use your ID and PIN
               </Text>
             </View>
           </View>
-          <Text style={styles.statusMessage}>
-            Sign in with the Driver ID and PIN issued by your transit administrator to configure your route and broadcast live bus GPS.
-          </Text>
         </View>
 
         <View style={styles.card}>
@@ -860,7 +857,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
                   ? 'verified by an auditor'
                   : 'declared by your operator'
               }. Riders see the registered details.`
-            : 'No vehicle is assigned to you yet. Ask your operator, or riders will only see what you declare here.'}
+            : 'No bus assigned. Ask your operator.'}
         </Text>
         <View style={styles.featureWrap}>
           {(

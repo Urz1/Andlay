@@ -20,7 +20,7 @@ const CHAPTERS: Chapter[] = [
     id: 'voice',
     area: 'Blind and low-vision',
     title: "Say where you're going. The right bus comes to you.",
-    body: 'No sign to read. Amina speaks her destination and the voice agent finds the live bus heading there.',
+    body: 'Amina speaks. The voice agent finds her bus.',
     who: 'Amina, blind rider',
     points: ['Spoken answer with the bus, its distance and arrival time.', 'Spoken and vibrating alerts as the stop gets close.'],
   },
@@ -28,7 +28,7 @@ const CHAPTERS: Chapter[] = [
     id: 'see',
     area: 'Deaf and hard of hearing',
     title: 'See it. Feel it.',
-    body: 'Samuel never needs to hear an announcement. Speech is off, and every answer is on the screen.',
+    body: 'Samuel reads every answer. Phones buzz when the bus is near.',
     who: 'Samuel, Deaf rider',
     points: ['Large visual banners for arrivals and stops.', 'Vibration when the bus is near.'],
   },
@@ -36,7 +36,7 @@ const CHAPTERS: Chapter[] = [
     id: 'ramp',
     area: 'Wheelchair and limited mobility',
     title: 'The ramp is ready.',
-    body: 'Daniel only sees buses he can board. One button tells the driver he is waiting, and the driver confirms.',
+    body: 'Daniel sees buses with a ramp. One button tells the driver.',
     who: 'Daniel, wheelchair user',
     points: ['Only buses with a ramp or low floor are listed.', 'Driver confirmation shown to the rider.'],
   },
@@ -44,7 +44,7 @@ const CHAPTERS: Chapter[] = [
     id: 'steps',
     area: 'Cognitive and neurodivergent',
     title: 'One step at a time.',
-    body: 'Lena sees one clear action, in plain words. Then the next. The route has the fewest changes.',
+    body: 'Lena sees one step at a time, in plain words.',
     who: 'Lena, neurodivergent rider',
     points: ['Short plain sentences.', 'A few action cards, never a crowded screen.'],
   },
@@ -52,7 +52,7 @@ const CHAPTERS: Chapter[] = [
     id: 'any',
     area: 'Older riders and basic phones',
     title: 'Works on any phone.',
-    body: 'Haile has a basic phone. He dials a menu and finds his bus. In the app, buttons and text are large.',
+    body: 'Haile dials a menu on a basic phone. No data needed.',
     who: 'Haile, older rider',
     points: ['Large buttons and text in Easy mode.', 'A text menu through USSD, no data needed.'],
   },
@@ -167,9 +167,8 @@ export function Journey() {
     <section className="band-navy journey" id="journey" aria-labelledby="journey-title">
       <TransitPattern className="pattern-navy" />
       <div className="wrap rel">
-        <p className="eyebrow on-navy">One journey, five riders</p>
         <h2 id="journey-title">Every trip starts with a need.</h2>
-        <p className="lead on-navy">Follow a trip through five areas of access. The screens show example data.</p>
+        <p className="lead on-navy">Five riders. Example screens.</p>
         <div className="journey-grid">
           <div className="sticky-phone" aria-hidden="true">
             <Phone label="Example app screen">
@@ -190,7 +189,6 @@ export function Journey() {
                 <p className="kicker">{c.area}</p>
                 <h3>{c.title}</h3>
                 <p className="ch-body">{c.body}</p>
-                <ul className="points">{c.points.map((p) => <li key={p}>{p}</li>)}</ul>
                 <p className="who">{c.who}</p>
                 {c.photo && (
                   <figure className="photo">

@@ -6,7 +6,7 @@ export function Operate() {
     <section className="band-yellow operate" id="admin" aria-labelledby="operate-title">
       <div className="wrap rel">
         <h2 id="operate-title">Operate the network.</h2>
-        <p className="lead">Register countries, cities, drivers and buses. Verify the ramps.</p>
+        <p className="lead">Register. Verify. Dispatch.</p>
         <a className="notify-btn big-link" href={ADMIN_LOGIN_URL}>Log in</a>
       </div>
       <Skyline className="skyline-navy" />

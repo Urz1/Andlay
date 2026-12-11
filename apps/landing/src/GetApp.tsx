@@ -24,7 +24,7 @@ export function GetApp() {
         <div className="paths">
           <div className="path">
             <h3>I'm a rider</h3>
-            <p>Install the app, choose how you want it to work, and say where you are going.</p>
+            <p>Install. Say where you are going.</p>
             <div className="badges">
               <Badge store="App Store" line="Download on the" />
               <Badge store="Google Play" line="Get it on" />
@@ -32,7 +32,7 @@ export function GetApp() {
           </div>
           <div className="path">
             <h3>I'm a driver</h3>
-            <p>Your city operator registers you and your bus. Then you sign in on the driver app with your ID and PIN.</p>
+            <p>Your operator registers you. Sign in with your ID and PIN.</p>
             <div className="badges">
               <a className="btn-outline" href={STORE_PLACEHOLDER}>Register as a driver</a>
             </div>

@@ -267,7 +267,7 @@ export function VoiceAssistantScreen({
     {
       id: 'welcome',
       role: 'assistant',
-      text: `${t.defaultWelcome} (${cityPack.city.name})`,
+      text: t.defaultWelcome,
     },
   ]);
 
@@ -276,7 +276,7 @@ export function VoiceAssistantScreen({
       {
         id: `welcome-${cityPack.city.id}`,
         role: 'assistant',
-        text: `${t.defaultWelcome} (${cityPack.city.name})`,
+        text: t.defaultWelcome,
       },
     ]);
   }, [cityPack.city.id, cityPack.city.name]);
@@ -885,7 +885,7 @@ export function VoiceAssistantScreen({
             accessibilityHint="Speaks your current city, active stop, and next step"
           >
             <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>
-              Where am I? / Help
+              Where am I?
             </Text>
           </Pressable>
           {showOptions && (
@@ -1041,7 +1041,7 @@ export function VoiceAssistantScreen({
                   accessibilityLabel="Where am I? Help"
                   accessibilityHint="Speaks your current city and active trip step aloud"
                 >
-                  <Text style={styles.planActionText}>Where am I? / Help</Text>
+                  <Text style={styles.planActionText}>Where am I?</Text>
                 </Pressable>
               </View>
             </View>
@@ -1200,26 +1200,6 @@ export function VoiceAssistantScreen({
                 : `Talk to ${wakePhrase}`}
           </Text>
         </Pressable>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.promptStrip}
-        >
-          {cityQuickPrompts.map((prompt) => (
-            <Pressable
-              key={prompt}
-              style={styles.promptChip}
-              onPress={() => void handleAsk(prompt)}
-              accessibilityRole="button"
-              accessibilityLabel={`Ask: ${prompt}`}
-              accessibilityHint="Sends this sample transit question to the voice assistant"
-            >
-              <Text style={[styles.promptChipText, t.rtl && styles.rtlText]}>
-                {prompt}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
 
         <View style={styles.composerRow}>
           <TextInput
@@ -1233,15 +1213,6 @@ export function VoiceAssistantScreen({
             returnKeyType="send"
             onSubmitEditing={() => void handleAsk(query)}
           />
-          <Pressable
-            style={[styles.iconCircle, listening ? styles.micListening : styles.micBtn]}
-            onPress={handleVoiceMic}
-            accessibilityRole="button"
-            accessibilityLabel={listening ? 'Listening for voice' : 'Speak question'}
-            accessibilityHint="Activates voice dictation for hands-free destination entry"
-          >
-            <Ionicons name={listening ? 'radio' : 'mic'} size={18} color={COLORS.white} />
-          </Pressable>
           <Pressable
             style={[styles.iconCircle, styles.sendBtn]}
             onPress={() => void handleAsk(query)}

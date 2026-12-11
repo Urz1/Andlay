@@ -275,7 +275,6 @@ function MainShell() {
               style={[
                 styles.wakePill,
                 styles.iconBtn,
-                { width: undefined, paddingHorizontal: 12, gap: 6, flexDirection: 'row' },
                 wakeWordEnabled && styles.wakePillActive,
               ]}
               onPress={() => setWakeWordEnabled(!wakeWordEnabled)}
@@ -288,7 +287,6 @@ function MainShell() {
                 size={20}
                 color={wakeWordEnabled ? COLORS.primaryDark : COLORS.textMuted}
               />
-              <Text style={styles.wakePillText}>{wakeWordEnabled ? 'Listening' : 'Mic off'}</Text>
             </Pressable>
             )}
 
@@ -359,29 +357,6 @@ function MainShell() {
           </View>
         )}
 
-        {needsCitySelection && !cityLoadError && (
-          <View style={styles.cityPromptBar} accessible accessibilityRole="summary">
-            <Text style={styles.cityPromptText}>
-              Confirm your city or tap to switch:
-            </Text>
-            <View style={styles.bannerActions}>
-              <Pressable
-                style={styles.bannerBtn}
-                onPress={() => setCityModalOpen(true)}
-                accessibilityRole="button"
-              >
-                <Text style={styles.bannerBtnText}>Choose City</Text>
-              </Pressable>
-              <Pressable
-                style={styles.bannerBtnPrimary}
-                onPress={dismissCitySelection}
-                accessibilityRole="button"
-              >
-                <Text style={styles.bannerBtnPrimaryText}>Use {shortCityName}</Text>
-              </Pressable>
-            </View>
-          </View>
-        )}
 
         {cityPack.city.demo && (
           <View

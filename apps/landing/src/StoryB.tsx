@@ -15,9 +15,8 @@ export function StoryB() {
   return (
     <section className="band-yellow story-b" aria-labelledby="story-b-title">
       <div className="wrap">
-        <p className="eyebrow">Try it</p>
         <h2 id="story-b-title">One button. The driver knows.</h2>
-        <p className="lead">Only buses a wheelchair user can board are listed. Pick one and press the button.</p>
+        <p className="lead">Pick a bus. Press the button.</p>
         <p className="example-tag on-yellow">Example</p>
         <div className="story-b-grid">
           <div className="bus-col">

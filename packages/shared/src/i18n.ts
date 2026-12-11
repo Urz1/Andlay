@@ -36,10 +36,10 @@ interface RawPack {
 const RAW_TRANSLATIONS: Record<SupportedLanguage, RawPack> = {
   en: {
     voiceHeading: 'Talk to Your Transit',
-    askPlaceholder: 'Ask about a bus, route, arrival time, or ramp...',
+    askPlaceholder: 'Type a place…',
     askButton: 'Ask Assistant',
     quickPromptsTitle: 'Quick Accessible Prompts',
-    defaultWelcome: 'Ask about bus routes, arrival times, wheelchair access, or stop alerts.',
+    defaultWelcome: 'Where do you want to go?',
     noStepFreeMatch: 'No step-free buses match this route. Consider an accessible ride or driver assistance.',
     approachingPrefix: 'Approaching',
     approachingSuffix: 'Prepare to get off.',

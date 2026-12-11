@@ -1,23 +1,22 @@
 const LEVELS = [
-  { name: 'UN', text: 'The super admin sits at the top and can act anywhere.' },
-  { name: 'Country', text: 'A country admin registers regions and cities, and manages everything inside the country.' },
-  { name: 'City or region', text: 'An operator registers the vehicles and drivers for their own area.' },
-  { name: 'Driver and bus', text: 'Each driver signs in with an ID and PIN. Each bus has a registered record. An OPD auditor verifies its ramp.' },
+  { name: 'UN', text: 'Sees everything.' },
+  { name: 'Country', text: 'Runs its cities.' },
+  { name: 'City or region', text: 'Registers buses and drivers.' },
+  { name: 'Driver and bus', text: 'Signs in with an ID and PIN. Ramp checked by an auditor.' },
 ];
 
 const FACTS = [
-  { big: '5', label: 'areas of access, built into one platform' },
-  { big: '56', label: 'languages registered, 5 of them reviewed as core' },
-  { big: 'USSD', label: 'menu for basic phones, no data needed' },
+  { big: '5', label: 'areas of access' },
+  { big: '56', label: 'languages' },
+  { big: 'USSD', label: 'menu, no data needed' },
 ];
 
 export function HowItsRun() {
   return (
     <section className="band-white how" id="how-its-run" aria-labelledby="how-title">
       <div className="wrap">
-        <p className="eyebrow">Behind the journey</p>
         <h2 id="how-title">Run from the UN down to the driver.</h2>
-        <p className="lead">Every level has its own role. Nobody sees more than they should.</p>
+        
         <ol className="levels">
           {LEVELS.map((l, i) => (
             <li key={l.name} className="level reveal" style={{ transitionDelay: `${i * 90}ms` }}>

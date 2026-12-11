@@ -41,19 +41,19 @@ const HAZARD_CATEGORIES: { key: HazardReport['category']; label: string }[] = [
 ];
 
 const PROFILE_LABELS: Record<AccessibilityProfile, string> = {
-  voice_first: 'Voice-First (Blind / Low-Vision)',
-  visual_haptic: 'Visual & Haptic (Deaf / HoH)',
-  step_free: 'Step-Free (Wheelchair)',
-  cognitive: 'Cognitive (Step-by-Step)',
-  simplified: 'Easy Mode (Elderly / USSD)',
+  voice_first: 'Blind or low vision',
+  visual_haptic: 'Deaf or hard of hearing',
+  step_free: 'Wheelchair',
+  cognitive: 'Step by step',
+  simplified: 'Easy mode',
 };
 
 const PROFILE_DESCRIPTIONS: Record<AccessibilityProfile, string> = {
-  voice_first: 'Spoken turn-by-turn & stop arrival alerts with haptics',
-  visual_haptic: 'Mutes speech, adds visual fleet radar & driver card',
-  step_free: 'Filters for ramp/low-floor buses, avoids stairs & >8% grades',
-  cognitive: 'Prefers 0-transfer routes, step-by-step cards & Rehearse mode',
-  simplified: 'Prefers 0-transfer routes, oversized buttons & concise USSD',
+  voice_first: 'Spoken guidance',
+  visual_haptic: 'Visual alerts, no speech',
+  step_free: 'Ramp and low-floor buses only',
+  cognitive: 'One step at a time',
+  simplified: 'Big buttons, fewest changes',
 };
 
 interface SafetyAndProfileScreenProps {

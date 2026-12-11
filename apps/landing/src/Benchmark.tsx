@@ -37,10 +37,9 @@ export function Benchmark() {
   return (
     <section className="band-navy bench" id="countries" aria-labelledby="bench-title">
       <div className="wrap rel">
-        <p className="eyebrow on-navy">Country by country</p>
         <h2 id="bench-title">Where is your country?</h2>
         <p className="lead on-navy">
-          See how a country's public transport supports riders with disabilities, and where it can improve.
+          How well does your country serve riders with disabilities?
         </p>
         <div className="bench-tags">
           <p className={useLive ? 'example-tag live' : 'example-tag sample'}>

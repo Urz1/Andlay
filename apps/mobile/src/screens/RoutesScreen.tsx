@@ -827,14 +827,14 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
             ]}
           >
             {routineConfig.modeId === 'wheelchair_barrier_free'
-              ? `Step-free only · showing ${visibleRoutes.length} of ${cityPack.routes.length} routes · no stairs or steep slopes`
+              ? 'Step-free routes only'
               : routineConfig.modeId === 'deaf_visual_haptic'
-                ? 'Visual & Haptic Active · Speech muted · Visual fleet radar & vibration alerts on'
+                ? 'Visual alerts, no speech'
                 : routineConfig.modeId === 'cognitive_step_by_step'
-                  ? 'Cognitive Mode Active · 0-transfer routes preferred · Calm step-by-step guidance'
+                  ? 'One step at a time'
                   : routineConfig.modeId === 'elderly_simplified'
-                    ? 'Easy Mode Active · 0-transfer routes · Larger buttons & voice shortcut'
-                    : 'Voice-First Active · Spoken turn-by-turn & stop arrival alerts on'}
+                    ? 'Easy mode'
+                    : 'Voice guidance on'}
           </Text>
         </View>
 
