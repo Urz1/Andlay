@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { AdminLogin } from './AdminLogin';
 import { TopBar } from './TopBar';
 import { Hero } from './Hero';
+import { PhotoBand } from './PhotoBand';
 import { Journey } from './Journey';
 import { People } from './People';
 import { StoryB } from './StoryB';
@@ -40,6 +41,7 @@ export function App() {
       <TopBar />
       <main id="main" tabIndex={-1}>
         <Hero />
+        <PhotoBand />
         <Journey />
         <People />
         <StoryB />

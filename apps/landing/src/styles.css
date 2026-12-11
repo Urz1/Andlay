@@ -490,3 +490,33 @@ h2 { font-size: clamp(1.75rem, 3.4vw, 2.5rem); line-height: 1.1; margin-bottom: 
   .iso-bus { transform: translate3d(222px, -92px, 0) rotateZ(-90deg); }
   .iso-pulse { display: none; }
 }
+
+/* photo band: real street, navy text panel, no gradient */
+.photo-band { display: grid; grid-template-columns: 1.25fr 1fr; background: #FFFFFF; color: #0B1F3A; min-height: 440px; }
+.pb-photo { margin: 0; position: relative; min-height: 320px; overflow: hidden; }
+.pb-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 28% 50%; display: block; }
+.pb-photo figcaption { position: absolute; left: 0; bottom: 0; background: #0B1F3A; color: #FFFFFF; font-size: 16px; padding: 6px 12px; border-radius: 0 8px 0 0; }
+.pb-text { padding: 64px 56px; display: flex; flex-direction: column; justify-content: center; gap: 16px; max-width: 620px; }
+.pb-text h2 { font-size: clamp(1.5rem, 2.6vw, 2.125rem); margin: 0; }
+.pb-text p { margin: 0; }
+.pb-kicker { font-weight: 800; }
+@media (max-width: 860px) { .photo-band { grid-template-columns: 1fr; } .pb-text { padding: 40px 24px; } }
+
+/* benchmark: compact, not a billboard */
+.bench-grid { gap: 40px; }
+.rank-row { min-height: 40px; font-size: 1rem; grid-template-columns: 24px 150px 1fr 32px; padding: 2px 10px; }
+.rank-track, .ind-track { height: 8px; border-radius: 4px; }
+.bar { border-radius: 4px; }
+.rank { gap: 2px; }
+.bench .lead { margin-bottom: 16px; }
+.bench-controls { margin-bottom: 20px; }
+.globe-wrap { margin-bottom: -90px; }
+.globe-canvas { max-width: 300px; }
+.side .country-card { padding: 20px 24px; }
+.country-card h3 { font-size: 1.25rem; }
+.big-score strong { font-size: 2rem; }
+.ind-head, .summary { font-size: 1rem; }
+.ind-list { gap: 10px; }
+.avg-tick { height: 16px; top: -4px; }
+.bench-table, .bench-table th, .bench-table td { font-size: 1rem; }
+.bench-table th, .bench-table td { padding: 10px 16px; }
