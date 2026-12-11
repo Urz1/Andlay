@@ -26,6 +26,7 @@ import { DriverScreen } from './src/screens/DriverScreen';
 import { OnboardTrackerScreen } from './src/screens/OnboardTrackerScreen';
 import { RoutesScreen } from './src/screens/RoutesScreen';
 import { BrandLogo } from './src/components/BrandLogo';
+import { IntroSplash } from './src/components/IntroSplash';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { SafetyAndProfileScreen } from './src/screens/SafetyAndProfileScreen';
 import { VoiceAssistantScreen } from './src/screens/VoiceAssistantScreen';
@@ -455,6 +456,7 @@ export default function App() {
   return (
     <AccessibilityProvider>
       <MainShell />
+      <IntroSplash />
     </AccessibilityProvider>
   );
 }
