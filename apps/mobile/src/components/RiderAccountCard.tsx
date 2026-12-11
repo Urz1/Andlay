@@ -20,6 +20,7 @@ import {
   signOutRider,
   type RiderAccountInfo,
 } from '../services/TransitApiClient';
+import { BrandLogo } from './BrandLogo';
 import { uiString, type UiKey } from '@inclusive-mobility/shared';
 import { COLORS, RADIUS, SPACE } from '../theme/tokens';
 
@@ -219,6 +220,7 @@ export function RiderAccountCard() {
   if (mode === 'closed') {
     return (
       <View style={styles.card}>
+        <BrandLogo size={48} />
         <Text style={styles.title}>{u('account.title')}</Text>
         <Text style={styles.sub}>{u('account.optional')}</Text>
         <View style={styles.row}>
@@ -235,6 +237,7 @@ export function RiderAccountCard() {
 
   return (
     <View style={styles.card}>
+      <BrandLogo size={48} />
       <Text style={styles.title}>{mode === 'register' ? u('account.createTitle') : u('account.signIn')}</Text>
       {mode === 'register' && (
         <TextInput
@@ -357,14 +360,14 @@ export function RiderAccountCard() {
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: COLORS.surface, borderRadius: RADIUS.lg, padding: SPACE.lg, gap: SPACE.md },
+  card: { backgroundColor: '#FFFFFF', borderRadius: 24, padding: 20, gap: SPACE.md, boxShadow: '0 2px 12px rgba(11,31,58,0.08)' },
   row: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md },
   photo: { width: 64, height: 64, borderRadius: 32 },
   avatar: { width: 64, height: 64, borderRadius: 32, overflow: 'hidden', backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 20, fontWeight: '800', color: COLORS.text },
+  title: { fontSize: 26, fontWeight: '800', color: '#0B1F3A', letterSpacing: -0.5 },
   sub: { fontSize: 16, color: COLORS.textSecondary },
-  input: { minHeight: 56, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surfaceMuted, paddingHorizontal: SPACE.md, fontSize: 18, color: COLORS.text },
-  primary: { minHeight: 56, borderRadius: 14, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACE.md },
+  input: { minHeight: 58, borderRadius: 14, borderWidth: 0, backgroundColor: '#F1F4F9', paddingHorizontal: SPACE.md, fontSize: 18, color: COLORS.text },
+  primary: { minHeight: 58, borderRadius: 14, backgroundColor: '#0B1F3A', alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACE.md },
   primaryText: { fontSize: 18, fontWeight: '800', color: COLORS.white },
   secondary: { minHeight: 56, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACE.md },
   pickerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
