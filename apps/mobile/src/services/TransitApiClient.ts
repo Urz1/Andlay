@@ -487,15 +487,18 @@ export async function askAssistantOnlineFirst(params: {
   lon?: number;
   /** Ephemeral conversation id (no personal data) so follow-ups like "repeat" keep context. */
   sessionId?: string;
+  /** Give up sooner than the default 30 s so route questions fall back to the local planner. */
+  timeoutMs?: number;
 }): Promise<AssistantChatResponse | null> {
+  const { timeoutMs, ...body } = params;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30_000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs ?? 30_000);
   try {
     const res = await fetch(`${API_BASE_URL}/v1/assistant/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
-      body: JSON.stringify(params),
+      body: JSON.stringify(body),
     });
     if (res.ok) {
       return (await res.json()) as AssistantChatResponse;

@@ -395,14 +395,22 @@ export function VoiceAssistantScreen({
     const isDemo = Boolean((cityPack.city as { demo?: boolean }).demo);
 
     const refStop = cityPack.stops.find((s) => s.lat !== null && s.lon !== null);
-    const onlineAi = await askAssistantOnlineFirst({
-      cityId: cityPack.city.id,
-      message: text,
-      profiles: activeProfiles,
-      language: effectiveLang,
-      lat: refStop?.lat ?? undefined,
-      lon: refStop?.lon ?? undefined,
-    });
+    // Route questions are answered by the local planner in milliseconds. Only step-free riders
+    // ask the server (it checks the registered vehicle), and they wait at most 6 seconds.
+    const isRouteQuestion = parsed.intent === 'FIND_ROUTE' || parsed.intent === 'ACCESSIBILITY_CHECK';
+    const needsServerCheck = activeProfiles.includes('step_free');
+    const onlineAi =
+      isRouteQuestion && !needsServerCheck
+        ? null
+        : await askAssistantOnlineFirst({
+            cityId: cityPack.city.id,
+            message: text,
+            profiles: activeProfiles,
+            language: effectiveLang,
+            lat: refStop?.lat ?? undefined,
+            lon: refStop?.lon ?? undefined,
+            timeoutMs: isRouteQuestion ? 6_000 : undefined,
+          });
 
     // Step-free riders always take the server answer: it only offers buses whose registered
     // vehicle has a ramp or low floor. The local planner cannot check the vehicle.
@@ -544,7 +552,7 @@ export function VoiceAssistantScreen({
       reply =
         'Open Safety and tap Share Live Trip / Caregiver SOS to send your current corridor.';
     } else {
-      reply = `${activeT.defaultWelcome}`;
+      reply = 'I could not find that. Say or type a place, like “Megenagna”.';
     }
     }
 
