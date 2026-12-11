@@ -60,7 +60,7 @@ p { max-width: 64ch; }
 .admin-shell { display: flex; min-height: 100vh; background: var(--bg-canvas); }
 
 .admin-sidebar {
-  width: 280px;
+  width: 248px;
   background: var(--navy);
   color: #ffffff;
   display: flex;
@@ -180,7 +180,7 @@ p { max-width: 64ch; }
 .btn-primary:hover:not(:disabled) { background: var(--navy-2); }
 
 /* ---------- content ---------- */
-.admin-content { padding: 28px; width: 100%; max-width: 1400px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; }
+.admin-content { padding: 24px; width: 100%; max-width: 1400px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; }
 .admin-content > * { grid-column: span 12; min-width: 0; }
 
 .panel-card { background: var(--bg-surface); border-radius: var(--radius-lg); padding: 28px; }
@@ -199,7 +199,7 @@ p { max-width: 64ch; }
 .data-table th { padding: 12px 10px; background: var(--bg-canvas); font-size: 16px; font-weight: 800; color: var(--ink-secondary); white-space: normal; vertical-align: bottom; }
 .data-table th:first-child { border-radius: 10px 0 0 10px; }
 .data-table th:last-child { border-radius: 0 10px 10px 0; }
-.data-table td { padding: 14px; vertical-align: middle; color: var(--ink-primary); }
+.data-table td { padding: 12px 8px; vertical-align: middle; color: var(--ink-primary); }
 .data-table tbody tr:nth-child(even) td { background: #f7f9fc; }
 .data-table tbody tr:hover td { background: #fff6d6; }
 
@@ -342,3 +342,4 @@ a, button, input, select, summary { touch-action: manipulation; }
 h1, h2, h3 { text-wrap: balance; }
 section[id] { scroll-margin-top: 88px; }
 
+.data-table td:first-child { white-space: nowrap; }

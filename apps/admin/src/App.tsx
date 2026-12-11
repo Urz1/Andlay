@@ -1861,7 +1861,10 @@ export function App() {
                           bLabel="Stops verified"
                           rows={regionsOverview.map((reg) => ({
                             key: reg.cityId,
-                            label: shortCityName(reg.cityName),
+                            label:
+                              regionsOverview.filter((r) => shortCityName(r.cityName) === shortCityName(reg.cityName)).length > 1
+                                ? `${shortCityName(reg.cityName)} (${reg.totalStops} stops)`
+                                : shortCityName(reg.cityName),
                             a: reg.accessibleVehiclesPct,
                             b: reg.verifiedStopsPct,
                           }))}
