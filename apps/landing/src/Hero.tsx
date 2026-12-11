@@ -1,4 +1,4 @@
-import { StreetMap } from './StreetMap';
+import { IsoCity } from './IsoCity';
 import { Skyline } from './Backgrounds';
 
 export function Hero() {
@@ -17,7 +17,7 @@ export function Hero() {
             <a className="btn-light" href="#get-app">Get the app</a>
           </div>
         </div>
-        <StreetMap />
+        <IsoCity />
       </div>
     </section>
   );

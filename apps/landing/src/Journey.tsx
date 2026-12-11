@@ -53,11 +53,11 @@ const CHAPTERS: Chapter[] = [
   },
   {
     id: 'any',
-    area: 'Older riders and basic phones',
+    area: 'Older riders and easy mode',
     title: 'Works on any phone.',
-    body: 'Haile dials a menu on a basic phone. No data needed.',
+    body: 'Haile taps two big buttons. Find a bus. Where am I.',
     who: 'Haile, older rider',
-    points: ['Large buttons and text in Easy mode.', 'A text menu through USSD, no data needed.'],
+    points: ['Large buttons and plain words in Easy mode.', 'The same trip, with fewer choices.'],
   },
 ];
 
@@ -141,10 +141,6 @@ function Screen({ id, active }: { id: string; active: boolean }) {
         <p className="s-label">Easy mode</p>
         <div className="s-btn s-xl rv" style={d(0.2)}>Find a bus</div>
         <div className="s-btn s-xl alt rv" style={d(0.6)}>Where am I</div>
-        <div className="ussd rv" style={d(1.2)} aria-label="Basic phone menu example">
-          <p className="s-label">Basic phone · USSD</p>
-          <p>1. Find a bus<br />2. Next stop<br />3. Help</p>
-        </div>
       </>
     );
   }

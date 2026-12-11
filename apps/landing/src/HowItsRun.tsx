@@ -1,6 +1,6 @@
-import { Globe2, Flag, Building2, Bus, Languages, ShieldCheck, Phone, type LucideIcon } from 'lucide-react';
+import { Globe2, Flag, Building2, Bus, Languages, ShieldCheck, Layers, type LucideIcon } from 'lucide-react';
 const LEVEL_ICONS: LucideIcon[] = [Globe2, Flag, Building2, Bus];
-const FACT_ICONS: Record<string, LucideIcon> = { '5': ShieldCheck, '56': Languages, USSD: Phone };
+const FACT_ICONS: Record<string, LucideIcon> = { '5': ShieldCheck, '56': Languages, '4': Layers };
 
 const LEVELS = [
   { name: 'UN', text: 'Sees everything.' },
@@ -10,9 +10,9 @@ const LEVELS = [
 ];
 
 const FACTS = [
-  { big: '5', label: 'areas of access' },
+  { big: '5', label: 'access profiles' },
   { big: '56', label: 'languages' },
-  { big: 'USSD', label: 'menu, no data needed' },
+  { big: '4', label: 'levels, UN to driver' },
 ];
 
 export function HowItsRun() {
