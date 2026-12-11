@@ -172,6 +172,14 @@ export function createAppServer(options: AppServerOptions = {}) {
       : undefined;
   const loginSigningSecret = adminJwtSecret ?? devSessionJwtSecret;
   const driverTokenSecret = loginSigningSecret ?? crypto.randomBytes(32).toString('hex');
+  // Signed-out driver tokens are refused until they expire (held in memory; tokens last at most 12 hours).
+  const revokedDriverTokens = new Map<string, number>();
+  const verifyDriverSession = (token: string | undefined): string | null => {
+    const now = Date.now();
+    for (const [t, until] of revokedDriverTokens) if (until < now) revokedDriverTokens.delete(t);
+    if (token && revokedDriverTokens.has(token)) return null;
+    return verifyDriverToken(token, driverTokenSecret);
+  };
   const bearerOf = (req: IncomingMessage): string | undefined => {
     const h = req.headers.authorization;
     return typeof h === 'string' && h.startsWith('Bearer ') ? h.slice(7).trim() : undefined;
@@ -2687,7 +2695,17 @@ export function createAppServer(options: AppServerOptions = {}) {
       const id = verifyDriverToken(bearerOf(req), riderTokenSecret);
       return id ? (state.riders.find((r) => r.riderId === id) ?? null) : null;
     };
+    const tooManyAttempts = (key: string, max: number): boolean => {
+      const f = loginFailures.get(key);
+      return !!f && f.count >= max && Date.now() - f.firstAt < 15 * 60_000;
+    };
     if (req.method === 'POST' && path === '/v1/riders/register') {
+      const ipKey = `rider-register:${req.socket.remoteAddress ?? 'unknown'}`;
+      if (tooManyAttempts(ipKey, 20)) {
+        sendJson(res, 429, { error: 'Too many sign-ups from this connection. Try again in a few minutes.' });
+        return;
+      }
+      noteLoginFailure(ipKey);
       const body = (await readJsonBody(req)) as { name?: string; phone?: string; password?: string; countryCode?: string };
       const countryCode = (body.countryCode ?? '').trim().toUpperCase();
       if (!/^[A-Z]{2}$/.test(countryCode)) {
@@ -2732,6 +2750,11 @@ export function createAppServer(options: AppServerOptions = {}) {
     if (req.method === 'POST' && path === '/v1/riders/login') {
       const body = (await readJsonBody(req)) as { phone?: string; password?: string };
       const phone = (body.phone ?? '').replace(/[\s-]/g, '');
+      const attemptKey = `rider-login:${phone}`;
+      if (tooManyAttempts(attemptKey, 5)) {
+        sendJson(res, 429, { error: 'Too many wrong attempts. Try again in 15 minutes.' });
+        return;
+      }
       const rider = state.riders.find((r) => r.phone === phone);
       const ok =
         rider &&
@@ -2740,10 +2763,53 @@ export function createAppServer(options: AppServerOptions = {}) {
           Buffer.from(rider.passwordHash),
         );
       if (!rider || !ok) {
+        noteLoginFailure(attemptKey);
         sendJson(res, 401, { error: 'Wrong phone number or password.' });
         return;
       }
+      loginFailures.delete(attemptKey);
       sendJson(res, 200, { rider: publicRider(rider), sessionToken: signDriverToken(rider.riderId, riderTokenSecret) });
+      return;
+    }
+    if (path === '/v1/riders/me' && req.method === 'DELETE') {
+      const rider = riderFromRequest();
+      if (!rider) {
+        sendJson(res, 401, { error: 'Sign in again.' });
+        return;
+      }
+      const body = (await readJsonBody(req)) as { password?: string };
+      const okPassword = (() => {
+        try {
+          return crypto.timingSafeEqual(
+            Buffer.from(hashRiderPassword(body.password ?? '', rider.salt)),
+            Buffer.from(rider.passwordHash),
+          );
+        } catch {
+          return false;
+        }
+      })();
+      if (!okPassword) {
+        sendJson(res, 403, { error: 'Enter your password to delete your account.' });
+        return;
+      }
+      state.riders = state.riders.filter((r) => r.riderId !== rider.riderId);
+      persist();
+      sendJson(res, 200, { deleted: true });
+      return;
+    }
+    if (path === '/v1/riders/me/export' && req.method === 'GET') {
+      const rider = riderFromRequest();
+      if (!rider) {
+        sendJson(res, 401, { error: 'Sign in again.' });
+        return;
+      }
+      sendJson(res, 200, { exportedAtIso: new Date().toISOString(), account: publicRider(rider) });
+      return;
+    }
+    if (req.method === 'POST' && path === '/v1/drivers/logout') {
+      const token = bearerOf(req);
+      if (token && verifyDriverToken(token, driverTokenSecret)) revokedDriverTokens.set(token, Date.now() + 13 * 60 * 60_000);
+      sendJson(res, 200, { signedOut: true });
       return;
     }
     if (path === '/v1/riders/me' && (req.method === 'GET' || req.method === 'PATCH')) {
@@ -2765,7 +2831,7 @@ export function createAppServer(options: AppServerOptions = {}) {
     }
 
     if (req.method === 'POST' && path === '/v1/drivers/change-pin') {
-      const tokenDriver = verifyDriverToken(bearerOf(req), driverTokenSecret);
+      const tokenDriver = verifyDriverSession(bearerOf(req));
       if (!tokenDriver) {
         sendJson(res, 401, { error: 'Sign in again to change your PIN.' });
         return;
@@ -2815,7 +2881,7 @@ export function createAppServer(options: AppServerOptions = {}) {
         return;
       }
       const canonicalId = registered.driverId;
-      const tokenDriver = verifyDriverToken(bearerOf(req), driverTokenSecret);
+      const tokenDriver = verifyDriverSession(bearerOf(req));
       if (!tokenDriver || tokenDriver.toLowerCase() !== canonicalId.toLowerCase()) {
         sendJson(res, 401, { error: 'Driver session required. Sign in again.' });
         return;
@@ -2980,7 +3046,7 @@ export function createAppServer(options: AppServerOptions = {}) {
       }
       if (req.method === 'POST' && action === 'ack') {
         const body = (await readJsonBody(req)) as { driverId?: string; pin?: string };
-        const tokenDriver = verifyDriverToken(bearerOf(req), driverTokenSecret);
+        const tokenDriver = verifyDriverSession(bearerOf(req));
         const idNorm = (tokenDriver ?? body.driverId ?? '').trim().toLowerCase();
         const driver = state.registeredDrivers.find(
           (d) =>

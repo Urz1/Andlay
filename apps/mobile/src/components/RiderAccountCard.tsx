@@ -12,6 +12,7 @@ import {
 } from '@inclusive-mobility/shared';
 import { useAccessibility } from '../context/AccessibilityContext';
 import {
+  deleteRiderAccount,
   loginRider,
   registerRider,
   restoreRiderSession,
@@ -33,6 +34,8 @@ export function RiderAccountCard() {
   const [busy, setBusy] = useState(false);
   const [countryCode, setCountryCode] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [countryQuery, setCountryQuery] = useState('');
 
@@ -162,6 +165,51 @@ export function RiderAccountCard() {
         >
           <Text style={styles.secondaryText}>Sign out</Text>
         </Pressable>
+        {!deleting ? (
+          <Pressable
+            style={styles.linkBtn}
+            accessibilityRole="button"
+            accessibilityHint="Opens a password check before anything is deleted"
+            onPress={() => setDeleting(true)}
+          >
+            <Text style={styles.dangerText}>Delete my account</Text>
+          </Pressable>
+        ) : (
+          <View style={{ gap: SPACE.sm }}>
+            <Text style={styles.sub}>
+              This removes your name, phone number, country and saved needs from our servers. It cannot be undone.
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={deletePassword}
+              onChangeText={setDeletePassword}
+              placeholder="Your password"
+              placeholderTextColor={COLORS.textMuted}
+              secureTextEntry
+              accessibilityLabel="Password to confirm deletion"
+            />
+            <Pressable
+              style={[styles.primary, { backgroundColor: '#B91C1C' }]}
+              accessibilityRole="button"
+              onPress={async () => {
+                const r = await deleteRiderAccount(deletePassword);
+                if (r.ok) {
+                  setRider(null);
+                  setDeleting(false);
+                  setDeletePassword('');
+                  setMessage({ ok: true, text: 'Your account was deleted.' });
+                } else {
+                  setMessage({ ok: false, text: r.error ?? 'Could not delete.' });
+                }
+              }}
+            >
+              <Text style={styles.primaryText}>Delete for good</Text>
+            </Pressable>
+            <Pressable style={styles.secondary} accessibilityRole="button" onPress={() => { setDeleting(false); setDeletePassword(''); }}>
+              <Text style={styles.secondaryText}>Keep my account</Text>
+            </Pressable>
+          </View>
+        )}
       </View>
     );
   }
@@ -321,5 +369,7 @@ const styles = StyleSheet.create({
   secondary: { minHeight: 56, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACE.md },
   pickerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   countryItem: { minHeight: 48, justifyContent: 'center', paddingHorizontal: SPACE.md },
+  linkBtn: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  dangerText: { fontSize: 16, fontWeight: '700', color: '#B91C1C', textDecorationLine: 'underline' },
   secondaryText: { fontSize: 18, fontWeight: '700', color: COLORS.text },
 });

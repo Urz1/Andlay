@@ -361,7 +361,16 @@ export interface DriverVehicleInfo {
 let driverSessionToken: string | null = null;
 
 export function clearDriverSession(): void {
+  const token = driverSessionToken;
   driverSessionToken = null;
+  // Tell the server so the token stops working immediately (best effort).
+  if (token) {
+    void fetch(`${API_BASE_URL}/v1/drivers/logout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: '{}',
+    }).catch(() => undefined);
+  }
 }
 
 function driverHeaders(): Record<string, string> {
@@ -975,6 +984,13 @@ export async function restoreRiderSession(): Promise<RiderAccountInfo | null> {
 
 export async function saveRiderNeeds(profiles: string[]) {
   return riderRequest('PATCH', '/v1/riders/me', { profiles });
+}
+
+/** Permanently deletes the signed-in rider's account on the server. */
+export async function deleteRiderAccount(password: string) {
+  const r = await riderRequest('DELETE', '/v1/riders/me', { password });
+  if (r.ok) await signOutRider();
+  return r;
 }
 
 export async function signOutRider(): Promise<void> {

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { AdminLogin } from './AdminLogin';
+import { Privacy } from './Privacy';
 import { TopBar } from './TopBar';
 import { Hero } from './Hero';
 import { Languages } from './Languages';
@@ -37,8 +38,10 @@ function useReveal(enabled: boolean) {
 
 export function App() {
   const isLogin = window.location.pathname.replace(/\/+$/, '') === '/admin/login';
-  useReveal(!isLogin);
+  const isPrivacy = window.location.pathname.replace(/\/+$/, '') === '/privacy';
+  useReveal(!isLogin && !isPrivacy);
   if (isLogin) return <AdminLogin />;
+  if (isPrivacy) return <Privacy />;
   return (
     <>
       <a className="skip-link" href="#main">Skip to main content</a>

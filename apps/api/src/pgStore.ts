@@ -60,6 +60,8 @@ export async function createPgStore(url: string): Promise<PgStore> {
           [r.riderId, r.name, r.phone, (r.countryCode ?? 'XX').slice(0, 2), JSON.stringify(r.profiles ?? []), r.createdAtIso],
         );
       }
+      // Deleted accounts must leave the database too.
+      await client.query('DELETE FROM riders WHERE NOT (rider_id = ANY($1::text[]))', [(snap.riders ?? []).map((r) => r.riderId)]);
       await client.query('COMMIT');
     } catch (e) {
       await client.query('ROLLBACK').catch(() => undefined);

@@ -37,6 +37,7 @@ export function Footer() {
           <a href={ADMIN_LOGIN_URL}>Log in</a>
           <a href="#get-app">For riders</a>
           <a href="#get-app">For drivers</a>
+          <a href="/privacy">Privacy</a>
         </nav>
       </div>
       <div className="wrap footer-base">

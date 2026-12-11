@@ -644,3 +644,10 @@ h2 { font-size: clamp(1.75rem, 3.4vw, 2.5rem); line-height: 1.1; margin-bottom: 
   .why-list span { font-size: 1rem; }
   .ch-list { grid-template-columns: minmax(0, 1fr); gap: 24px; }
 }
+
+.privacy { padding: 120px 24px 72px; }
+.privacy .wrap { max-width: 720px; }
+.privacy h1 { font-size: clamp(2rem, 4vw, 2.75rem); margin-bottom: 12px; }
+.privacy h2 { font-size: 1.375rem; margin: 32px 0 8px; letter-spacing: -0.01em; }
+.privacy p, .privacy li { font-size: 1.0625rem; }
+.privacy ul { padding-left: 22px; display: grid; gap: 6px; }

@@ -55,7 +55,7 @@
 - Affordability: concession fare logic and simulated vouchers only, no real payments — `packages/shared/src/affordability.ts`, `apps/api/src/app.ts`
 - Combined profiles: logic and unit tests exist; no combined-profile screen flow checked on a phone — `packages/shared/src/routine.ts`
 - Admin site starts on the Addis pilot city before data loads — `apps/admin/src/App.tsx:243`
-- Driver tokens: no logout or early revocation — `apps/api/src/auth.ts`
+- Driver tokens: sign-out revokes the token, but the revocation list lives in memory and resets on restart (tokens still expire after 12 hours) — `apps/api/src/app.ts`
 - Seeded demo admin accounts use short PINs; change them before deployment — `apps/api/src/store.ts`
 - Signing secret: development secret used unless `IM_ADMIN_JWT_SECRET` is set — `apps/api/src/app.ts`
 
@@ -74,3 +74,5 @@
 
 ## Landing page photo credits
 - Sergio Moraga Cruz / Unsplash (man with crutch boarding a bus); Murphy Fang / Unsplash (bus driver); rollz / Pexels (woman in a wheelchair at a bus shelter, Delft); viktor rejent / Unsplash (call button); Jacob Martin / Unsplash (passengers). All under the Unsplash and Pexels free licences.
+
+- Rider privacy and abuse limits (2026-12-11): delete account with password (also removes the row from Postgres), account export endpoint (no in-app button yet), 5 wrong sign-ins lock a phone number for 15 minutes, sign-up throttled per connection, driver sign-out revokes the token (revocation list is in memory) — `apps/api/src/app.ts`, `apps/api/src/__tests__/privacy.test.ts`; plain-language privacy page at `/privacy` — `apps/landing/src/Privacy.tsx`
