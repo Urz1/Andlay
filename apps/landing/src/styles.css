@@ -442,7 +442,8 @@ h2 { font-size: clamp(1.75rem, 3.4vw, 2.5rem); line-height: 1.1; margin-bottom: 
 /* isometric hero scene (3D, transform and opacity only) */
 .iso { margin: 0; }
 .iso-stage { perspective: 1600px; height: 400px; display: grid; place-items: center; overflow: hidden; }
-.iso-plane { position: relative; width: 420px; height: 390px; transform-style: preserve-3d; transform: rotateX(58deg) rotateZ(-38deg) scale(0.92); }
+.iso-stage { position: relative; }
+.iso-plane { position: relative; width: 420px; height: 390px; transform-style: preserve-3d; transform: rotateX(calc(58deg + var(--tx, 0deg))) rotateZ(calc(-38deg + var(--tz, 0deg))) scale(0.92); transition: transform 0.25s ease-out; }
 .iso-plane::before { content: ''; position: absolute; inset: -14px; background: #FFE08A; border-radius: 14px; transform: translateZ(-2px); }
 .iso-road { position: absolute; background: #0B1F3A; }
 .iso-road.h { left: -14px; right: -14px; top: 120px; height: 40px; }
@@ -583,3 +584,43 @@ h2 { font-size: clamp(1.75rem, 3.4vw, 2.5rem); line-height: 1.1; margin-bottom: 
   .facts span { font-size: 1rem; }
   .icon-lg { width: 24px; height: 24px; margin-bottom: 6px; }
 }
+
+/* hero story loop: voice, route, bus, arrival (10 s, transform and opacity only) */
+.iso-route.h { animation: route-h 10s ease-out 0.4s infinite; }
+.iso-route.v { animation: route-v 10s ease-out 0.4s infinite; }
+.iso-bus { animation: bus-loop 10s ease-in-out 0.4s infinite; }
+.iso-bubble, .iso-toast { position: absolute; background: #0B1F3A; color: #FFFFFF; font-weight: 800; font-size: 1rem; padding: 10px 16px; border-radius: 999px; display: inline-flex; align-items: center; gap: 10px; opacity: 0; box-shadow: 0 0 0 3px #FFFFFF; }
+.iso-bubble { left: 4%; top: 6%; animation: bubble 10s ease-out 0.4s infinite; }
+.iso-toast { right: 4%; bottom: 8%; animation: toast 10s ease-out 0.4s infinite; }
+.iso-toast .live-dot { margin: 0; }
+.iso-bubble .mic { width: 10px; height: 16px; border-radius: 5px; background: #FFC20E; animation: mic 0.9s ease-in-out infinite alternate; }
+@keyframes route-h { 0%, 6% { transform: translateZ(1px) scaleX(0); opacity: 1; } 28%, 92% { transform: translateZ(1px) scaleX(1); opacity: 1; } 100% { transform: translateZ(1px) scaleX(1); opacity: 0; } }
+@keyframes route-v { 0%, 28% { transform: translateZ(1px) scaleY(0); opacity: 1; } 44%, 92% { transform: translateZ(1px) scaleY(1); opacity: 1; } 100% { transform: translateZ(1px) scaleY(1); opacity: 0; } }
+@keyframes bus-loop {
+  0%, 12% { transform: translate3d(0, 0, 0) rotateZ(0); opacity: 1; }
+  48% { transform: translate3d(200px, 0, 0) rotateZ(0); }
+  52% { transform: translate3d(222px, -4px, 0) rotateZ(-90deg); }
+  74%, 94% { transform: translate3d(222px, -92px, 0) rotateZ(-90deg); opacity: 1; }
+  100% { transform: translate3d(222px, -92px, 0) rotateZ(-90deg); opacity: 0; }
+}
+@keyframes bubble { 0% { opacity: 0; transform: translateY(8px); } 4%, 24% { opacity: 1; transform: none; } 30%, 100% { opacity: 0; transform: translateY(-6px); } }
+@keyframes toast { 0%, 70% { opacity: 0; transform: translateY(8px); } 76%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; } }
+@keyframes mic { from { transform: scaleY(0.6); } to { transform: scaleY(1.1); } }
+@media (max-width: 860px) { .iso-bubble { font-size: 16px; padding: 8px 12px; } .iso-toast { font-size: 16px; padding: 8px 12px; } }
+@media (prefers-reduced-motion: reduce) {
+  .iso-bubble, .iso-toast { animation: none !important; opacity: 1; }
+  .iso-toast { display: none; }
+  .iso-plane { transition: none; }
+  .iso-route { opacity: 1; }
+}
+
+/* languages strip */
+.lang-strip { background: #0B1F3A; color: #FFFFFF; overflow: hidden; padding: 20px 0; }
+.lang-track { display: flex; width: max-content; animation: lang-roll 60s linear infinite; }
+.lang-strip:hover .lang-track { animation-play-state: paused; }
+.lang-row { list-style: none; margin: 0; padding: 0 0 0 48px; display: flex; gap: 48px; flex: none; }
+.lang-row li { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+.lang-row span { font-weight: 800; font-size: 1.25rem; }
+.lang-row small { font-size: 16px; color: #FFC20E; font-weight: 700; }
+@keyframes lang-roll { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .lang-track { animation: none; flex-wrap: wrap; width: auto; } .lang-row[aria-hidden] { display: none; } .lang-row { flex-wrap: wrap; padding: 0 24px; } }

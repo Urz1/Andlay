@@ -1,3 +1,4 @@
+import { CountUp } from './CountUp';
 import { Globe2, Flag, Building2, Bus, Languages, ShieldCheck, Layers, type LucideIcon } from 'lucide-react';
 const LEVEL_ICONS: LucideIcon[] = [Globe2, Flag, Building2, Bus];
 const FACT_ICONS: Record<string, LucideIcon> = { '5': ShieldCheck, '56': Languages, '4': Layers };
@@ -40,7 +41,7 @@ export function HowItsRun() {
                 const Icon = FACT_ICONS[f.big];
                 return <Icon className="icon-lg" aria-hidden="true" strokeWidth={2} />;
               })()}
-              <strong>{f.big}</strong>
+              {/^\d+$/.test(f.big) ? <CountUp to={Number(f.big)} /> : <strong>{f.big}</strong>}
               <span>{f.label}</span>
             </li>
           ))}
