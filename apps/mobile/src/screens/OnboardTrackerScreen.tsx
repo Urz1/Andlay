@@ -542,6 +542,7 @@ export function OnboardTrackerScreen() {
       </View>
 
       {/* Real-time Driver Telemetry Card */}
+      {trackedDriver && (
       <View style={styles.card}>
         <View style={styles.cardHeader}>
           <View style={styles.destTitleRow}>
@@ -739,12 +740,9 @@ export function OnboardTrackerScreen() {
               </View>
             )}
           </>
-        ) : (
-          <Text style={styles.stopCue}>
-            No bus on air yet.
-          </Text>
-        )}
+        ) : null}
       </View>
+      )}
 
       {/* Live Map showing Target Stop + Real-Time Moving Drivers */}
       <JourneyMapCard

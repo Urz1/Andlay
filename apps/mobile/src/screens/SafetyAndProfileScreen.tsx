@@ -201,7 +201,7 @@ export function SafetyAndProfileScreen({
           <View style={styles.rowTextWrap}>
             <Text style={styles.rowLabel}>Active City</Text>
             <Text style={styles.rowValue} numberOfLines={1} ellipsizeMode="tail">
-              {cityPack.city.name} ({cityPack.city.currency})
+              {cityPack.city.name.split('(')[0].trim()}
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
@@ -253,12 +253,6 @@ export function SafetyAndProfileScreen({
             </React.Fragment>
           );
         })}
-        <View style={styles.divider} />
-        <View style={styles.hazardRow}>
-          <Text style={styles.rowSub}>
-            Active Mode: <Text style={{ fontWeight: '800', color: COLORS.primaryDark }}>{routineConfig.modeId.replace(/_/g, ' ').toUpperCase()}</Text> · Routing: {routineConfig.routingPreference} · Target size: {routineConfig.minTouchTargetDp}dp
-          </Text>
-        </View>
       </View>
 
       <Text style={styles.groupHeader}>HANDS-FREE VOICE LAUNCH</Text>
@@ -283,7 +277,7 @@ export function SafetyAndProfileScreen({
                 ? 'Syncing optimistic mutations to OPD...'
                 : pendingOutboxCount > 0
                   ? `${pendingOutboxCount} pending mutation(s) · Tap to sync`
-                  : 'All hazard & audit reports synced'}
+                  : 'All synced'}
             </Text>
           </View>
         </Pressable>
@@ -302,13 +296,13 @@ export function SafetyAndProfileScreen({
             />
           </View>
           <View style={styles.rowTextWrap}>
-            <Text style={styles.rowLabel}>Wake-Word Listener</Text>
+            <Text style={styles.rowLabel}>Hands-free</Text>
             <Text style={styles.rowSub} numberOfLines={1}>
               {wakeWordEnabled
                 ? wakeStatus === 'unsupported'
-                  ? 'Microphone unavailable in this browser'
-                  : `Listening for "${wakePhrase}"`
-                : 'Off · Tap to enable hands-free wake'}
+                  ? 'Not available here'
+                  : `Say “${wakePhrase}”`
+                : 'Off'}
             </Text>
           </View>
           <Ionicons
@@ -332,13 +326,6 @@ export function SafetyAndProfileScreen({
           />
         </View>
 
-        <View style={styles.divider} />
-
-        <View style={styles.hazardRow}>
-          <Text style={styles.rowSub}>
-            OS Voice Launch: Say &quot;Hey Google, open Inclusive Mobility&quot; or &quot;Hey Siri, open Inclusive Mobility&quot; (inclusivemobility://voice).
-          </Text>
-        </View>
       </View>
 
       <Text style={styles.groupHeader}>SAFETY &amp; BARRIERS</Text>
@@ -354,7 +341,7 @@ export function SafetyAndProfileScreen({
           <View style={styles.rowTextWrap}>
             <Text style={styles.rowLabel}>Share Live Trip</Text>
             <Text style={styles.rowSub} numberOfLines={1}>
-              Send corridor to caregiver
+              Send to caregiver
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
@@ -391,7 +378,7 @@ export function SafetyAndProfileScreen({
           <View style={styles.rowTextWrap}>
             <Text style={styles.rowLabel}>Show Driver Card</Text>
             <Text style={styles.rowSub} numberOfLines={1}>
-              High-contrast boarding &amp; stop request
+              Show the driver
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
