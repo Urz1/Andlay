@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   Image,
   Linking,
   Platform,
@@ -453,10 +454,23 @@ function MainShell() {
 }
 
 export default function App() {
+  // Show the entrance on every launch, and again when the app comes back after being away a while.
+  const [introKey, setIntroKey] = useState(0);
+  const leftAt = useRef(0);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background') leftAt.current = Date.now();
+      else if (state === 'active' && leftAt.current && Date.now() - leftAt.current > 60_000) {
+        leftAt.current = 0;
+        setIntroKey((k) => k + 1);
+      }
+    });
+    return () => sub.remove();
+  }, []);
   return (
     <AccessibilityProvider>
       <MainShell />
-      <IntroSplash />
+      <IntroSplash key={introKey} />
     </AccessibilityProvider>
   );
 }

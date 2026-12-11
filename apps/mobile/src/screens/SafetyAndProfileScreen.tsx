@@ -40,7 +40,7 @@ const HAZARD_CATEGORIES: { key: HazardReport['category']; label: string }[] = [
   { key: 'driver_refusal', label: 'Driver Refusal' },
 ];
 
-const PROFILE_LABELS: Record<AccessibilityProfile, string> = {
+export const PROFILE_LABELS: Record<AccessibilityProfile, string> = {
   voice_first: 'Blind or low vision',
   visual_haptic: 'Deaf or hard of hearing',
   step_free: 'Wheelchair',
@@ -48,7 +48,7 @@ const PROFILE_LABELS: Record<AccessibilityProfile, string> = {
   simplified: 'Easy mode',
 };
 
-const PROFILE_DESCRIPTIONS: Record<AccessibilityProfile, string> = {
+export const PROFILE_DESCRIPTIONS: Record<AccessibilityProfile, string> = {
   voice_first: 'Spoken guidance',
   visual_haptic: 'Visual alerts, no speech',
   step_free: 'Ramp and low-floor buses only',

@@ -14,7 +14,6 @@ import {
   loginRider,
   registerRider,
   restoreRiderSession,
-  saveRiderNeeds,
   signOutRider,
   type RiderAccountInfo,
 } from '../services/TransitApiClient';
@@ -89,49 +88,47 @@ export function RiderAccountCard() {
   };
 
   if (rider) {
+    const country = rider.countryCode && rider.countryCode !== 'XX' ? getCountryInfoByCode(rider.countryCode)?.countryName ?? rider.countryCode : null;
     return (
-      <View style={styles.card}>
-        <View style={styles.row}>
+      <View style={[styles.card, { padding: 0, overflow: 'hidden' }]}>
+        <View style={{ backgroundColor: '#0B1F3A', alignItems: 'center', paddingTop: 28, paddingBottom: 24, paddingHorizontal: 20, gap: 8 }}>
           <Pressable
-            style={styles.avatar}
             onPress={() => void pickPhoto()}
             accessibilityRole="button"
             accessibilityLabel={photoUri ? 'Change your profile photo' : 'Add a profile photo (optional)'}
+            style={{ width: 104, height: 104 }}
           >
-            {photoUri ? (
-              <Image source={{ uri: photoUri }} style={styles.photo} accessibilityIgnoresInvertColors />
-            ) : (
-              <Ionicons name="camera" size={26} color={COLORS.white} />
-            )}
+            <View style={{ width: 104, height: 104, borderRadius: 52, overflow: 'hidden', backgroundColor: '#FFC20E', alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: '#FFC20E' }}>
+              {photoUri ? (
+                <Image source={{ uri: photoUri }} style={{ width: 104, height: 104 }} accessibilityIgnoresInvertColors />
+              ) : (
+                <Ionicons name="person" size={52} color="#0B1F3A" />
+              )}
+            </View>
+            <View style={{ position: 'absolute', right: -2, bottom: -2, width: 36, height: 36, borderRadius: 18, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="camera" size={20} color="#0B1F3A" />
+            </View>
           </Pressable>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.title}>{rider.name}</Text>
-            <Text style={styles.sub}>
-              {rider.riderId} · {rider.phone}
-              {rider.countryCode && rider.countryCode !== 'XX' ? ` · ${rider.countryCode}` : ''}
-            </Text>
-            {!photoUri && <Text style={styles.sub}>Tap the circle to add a photo (optional).</Text>}
+          <Text style={{ fontSize: 26, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.5, marginTop: 6 }} accessibilityRole="header">{rider.name}</Text>
+          <Text style={{ fontSize: 16, color: '#D6DFEC' }}>{rider.phone}</Text>
+          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
+            <View style={{ backgroundColor: '#FFC20E', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 }}>
+              <Text style={{ fontSize: 14, fontWeight: '800', color: '#0B1F3A' }}>{rider.riderId}</Text>
+            </View>
+            {country && (
+              <View style={{ backgroundColor: '#FFFFFF', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: '#0B1F3A' }}>{country}</Text>
+              </View>
+            )}
           </View>
+          {!photoUri && <Text style={{ fontSize: 14, color: '#D6DFEC' }}>Tap the circle to add a photo (optional).</Text>}
         </View>
+        <View style={{ padding: 20, gap: SPACE.md }}>
         {message && (
           <Text style={[styles.sub, { color: message.ok ? '#166534' : '#B91C1C' }]} accessibilityLiveRegion="polite">
             {message.text}
           </Text>
         )}
-        <Pressable
-          style={styles.primary}
-          accessibilityRole="button"
-          onPress={async () => {
-            const r = await saveRiderNeeds(profiles);
-            setMessage(
-              r.ok
-                ? { ok: true, text: 'Your access needs are saved to your account.' }
-                : { ok: false, text: r.error ?? 'Could not save.' },
-            );
-          }}
-        >
-          <Text style={styles.primaryText}>Save my access needs</Text>
-        </Pressable>
         <Pressable
           style={styles.secondary}
           accessibilityRole="button"
@@ -188,6 +185,7 @@ export function RiderAccountCard() {
             </Pressable>
           </View>
         )}
+        </View>
       </View>
     );
   }

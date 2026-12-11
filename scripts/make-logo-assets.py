@@ -27,3 +27,9 @@ if os.path.isdir(res):
         # adaptive foreground: logo glyph on yellow, kept inside the safe zone
         fg=Image.new('RGBA',(px*2,px*2),Y); g=logo(int(px*1.2),rounded=False); fg.paste(g,(int(px*0.4),int(px*0.4)))
         fg.save(f'{res}/mipmap-{dpi}/ic_launcher_foreground.webp',quality=95)
+
+# launch splash: same yellow as the in-app intro, bus mark in the middle
+logo(512,rounded=False).save(f'{m}/assets/splash-icon.png')
+if os.path.isdir(res):
+    for dpi,px in {'mdpi':96,'hdpi':144,'xhdpi':192,'xxhdpi':288,'xxxhdpi':384}.items():
+        logo(px,rounded=False).save(f'{res}/drawable-{dpi}/splashscreen_logo.png')
