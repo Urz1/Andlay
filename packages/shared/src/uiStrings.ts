@@ -1,0 +1,273 @@
+import type { SupportedLanguage } from './languages.js';
+
+/**
+ * Interface strings for the account and profile screens, in the languages we can offer today.
+ * Every language other than English is machine-translated and NOT yet reviewed by a native speaker
+ * (see docs/language-support-matrix.md). Missing languages and keys fall back to English.
+ */
+export type UiKey =
+  | 'profile.title'
+  | 'profile.help'
+  | 'profile.helpSub'
+  | 'account.title'
+  | 'account.optional'
+  | 'account.signIn'
+  | 'account.create'
+  | 'account.createTitle'
+  | 'account.name'
+  | 'account.phone'
+  | 'account.password'
+  | 'account.country'
+  | 'account.searchCountry'
+  | 'account.saveNeeds'
+  | 'account.signOut'
+  | 'account.delete'
+  | 'account.cancel'
+  | 'account.photoHint'
+  | 'account.wait';
+
+type Pack = Record<UiKey, string>;
+
+const EN: Pack = {
+  'profile.title': 'Your profile',
+  'profile.help': 'Help and accessibility',
+  'profile.helpSub': 'Safety reports, accessibility settings, driver console.',
+  'account.title': 'Your account',
+  'account.optional': 'Optional. Keep your access needs on every phone.',
+  'account.signIn': 'Sign in',
+  'account.create': 'Create account',
+  'account.createTitle': 'Create your account',
+  'account.name': 'Your name',
+  'account.phone': 'Phone number',
+  'account.password': 'Password (6 or more characters)',
+  'account.country': 'Choose your country',
+  'account.searchCountry': 'Search countries',
+  'account.saveNeeds': 'Save my access needs',
+  'account.signOut': 'Sign out',
+  'account.delete': 'Delete my account',
+  'account.cancel': 'Cancel',
+  'account.photoHint': 'Tap the circle to add a photo (optional).',
+  'account.wait': 'Please wait…',
+};
+
+const PACKS: Partial<Record<SupportedLanguage, Partial<Pack>>> = {
+  en: EN,
+  am: {
+    'profile.title': 'የእርስዎ መገለጫ',
+    'profile.help': 'እገዛ እና ተደራሽነት',
+    'profile.helpSub': 'የደህንነት ሪፖርቶች፣ የተደራሽነት ቅንብሮች፣ የሾፌር መተግበሪያ።',
+    'account.title': 'የእርስዎ መለያ',
+    'account.optional': 'አማራጭ ነው። የተደራሽነት ፍላጎቶችዎን በሁሉም ስልክ ላይ ያቆዩ።',
+    'account.signIn': 'ግባ',
+    'account.create': 'መለያ ክፈት',
+    'account.createTitle': 'መለያዎን ይክፈቱ',
+    'account.name': 'ስምዎ',
+    'account.phone': 'ስልክ ቁጥር',
+    'account.password': 'የይለፍ ቃል (6 ወይም ከዚያ በላይ ፊደላት)',
+    'account.country': 'አገርዎን ይምረጡ',
+    'account.searchCountry': 'አገር ይፈልጉ',
+    'account.saveNeeds': 'የተደራሽነት ፍላጎቴን አስቀምጥ',
+    'account.signOut': 'ውጣ',
+    'account.delete': 'መለያዬን ሰርዝ',
+    'account.cancel': 'ተው',
+    'account.photoHint': 'ፎቶ ለመጨመር ክበቡን ይንኩ (አማራጭ)።',
+    'account.wait': 'እባክዎ ይጠብቁ…',
+  },
+  om: {
+    'profile.title': 'Profaayilii kee',
+    'profile.help': 'Gargaarsa fi argamummaa',
+    'profile.helpSub': 'Gabaasa nageenyaa, qindaa\'ina argamummaa, appii konkolaachisaa.',
+    'account.title': 'Herrega kee',
+    'account.optional': 'Filannoodha. Fedhii argamummaa kee bilbila hunda irratti qabadhu.',
+    'account.signIn': 'Seeni',
+    'account.create': 'Herrega banuu',
+    'account.createTitle': 'Herrega kee banadhu',
+    'account.name': 'Maqaa kee',
+    'account.phone': 'Lakkoofsa bilbilaa',
+    'account.password': 'Jecha iccitii (qubee 6 fi isaa ol)',
+    'account.country': 'Biyya kee filadhu',
+    'account.searchCountry': 'Biyyoota barbaadi',
+    'account.saveNeeds': 'Fedhii argamummaa koo olkaa\'i',
+    'account.signOut': 'Ba\'i',
+    'account.delete': 'Herrega koo haqi',
+    'account.cancel': 'Dhiisi',
+    'account.photoHint': 'Suuraa dabaluuf geengoo tuqi (filannoo).',
+    'account.wait': 'Maaloo eegi…',
+  },
+  ti: {
+    'profile.title': 'ፕሮፋይልካ',
+    'profile.help': 'ሓገዝን ተበጻሕነትን',
+    'profile.helpSub': 'ጸብጻብ ድሕነት፣ ቅጥዕታት ተበጻሕነት፣ ኮንሶል ሰራሕተኛ።',
+    'account.title': 'ሕሳብካ',
+    'account.optional': 'ኣማራጺ እዩ። ድልየታት ተበጻሕነትካ ኣብ ኩሉ ስልኪ ሓልዎ።',
+    'account.signIn': 'እቶ',
+    'account.create': 'ሕሳብ ክፈት',
+    'account.createTitle': 'ሕሳብካ ክፈት',
+    'account.name': 'ስምካ',
+    'account.phone': 'ቁጽሪ ስልኪ',
+    'account.password': 'ቃል ሕለፍ (6 ወይ ልዕሊኡ)',
+    'account.country': 'ሃገርካ ምረጽ',
+    'account.searchCountry': 'ሃገራት ድለይ',
+    'account.saveNeeds': 'ድልየታት ተበጻሕነተይ ዕቀብ',
+    'account.signOut': 'ውጻእ',
+    'account.delete': 'ሕሳበይ ደምስስ',
+    'account.cancel': 'ሰርዝ',
+    'account.photoHint': 'ስእሊ ንምውሳኽ ነቲ ክቢ ሒዝ (ኣማራጺ)።',
+    'account.wait': 'በጃኻ ጽናሕ…',
+  },
+  so: {
+    'profile.title': 'Xogtaada',
+    'profile.help': 'Caawimaad iyo marin u helid',
+    'profile.helpSub': 'Warbixinnada badbaadada, dejinta marin u helidda, console-ka darawalka.',
+    'account.title': 'Akoonkaaga',
+    'account.optional': 'Ikhtiyaari. Ku hay baahiyahaaga marin u helid taleefon kasta.',
+    'account.signIn': 'Gal',
+    'account.create': 'Samee akoon',
+    'account.createTitle': 'Samee akoonkaaga',
+    'account.name': 'Magacaaga',
+    'account.phone': 'Lambarka taleefanka',
+    'account.password': 'Erayga sirta ah (6 ama in ka badan)',
+    'account.country': 'Dooro dalkaaga',
+    'account.searchCountry': 'Raadi dalal',
+    'account.saveNeeds': 'Kaydi baahiyahayga marin u helid',
+    'account.signOut': 'Ka bax',
+    'account.delete': 'Tirtir akoonkayga',
+    'account.cancel': 'Jooji',
+    'account.photoHint': 'Taabo goobada si aad sawir ugu darto (ikhtiyaari).',
+    'account.wait': 'Fadlan sug…',
+  },
+  sw: {
+    'profile.title': 'Wasifu wako',
+    'profile.help': 'Msaada na ufikivu',
+    'profile.helpSub': 'Ripoti za usalama, mipangilio ya ufikivu, kiweko cha dereva.',
+    'account.title': 'Akaunti yako',
+    'account.optional': 'Hiari. Weka mahitaji yako ya ufikivu kwenye kila simu.',
+    'account.signIn': 'Ingia',
+    'account.create': 'Fungua akaunti',
+    'account.createTitle': 'Fungua akaunti yako',
+    'account.name': 'Jina lako',
+    'account.phone': 'Namba ya simu',
+    'account.password': 'Nenosiri (herufi 6 au zaidi)',
+    'account.country': 'Chagua nchi yako',
+    'account.searchCountry': 'Tafuta nchi',
+    'account.saveNeeds': 'Hifadhi mahitaji yangu ya ufikivu',
+    'account.signOut': 'Toka',
+    'account.delete': 'Futa akaunti yangu',
+    'account.cancel': 'Ghairi',
+    'account.photoHint': 'Gusa duara kuongeza picha (hiari).',
+    'account.wait': 'Tafadhali subiri…',
+  },
+  ar: {
+    'profile.title': 'ملفك الشخصي',
+    'profile.help': 'المساعدة وإمكانية الوصول',
+    'profile.helpSub': 'تقارير السلامة، إعدادات إمكانية الوصول، وحدة السائق.',
+    'account.title': 'حسابك',
+    'account.optional': 'اختياري. احتفظ باحتياجات الوصول الخاصة بك على كل هاتف.',
+    'account.signIn': 'تسجيل الدخول',
+    'account.create': 'إنشاء حساب',
+    'account.createTitle': 'أنشئ حسابك',
+    'account.name': 'اسمك',
+    'account.phone': 'رقم الهاتف',
+    'account.password': 'كلمة المرور (6 أحرف أو أكثر)',
+    'account.country': 'اختر بلدك',
+    'account.searchCountry': 'ابحث عن بلد',
+    'account.saveNeeds': 'احفظ احتياجات الوصول الخاصة بي',
+    'account.signOut': 'تسجيل الخروج',
+    'account.delete': 'حذف حسابي',
+    'account.cancel': 'إلغاء',
+    'account.photoHint': 'اضغط على الدائرة لإضافة صورة (اختياري).',
+    'account.wait': 'يرجى الانتظار…',
+  },
+  fr: {
+    'profile.title': 'Votre profil',
+    'profile.help': 'Aide et accessibilité',
+    'profile.helpSub': 'Signalements de sécurité, réglages d’accessibilité, console conducteur.',
+    'account.title': 'Votre compte',
+    'account.optional': 'Facultatif. Gardez vos besoins d’accessibilité sur chaque téléphone.',
+    'account.signIn': 'Se connecter',
+    'account.create': 'Créer un compte',
+    'account.createTitle': 'Créez votre compte',
+    'account.name': 'Votre nom',
+    'account.phone': 'Numéro de téléphone',
+    'account.password': 'Mot de passe (6 caractères ou plus)',
+    'account.country': 'Choisissez votre pays',
+    'account.searchCountry': 'Rechercher un pays',
+    'account.saveNeeds': 'Enregistrer mes besoins d’accessibilité',
+    'account.signOut': 'Se déconnecter',
+    'account.delete': 'Supprimer mon compte',
+    'account.cancel': 'Annuler',
+    'account.photoHint': 'Touchez le cercle pour ajouter une photo (facultatif).',
+    'account.wait': 'Veuillez patienter…',
+  },
+  es: {
+    'profile.title': 'Tu perfil',
+    'profile.help': 'Ayuda y accesibilidad',
+    'profile.helpSub': 'Reportes de seguridad, ajustes de accesibilidad, consola del conductor.',
+    'account.title': 'Tu cuenta',
+    'account.optional': 'Opcional. Guarda tus necesidades de accesibilidad en cada teléfono.',
+    'account.signIn': 'Iniciar sesión',
+    'account.create': 'Crear cuenta',
+    'account.createTitle': 'Crea tu cuenta',
+    'account.name': 'Tu nombre',
+    'account.phone': 'Número de teléfono',
+    'account.password': 'Contraseña (6 o más caracteres)',
+    'account.country': 'Elige tu país',
+    'account.searchCountry': 'Buscar países',
+    'account.saveNeeds': 'Guardar mis necesidades de accesibilidad',
+    'account.signOut': 'Cerrar sesión',
+    'account.delete': 'Eliminar mi cuenta',
+    'account.cancel': 'Cancelar',
+    'account.photoHint': 'Toca el círculo para añadir una foto (opcional).',
+    'account.wait': 'Espera un momento…',
+  },
+  pt: {
+    'profile.title': 'Seu perfil',
+    'profile.help': 'Ajuda e acessibilidade',
+    'profile.helpSub': 'Relatos de segurança, ajustes de acessibilidade, console do motorista.',
+    'account.title': 'Sua conta',
+    'account.optional': 'Opcional. Mantenha suas necessidades de acessibilidade em todos os telefones.',
+    'account.signIn': 'Entrar',
+    'account.create': 'Criar conta',
+    'account.createTitle': 'Crie sua conta',
+    'account.name': 'Seu nome',
+    'account.phone': 'Número de telefone',
+    'account.password': 'Senha (6 ou mais caracteres)',
+    'account.country': 'Escolha seu país',
+    'account.searchCountry': 'Buscar países',
+    'account.saveNeeds': 'Salvar minhas necessidades de acessibilidade',
+    'account.signOut': 'Sair',
+    'account.delete': 'Excluir minha conta',
+    'account.cancel': 'Cancelar',
+    'account.photoHint': 'Toque no círculo para adicionar uma foto (opcional).',
+    'account.wait': 'Aguarde…',
+  },
+  hi: {
+    'profile.title': 'आपकी प्रोफ़ाइल',
+    'profile.help': 'सहायता और सुगम्यता',
+    'profile.helpSub': 'सुरक्षा रिपोर्ट, सुगम्यता सेटिंग्स, ड्राइवर कंसोल।',
+    'account.title': 'आपका खाता',
+    'account.optional': 'वैकल्पिक। अपनी सुगम्यता ज़रूरतें हर फ़ोन पर रखें।',
+    'account.signIn': 'साइन इन करें',
+    'account.create': 'खाता बनाएँ',
+    'account.createTitle': 'अपना खाता बनाएँ',
+    'account.name': 'आपका नाम',
+    'account.phone': 'फ़ोन नंबर',
+    'account.password': 'पासवर्ड (6 या अधिक अक्षर)',
+    'account.country': 'अपना देश चुनें',
+    'account.searchCountry': 'देश खोजें',
+    'account.saveNeeds': 'मेरी सुगम्यता ज़रूरतें सहेजें',
+    'account.signOut': 'साइन आउट',
+    'account.delete': 'मेरा खाता हटाएँ',
+    'account.cancel': 'रद्द करें',
+    'account.photoHint': 'फ़ोटो जोड़ने के लिए गोले को छुएँ (वैकल्पिक)।',
+    'account.wait': 'कृपया प्रतीक्षा करें…',
+  },
+};
+
+/** Languages that have a translated interface for the account and profile screens. */
+export const UI_TRANSLATED_LANGUAGES = Object.keys(PACKS) as SupportedLanguage[];
+
+export function uiString(key: UiKey, language: SupportedLanguage | string): string {
+  const pack = PACKS[language as SupportedLanguage];
+  return pack?.[key] ?? EN[key];
+}

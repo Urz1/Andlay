@@ -11,3 +11,4 @@ export * from './routine.js';
 export * from './tokens.js';
 export * from './worldLocation.js';
 export * from './policyManifest.js';
+export * from './uiStrings.js';

@@ -12,3 +12,7 @@
 | **Other 51 Languages** | various | Machine-translated (`experimental`) | Partial keyword matching (`experimental`) | Device-dependent + large-text/haptic fallback | Schema completeness only | **No** (`experimental`) |
 
 > See [docs/translation-review.csv](./translation-review.csv) for the full line-by-line review sheet for native speakers.
+
+## Account and profile screens (added 2026-12-11)
+
+`packages/shared/src/uiStrings.ts` holds 19 interface strings (profile page, account card) in en, am, om, ti, so, sw, ar, fr, es, pt and hi. All except English are machine-translated and unreviewed; every row is listed in `translation-review.csv`. Other languages and any other screen fall back to English. Native-speaker review is still the team's job.

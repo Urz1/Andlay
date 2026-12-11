@@ -20,11 +20,13 @@ import {
   signOutRider,
   type RiderAccountInfo,
 } from '../services/TransitApiClient';
+import { uiString, type UiKey } from '@inclusive-mobility/shared';
 import { COLORS, RADIUS, SPACE } from '../theme/tokens';
 
 /** Optional rider account: a personal, verified profile that keeps your access needs on every phone. */
 export function RiderAccountCard() {
-  const { profiles, toggleProfile, userCoords, cityPack } = useAccessibility();
+  const { profiles, toggleProfile, userCoords, cityPack, language } = useAccessibility();
+  const u = (key: UiKey) => uiString(key, language);
   const [rider, setRider] = useState<RiderAccountInfo | null>(null);
   const [mode, setMode] = useState<'closed' | 'signin' | 'register'>('closed');
   const [name, setName] = useState('');
@@ -172,7 +174,7 @@ export function RiderAccountCard() {
             accessibilityHint="Opens a password check before anything is deleted"
             onPress={() => setDeleting(true)}
           >
-            <Text style={styles.dangerText}>Delete my account</Text>
+            <Text style={styles.dangerText}>{u('account.delete')}</Text>
           </Pressable>
         ) : (
           <View style={{ gap: SPACE.sm }}>
@@ -217,16 +219,14 @@ export function RiderAccountCard() {
   if (mode === 'closed') {
     return (
       <View style={styles.card}>
-        <Text style={styles.title}>Your account</Text>
-        <Text style={styles.sub}>
-          Optional. Keep your access needs on every phone and verify who you are.
-        </Text>
+        <Text style={styles.title}>{u('account.title')}</Text>
+        <Text style={styles.sub}>{u('account.optional')}</Text>
         <View style={styles.row}>
           <Pressable style={[styles.primary, { flex: 1 }]} accessibilityRole="button" onPress={() => setMode('signin')}>
-            <Text style={styles.primaryText}>Sign in</Text>
+            <Text style={styles.primaryText}>{u('account.signIn')}</Text>
           </Pressable>
           <Pressable style={[styles.secondary, { flex: 1 }]} accessibilityRole="button" onPress={() => setMode('register')}>
-            <Text style={styles.secondaryText}>Create account</Text>
+            <Text style={styles.secondaryText}>{u('account.create')}</Text>
           </Pressable>
         </View>
       </View>
@@ -235,7 +235,7 @@ export function RiderAccountCard() {
 
   return (
     <View style={styles.card}>
-      <Text style={styles.title}>{mode === 'register' ? 'Create your account' : 'Sign in'}</Text>
+      <Text style={styles.title}>{mode === 'register' ? u('account.createTitle') : u('account.signIn')}</Text>
       {mode === 'register' && (
         <TextInput
           style={styles.input}
@@ -256,7 +256,7 @@ export function RiderAccountCard() {
             onPress={() => setPickerOpen((o) => !o)}
           >
             <Text style={{ fontSize: 18, color: countryName ? COLORS.text : COLORS.textMuted, flex: 1 }}>
-              {countryName ?? 'Choose your country'}
+              {countryName ?? u('account.country')}
             </Text>
             <Ionicons name={pickerOpen ? 'chevron-up' : 'chevron-down'} size={22} color={COLORS.textSecondary} />
           </Pressable>
@@ -266,9 +266,9 @@ export function RiderAccountCard() {
                 style={styles.input}
                 value={countryQuery}
                 onChangeText={setCountryQuery}
-                placeholder="Search countries"
+                placeholder={u('account.searchCountry')}
                 placeholderTextColor={COLORS.textMuted}
-                accessibilityLabel="Search countries"
+                accessibilityLabel={u('account.searchCountry')}
               />
               {listKnownCountries()
                 .filter((c) => c.countryName.toLowerCase().includes(countryQuery.trim().toLowerCase()))
@@ -339,7 +339,7 @@ export function RiderAccountCard() {
       )}
       <Pressable style={styles.primary} accessibilityRole="button" onPress={() => void submit()} disabled={busy}>
         <Text style={styles.primaryText}>
-          {busy ? 'Please wait…' : mode === 'register' ? 'Create account' : 'Sign in'}
+          {busy ? u('account.wait') : mode === 'register' ? u('account.create') : u('account.signIn')}
         </Text>
       </Pressable>
       <Pressable
