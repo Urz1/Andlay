@@ -45,4 +45,14 @@ export const SHADOW = {
     shadowRadius: 6,
     elevation: 1,
   },
+  raised: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.14,
+    shadowRadius: 14,
+    elevation: 8,
+  },
 } as const;
+
+/** The header and tab bar float over the page. Scrolling content reserves this much so nothing hides behind them. */
+export const OVERLAY = { top: 80, bottom: 104 } as const;

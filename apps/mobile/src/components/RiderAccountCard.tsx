@@ -1,0 +1,235 @@
+import React, { useEffect, useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system';
+import * as ImagePicker from 'expo-image-picker';
+import { Ionicons } from '@expo/vector-icons';
+import type { AccessibilityProfile } from '@inclusive-mobility/shared';
+import { useAccessibility } from '../context/AccessibilityContext';
+import {
+  loginRider,
+  registerRider,
+  restoreRiderSession,
+  saveRiderNeeds,
+  signOutRider,
+  type RiderAccountInfo,
+} from '../services/TransitApiClient';
+import { COLORS, RADIUS, SPACE } from '../theme/tokens';
+
+/** Optional rider account: a personal, verified profile that keeps your access needs on every phone. */
+export function RiderAccountCard() {
+  const { profiles, toggleProfile } = useAccessibility();
+  const [rider, setRider] = useState<RiderAccountInfo | null>(null);
+  const [mode, setMode] = useState<'closed' | 'signin' | 'register'>('closed');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+
+  useEffect(() => {
+    void restoreRiderSession().then(setRider);
+  }, []);
+
+  // The photo is optional and stays on this phone; it is never uploaded.
+  useEffect(() => {
+    if (!rider) {
+      setPhotoUri(null);
+      return;
+    }
+    void AsyncStorage.getItem(`im_rider_photo_${rider.riderId}`).then(setPhotoUri);
+  }, [rider]);
+
+  const pickPhoto = async () => {
+    if (!rider) return;
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      setMessage({ ok: false, text: 'Allow photo access in Settings to add a picture.' });
+      return;
+    }
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.5,
+    });
+    if (picked.canceled || !picked.assets[0]) return;
+    const dest = `${FileSystem.documentDirectory}rider-${rider.riderId}.jpg`;
+    try {
+      await FileSystem.copyAsync({ from: picked.assets[0].uri, to: dest });
+      await AsyncStorage.setItem(`im_rider_photo_${rider.riderId}`, dest);
+      setPhotoUri(`${dest}?t=${Date.now()}`);
+      setMessage({ ok: true, text: 'Photo added. It stays on this phone.' });
+    } catch {
+      setMessage({ ok: false, text: 'Could not save the photo.' });
+    }
+  };
+
+  const submit = async () => {
+    setBusy(true);
+    setMessage(null);
+    const r =
+      mode === 'register'
+        ? await registerRider(name, phone, password)
+        : await loginRider(phone, password);
+    setBusy(false);
+    if (r.ok && r.rider) {
+      setRider(r.rider);
+      setMode('closed');
+      setPassword('');
+      // Bring this account's saved needs to this phone.
+      (r.rider.profiles as AccessibilityProfile[]).forEach((p) => {
+        if (!profiles.includes(p)) toggleProfile(p);
+      });
+    } else {
+      setMessage({ ok: false, text: r.error ?? 'Could not sign in.' });
+    }
+  };
+
+  if (rider) {
+    return (
+      <View style={styles.card}>
+        <View style={styles.row}>
+          <Pressable
+            style={styles.avatar}
+            onPress={() => void pickPhoto()}
+            accessibilityRole="button"
+            accessibilityLabel={photoUri ? 'Change your profile photo' : 'Add a profile photo (optional)'}
+          >
+            {photoUri ? (
+              <Image source={{ uri: photoUri }} style={styles.photo} accessibilityIgnoresInvertColors />
+            ) : (
+              <Ionicons name="camera" size={26} color={COLORS.white} />
+            )}
+          </Pressable>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title}>{rider.name}</Text>
+            <Text style={styles.sub}>
+              {rider.riderId} · {rider.phone}
+            </Text>
+            {!photoUri && <Text style={styles.sub}>Tap the circle to add a photo (optional).</Text>}
+          </View>
+        </View>
+        {message && (
+          <Text style={[styles.sub, { color: message.ok ? '#166534' : '#B91C1C' }]} accessibilityLiveRegion="polite">
+            {message.text}
+          </Text>
+        )}
+        <Pressable
+          style={styles.primary}
+          accessibilityRole="button"
+          onPress={async () => {
+            const r = await saveRiderNeeds(profiles);
+            setMessage(
+              r.ok
+                ? { ok: true, text: 'Your access needs are saved to your account.' }
+                : { ok: false, text: r.error ?? 'Could not save.' },
+            );
+          }}
+        >
+          <Text style={styles.primaryText}>Save my access needs</Text>
+        </Pressable>
+        <Pressable
+          style={styles.secondary}
+          accessibilityRole="button"
+          onPress={async () => {
+            await signOutRider();
+            setRider(null);
+            setMessage(null);
+          }}
+        >
+          <Text style={styles.secondaryText}>Sign out</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  if (mode === 'closed') {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.title}>Your account</Text>
+        <Text style={styles.sub}>
+          Optional. Keep your access needs on every phone and verify who you are.
+        </Text>
+        <View style={styles.row}>
+          <Pressable style={[styles.primary, { flex: 1 }]} accessibilityRole="button" onPress={() => setMode('signin')}>
+            <Text style={styles.primaryText}>Sign in</Text>
+          </Pressable>
+          <Pressable style={[styles.secondary, { flex: 1 }]} accessibilityRole="button" onPress={() => setMode('register')}>
+            <Text style={styles.secondaryText}>Create account</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.card}>
+      <Text style={styles.title}>{mode === 'register' ? 'Create your account' : 'Sign in'}</Text>
+      {mode === 'register' && (
+        <TextInput
+          style={styles.input}
+          value={name}
+          onChangeText={setName}
+          placeholder="Your name"
+          placeholderTextColor={COLORS.textMuted}
+          accessibilityLabel="Your name"
+          autoCapitalize="words"
+        />
+      )}
+      <TextInput
+        style={styles.input}
+        value={phone}
+        onChangeText={setPhone}
+        placeholder="Phone number"
+        placeholderTextColor={COLORS.textMuted}
+        keyboardType="phone-pad"
+        accessibilityLabel="Phone number"
+      />
+      <TextInput
+        style={styles.input}
+        value={password}
+        onChangeText={setPassword}
+        placeholder="Password (6 or more characters)"
+        placeholderTextColor={COLORS.textMuted}
+        secureTextEntry
+        accessibilityLabel="Password"
+      />
+      {message && (
+        <Text style={[styles.sub, { color: '#B91C1C' }]} accessibilityLiveRegion="polite">
+          {message.text}
+        </Text>
+      )}
+      <Pressable style={styles.primary} accessibilityRole="button" onPress={() => void submit()} disabled={busy}>
+        <Text style={styles.primaryText}>
+          {busy ? 'Please wait…' : mode === 'register' ? 'Create account' : 'Sign in'}
+        </Text>
+      </Pressable>
+      <Pressable
+        style={styles.secondary}
+        accessibilityRole="button"
+        onPress={() => {
+          setMode('closed');
+          setMessage(null);
+        }}
+      >
+        <Text style={styles.secondaryText}>Cancel</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { backgroundColor: COLORS.surface, borderRadius: RADIUS.lg, padding: SPACE.lg, gap: SPACE.md },
+  row: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md },
+  photo: { width: 64, height: 64, borderRadius: 32 },
+  avatar: { width: 64, height: 64, borderRadius: 32, overflow: 'hidden', backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 20, fontWeight: '800', color: COLORS.text },
+  sub: { fontSize: 16, color: COLORS.textSecondary },
+  input: { minHeight: 56, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surfaceMuted, paddingHorizontal: SPACE.md, fontSize: 18, color: COLORS.text },
+  primary: { minHeight: 56, borderRadius: 14, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACE.md },
+  primaryText: { fontSize: 18, fontWeight: '800', color: COLORS.white },
+  secondary: { minHeight: 56, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACE.md },
+  secondaryText: { fontSize: 18, fontWeight: '700', color: COLORS.text },
+});

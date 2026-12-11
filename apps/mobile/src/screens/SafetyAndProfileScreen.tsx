@@ -16,6 +16,7 @@ import {
   type HazardReport,
 } from '@inclusive-mobility/shared';
 import { useAccessibility } from '../context/AccessibilityContext';
+import { RiderAccountCard } from '../components/RiderAccountCard';
 import { ShowDriverCardModal } from '../components/ShowDriverCardModal';
 import { announceMultimodal } from '../services/SpeechService';
 import {
@@ -23,7 +24,7 @@ import {
   getPendingOutboxCount,
   queryUssdOfflineSafe,
 } from '../services/TransitApiClient';
-import { COLORS, FONT, RADIUS, SHADOW, SPACE } from '../theme/tokens';
+import { COLORS, OVERLAY, FONT, RADIUS, SHADOW, SPACE } from '../theme/tokens';
 
 const HAZARD_CATEGORIES: { key: HazardReport['category']; label: string }[] = [
   { key: 'broken_ramp', label: 'Broken Ramp' },
@@ -80,6 +81,8 @@ export function SafetyAndProfileScreen({
     wakePhrase,
     setWakePhrase,
     wakeStatus,
+    selectedStopId,
+    userCoords,
   } = useAccessibility();
 
   const [hazardNote, setHazardNote] = useState('');
@@ -100,6 +103,22 @@ export function SafetyAndProfileScreen({
   const [pendingOutboxCount, setPendingOutboxCount] = useState(0);
   const [syncingOutbox, setSyncingOutbox] = useState(false);
   const [driverCardOpen, setDriverCardOpen] = useState(false);
+
+  // Barrier reports start at the stop nearest the rider, not an arbitrary first stop.
+  const hazardStopTouched = React.useRef(false);
+  useEffect(() => {
+    if (!userCoords || hazardStopTouched.current) return;
+    let best: { id: string; d: number } | undefined;
+    for (const st of cityPack.stops) {
+      if (st.lat === null || st.lon === null) continue;
+      const d = Math.hypot(
+        (st.lat - userCoords.lat) * 111_320,
+        (st.lon - userCoords.lon) * 111_320 * Math.cos((userCoords.lat * Math.PI) / 180),
+      );
+      if (!best || d < best.d) best = { id: st.id, d };
+    }
+    if (best) setHazardStopId(best.id);
+  }, [userCoords, cityPack.stops]);
 
   useEffect(() => {
     void getPendingOutboxCount().then(setPendingOutboxCount);
@@ -160,7 +179,13 @@ export function SafetyAndProfileScreen({
   };
 
   const handleShareTrip = async () => {
-    const shareMessage = `Inclusive Mobility live location (${cityPack.city.name}): near ${cityPack.stops[0]?.name ?? 'transit corridor'}.`;
+    const dest = cityPack.stops.find((st) => st.id === selectedStopId);
+    const where = userCoords
+      ? `I am here: https://maps.google.com/?q=${userCoords.lat.toFixed(5)},${userCoords.lon.toFixed(5)}`
+      : 'My location is not available yet.';
+    const shareMessage = `Andlay (${cityPack.city.name.split('(')[0].trim()}). ${where}${
+      dest ? ` I am travelling to ${dest.name.split('(')[0].trim()}.` : ''
+    }`;
     try {
       await Share.share({ message: shareMessage });
       setShareStatus(shareMessage);
@@ -171,6 +196,7 @@ export function SafetyAndProfileScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
+      <RiderAccountCard />
       {onOpenDriver && (
         <Pressable
           style={[styles.listRow, { minHeight: 56 }]}
@@ -388,7 +414,9 @@ export function SafetyAndProfileScreen({
       <ShowDriverCardModal
         visible={driverCardOpen}
         onClose={() => setDriverCardOpen(false)}
-        destinationName={activeHazardStop?.name ?? cityPack.stops[0]?.name ?? 'My Destination Stop'}
+        destinationName={
+          cityPack.stops.find((st) => st.id === selectedStopId)?.name ?? 'Destination not set yet'
+        }
         profiles={profiles}
       />
 
@@ -545,6 +573,7 @@ export function SafetyAndProfileScreen({
                       key={stop.id}
                       style={[styles.modalItem, selected && styles.modalItemSelected]}
                       onPress={() => {
+                        hazardStopTouched.current = true;
                         setHazardStopId(stop.id);
                         setStopPickerOpen(false);
                       }}
@@ -611,7 +640,8 @@ export function SafetyAndProfileScreen({
 const styles = StyleSheet.create({
   container: {
     paddingHorizontal: SPACE.lg,
-    paddingVertical: SPACE.lg,
+    paddingTop: SPACE.lg + OVERLAY.top,
+    paddingBottom: SPACE.lg + OVERLAY.bottom,
     gap: SPACE.md,
   },
   groupHeader: {

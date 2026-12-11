@@ -33,7 +33,7 @@ import {
 } from './src/services/wakeWord';
 import { ensureLocationPermission } from './src/services/permissions';
 import { WakeService } from './src/native/WakeService';
-import { COLORS, FONT, RADIUS, SHADOW, SPACE } from './src/theme/tokens';
+import { COLORS, FONT, OVERLAY, RADIUS, SHADOW, SPACE } from './src/theme/tokens';
 
 type TabKey = NavTabKey;
 
@@ -228,13 +228,15 @@ function MainShell() {
     },
   ];
 
+  const hasBanner = loadingCity || !!cityLoadError || !!cityPack.city.demo;
   const shortCityName = cityPack.city.name.split('(')[0].trim();
 
   return (
     <SafeAreaView style={styles.outerBg}>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.bg} />
       <View style={styles.phoneFrame}>
         <View style={styles.topBar}>
-          <View style={styles.brandRow} accessible accessibilityLabel="Inclusive Mobility" accessibilityRole="header">
+          <View style={styles.brandRow} accessible accessibilityLabel="Andlay" accessibilityRole="header">
             <View style={styles.brandMark}>
               <Ionicons name="bus" size={16} color={COLORS.white} />
             </View>
@@ -326,6 +328,7 @@ function MainShell() {
           </View>
         </View>
 
+        {hasBanner && <View style={{ height: OVERLAY.top }} />}
         {loadingCity && (
           <View style={styles.loadingBanner} accessible accessibilityLiveRegion="polite">
             <Text style={styles.loadingBannerText}>Loading {cityId} transit pack...</Text>
@@ -371,7 +374,18 @@ function MainShell() {
           </View>
         )}
 
-        <View style={styles.content}>
+        <View
+          style={[
+            styles.content,
+            {
+              paddingTop: !hasBanner && (activeTab === 'voice' || activeTab === 'routes' || driverLaunch.isDriver) ? OVERLAY.top : 0,
+              paddingBottom:
+                !driverLaunch.isDriver && (activeTab === 'voice' || activeTab === 'routes')
+                  ? OVERLAY.bottom
+                  : 0,
+            },
+          ]}
+        >
           {driverMounted && (
             <View style={{ flex: 1, display: driverLaunch.isDriver ? 'flex' : 'none' }}>
               <DriverScreen initialDriverId={driverLaunch.driverId} />
@@ -400,11 +414,9 @@ function MainShell() {
         </View>
 
         {!driverLaunch.isDriver && (
-          <TelegramBottomNav
-            tabs={tabs}
-            activeTab={activeTab}
-            onSelect={setActiveTab}
-          />
+          <View style={styles.navOverlay} pointerEvents="box-none">
+            <TelegramBottomNav tabs={tabs} activeTab={activeTab} onSelect={setActiveTab} />
+          </View>
         )}
 
         <CityPickerModal
@@ -448,11 +460,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: COLORS.surface,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    elevation: 20,
+    backgroundColor: 'rgba(241,245,249,0.9)',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     gap: 8,
   },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -564,6 +580,7 @@ const styles = StyleSheet.create({
   },
   demoBannerText: { color: '#92400E', fontWeight: '700', fontSize: 13 },
   content: { flex: 1, minHeight: 0 },
+  navOverlay: { position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 20, elevation: 20 },
   tabBar: {
     flexDirection: 'row',
     backgroundColor: COLORS.surface,

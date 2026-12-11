@@ -396,6 +396,24 @@ export async function loginBusDriver(
   }
 }
 
+export async function changeDriverPin(
+  currentPin: string,
+  newPin: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/v1/drivers/change-pin`, {
+      method: 'POST',
+      headers: driverHeaders(),
+      body: JSON.stringify({ currentPin, newPin }),
+    });
+    if (res.ok) return { ok: true };
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    return { ok: false, error: body.error ?? 'Could not change the PIN.' };
+  } catch {
+    return { ok: false, error: 'No connection. Try again when you are online.' };
+  }
+}
+
 export async function postDriverPosition(
   update: DriverPositionUpdate,
 ): Promise<LiveBusMarker | null> {
@@ -722,6 +740,7 @@ export async function createCaregiverShareBeacon(params: {
 }
 
 export let lastLocationIssue = '';
+export const getLocationIssue = (): string => lastLocationIssue;
 export async function getDeviceCoordinates(): Promise<{ lat: number; lon: number } | null> {
   if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.geolocation) {
     return new Promise((resolve) => {
@@ -884,4 +903,80 @@ export async function acknowledgeBoardingRequest(
     // Offline or API unreachable
   }
   return null;
+}
+
+// ---- Rider accounts (optional) ----
+export interface RiderAccountInfo {
+  riderId: string;
+  name: string;
+  phone: string;
+  profiles: string[];
+  createdAtIso: string;
+}
+const RIDER_SESSION_KEY = 'im_rider_session_v1';
+let riderSessionToken: string | null = null;
+
+async function riderRequest(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ ok: boolean; rider?: RiderAccountInfo; error?: string; token?: string }> {
+  try {
+    const res = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(riderSessionToken ? { Authorization: `Bearer ${riderSessionToken}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      rider?: RiderAccountInfo;
+      error?: string;
+      sessionToken?: string;
+    };
+    if (!res.ok) return { ok: false, error: data.error ?? 'Something went wrong.' };
+    return { ok: true, rider: data.rider, token: data.sessionToken };
+  } catch {
+    return { ok: false, error: 'No connection. Try again when you are online.' };
+  }
+}
+
+async function adoptRiderSession(r: { ok: boolean; rider?: RiderAccountInfo; token?: string }) {
+  if (r.ok && r.token) {
+    riderSessionToken = r.token;
+    await writeJson(RIDER_SESSION_KEY, { token: r.token });
+  }
+}
+
+export async function registerRider(name: string, phone: string, password: string) {
+  const r = await riderRequest('POST', '/v1/riders/register', { name, phone, password });
+  await adoptRiderSession(r);
+  return r;
+}
+
+export async function loginRider(phone: string, password: string) {
+  const r = await riderRequest('POST', '/v1/riders/login', { phone, password });
+  await adoptRiderSession(r);
+  return r;
+}
+
+/** Restores the saved session on app start; returns null when signed out or expired. */
+export async function restoreRiderSession(): Promise<RiderAccountInfo | null> {
+  const saved = await readJson<{ token: string }>(RIDER_SESSION_KEY);
+  if (!saved?.token) return null;
+  riderSessionToken = saved.token;
+  const r = await riderRequest('GET', '/v1/riders/me');
+  if (r.ok && r.rider) return r.rider;
+  if (r.error === 'Sign in again.') await signOutRider();
+  return null;
+}
+
+export async function saveRiderNeeds(profiles: string[]) {
+  return riderRequest('PATCH', '/v1/riders/me', { profiles });
+}
+
+export async function signOutRider(): Promise<void> {
+  riderSessionToken = null;
+  await writeJson(RIDER_SESSION_KEY, null);
 }

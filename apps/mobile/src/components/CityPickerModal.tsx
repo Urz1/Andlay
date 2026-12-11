@@ -176,7 +176,7 @@ export function CityPickerModal({
                 >
                   <View style={styles.cityInfo}>
                     <Text style={styles.cityName}>{w.name}</Text>
-                    <Text style={styles.cityMeta}>{w.country} · Global Yandex Map</Text>
+                    <Text style={styles.cityMeta}>{w.country}</Text>
                   </View>
                   <Ionicons name="globe-outline" size={18} color={COLORS.primary} />
                 </Pressable>

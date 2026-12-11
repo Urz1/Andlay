@@ -1,7 +1,9 @@
 // Phone speech glue for the hands-free agent: speak and wait, listen once, listen for the wake name.
 import * as Speech from 'expo-speech';
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
-import { neuralSpeak, neuralTranscribe, stopNeuralSpeech } from './neuralVoice';
+import { isRecentDuplicate, runSpeech } from './speechLock';
+import { stopAllAppSpeech } from './SpeechService';
+import { neuralSpeak, neuralTranscribe } from './neuralVoice';
 
 const voiceCache = new Map<string, string | undefined>();
 
@@ -25,22 +27,24 @@ async function bestVoice(lang: string): Promise<string | undefined> {
   return id;
 }
 
-export async function speakAndWait(text: string, lang: string): Promise<void> {
-  if (lang.toLowerCase().startsWith('en') && (await neuralSpeak(text))) return;
-  const voice = await bestVoice(lang);
-  return new Promise((resolve) => {
-    const guard = setTimeout(resolve, 20000);
-    const finish = () => {
-      clearTimeout(guard);
-      resolve();
-    };
-    Speech.speak(text, { language: lang, voice, rate: 0.92, pitch: 1.04, onDone: finish, onStopped: finish, onError: finish });
+export function speakAndWait(text: string, lang: string): Promise<void> {
+  if (isRecentDuplicate(text)) return Promise.resolve();
+  return runSpeech(async () => {
+    if (lang.toLowerCase().startsWith('en') && (await neuralSpeak(text))) return;
+    const voice = await bestVoice(lang);
+    await new Promise<void>((resolve) => {
+      const guard = setTimeout(resolve, 20000);
+      const finish = () => {
+        clearTimeout(guard);
+        resolve();
+      };
+      Speech.speak(text, { language: lang, voice, rate: 0.92, pitch: 1.04, onDone: finish, onStopped: finish, onError: finish });
+    });
   });
 }
 
 export function stopSpeaking(): void {
-  stopNeuralSpeech();
-  void Speech.stop();
+  stopAllAppSpeech();
 }
 
 /** Listens for one utterance and returns the recogniser's alternatives ([] when nothing heard). */

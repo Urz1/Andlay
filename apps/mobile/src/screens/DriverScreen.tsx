@@ -10,7 +10,8 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
-import * as Speech from 'expo-speech';
+import * as Location from 'expo-location';
+import { speakAndWait } from '../services/nativeSpeech';
 import { Ionicons } from '@expo/vector-icons';
 import {
   computeBearingDeg,
@@ -27,6 +28,7 @@ import {
   fetchDriverBoardingRequests,
   type DriverVehicleInfo,
   acknowledgeBoardingRequest,
+  changeDriverPin,
   loginBusDriver,
   postDriverPosition,
 } from '../services/TransitApiClient';
@@ -71,6 +73,15 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
   );
   const [manualPoints, setManualPoints] = useState<[number, number][]>([]);
   const [showTraffic, setShowTraffic] = useState<boolean>(true);
+  // The embedded Google map is heavy on low-end phones; keep it closed until the driver asks.
+  const [showMap, setShowMap] = useState<boolean>(false);
+  const [tab, setTab] = useState<'drive' | 'bus' | 'profile'>('drive');
+  const [routePickerOpen, setRoutePickerOpen] = useState(false);
+  const [routeQuery, setRouteQuery] = useState('');
+  const [pinCurrent, setPinCurrent] = useState('');
+  const [pinNew, setPinNew] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [pinMessage, setPinMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [voiceActive, setVoiceActive] = useState<boolean>(false);
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const [broadcastMode, setBroadcastMode] = useState<'offline' | 'gps' | 'sim'>('offline');
@@ -88,6 +99,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
   );
 
   const watchIdRef = useRef<number | null>(null);
+  const nativeWatchRef = useRef<Location.LocationSubscription | null>(null);
   const simTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const prevCoordRef = useRef<{ lat: number; lon: number } | null>(null);
   const vehicleFeaturesRef = useRef(vehicleFeatures);
@@ -113,6 +125,27 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
     setLastMarker(null);
   }, [cityPack.city.id, cityPack.routes, signedDriver?.assignedRouteId]);
 
+  const handleChangePin = async () => {
+    if (!/^\d{4,8}$/.test(pinNew)) {
+      setPinMessage({ ok: false, text: 'The new PIN must be 4 to 8 digits.' });
+      return;
+    }
+    if (pinNew !== pinConfirm) {
+      setPinMessage({ ok: false, text: 'The two new PINs are not the same.' });
+      return;
+    }
+    const result = await changeDriverPin(pinCurrent.trim(), pinNew);
+    if (result.ok) {
+      setPinMessage({ ok: true, text: 'PIN changed. Use the new PIN next time you sign in.' });
+      setPinInput(pinNew);
+      setPinCurrent('');
+      setPinNew('');
+      setPinConfirm('');
+    } else {
+      setPinMessage({ ok: false, text: result.error ?? 'Could not change the PIN.' });
+    }
+  };
+
   const handleSignIn = async () => {
     if (!driverIdInput.trim() || !pinInput.trim()) {
       setLoginError('Enter both your Driver ID and PIN.');
@@ -123,7 +156,12 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
     const result = await loginBusDriver(driverIdInput, pinInput);
     setSigningIn(false);
     if (!result.driver) {
-      setLoginError(`${result.error ?? 'Sign-in failed'}. Check your Driver ID and 4-digit PIN, or ask your transit administrator to reissue them.`);
+      const reason = (result.error ?? 'Sign-in failed').replace(/[.\s]+$/, '');
+      setLoginError(
+        /reach|connection|network/i.test(reason)
+          ? `${reason}. Check your internet and try again.`
+          : `${reason}. Check your Driver ID and 4-digit PIN, or ask your transit administrator to reissue them.`,
+      );
       return;
     }
     setSignedDriver(result.driver);
@@ -270,6 +308,10 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
   };
 
   const stopAllBroadcasts = async (sendOffline = true) => {
+    if (nativeWatchRef.current) {
+      nativeWatchRef.current.remove();
+      nativeWatchRef.current = null;
+    }
     if (
       watchIdRef.current !== null &&
       typeof navigator !== 'undefined' &&
@@ -350,6 +392,8 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
 
   useEffect(() => {
     return () => {
+      nativeWatchRef.current?.remove();
+      nativeWatchRef.current = null;
       if (
         watchIdRef.current !== null &&
         typeof navigator !== 'undefined' &&
@@ -367,14 +411,55 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
     if (!selectedRoute) return;
     await stopAllBroadcasts(false);
 
-    if (
-      Platform.OS !== 'web' ||
-      typeof navigator === 'undefined' ||
-      !navigator.geolocation
-    ) {
-      setStatusMessage(
-        'Device GPS geolocation is unavailable in this environment. Use "Simulate Drive" to broadcast along the route.',
-      );
+    if (Platform.OS !== 'web') {
+      // Phone: the device's own location service, not a browser API.
+      try {
+        const perm = await Location.requestForegroundPermissionsAsync();
+        if (!perm.granted) {
+          setStatusMessage('Location is off for this app. Allow it in Settings, or use "Simulate Drive".');
+          return;
+        }
+        setBroadcastMode('gps');
+        setStatusMessage('Requesting live GPS fix from driver phone...');
+        nativeWatchRef.current = await Location.watchPositionAsync(
+          { accuracy: Location.Accuracy.High, distanceInterval: 5, timeInterval: 3000 },
+          async (pos) => {
+            const { latitude, longitude, heading, speed } = pos.coords;
+            let headingDeg = heading !== null && heading >= 0 && Number.isFinite(heading) ? heading : 0;
+            if ((heading === null || heading < 0) && prevCoordRef.current) {
+              headingDeg = computeBearingDeg(prevCoordRef.current.lat, prevCoordRef.current.lon, latitude, longitude);
+            }
+            prevCoordRef.current = { lat: latitude, lon: longitude };
+            const speedKmh = speed !== null && speed >= 0 && Number.isFinite(speed) ? speed * 3.6 : 0;
+            const marker = await postDriverPosition({
+              driverId,
+              cityId: cityPack.city.id,
+              routeId: selectedRoute.id,
+              routeCode: selectedRoute.code,
+              directionId: activePattern?.directionId ?? directionId,
+              headsign: activePattern?.headsign,
+              lat: latitude,
+              lon: longitude,
+              headingDeg,
+              speedKmh,
+              isOnline: true,
+              accessibility: vehicleFeaturesRef.current,
+            });
+            if (marker) {
+              setLastMarker(marker);
+              setStatusMessage(`Live GPS active · ${Math.round(speedKmh)} km/h`);
+            }
+          },
+        );
+      } catch (e) {
+        setBroadcastMode('offline');
+        setStatusMessage(`GPS error: ${e instanceof Error ? e.message : 'unknown'}. Try "Simulate Drive" instead.`);
+      }
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setStatusMessage('This browser has no location service. Use "Simulate Drive" to broadcast along the route.');
       return;
     }
 
@@ -492,7 +577,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
     if (pendingCount > pendingSeen.current) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined);
       const next = boardingRequests.find((r) => r.status !== 'acknowledged');
-      Speech.speak(`Rider needs a ramp${next ? ` at ${next.stopName}` : ''}.`, { rate: 0.95 });
+      void speakAndWait(`Rider needs a ramp${next ? ` at ${next.stopName}` : ''}.`, 'en-US');
     }
     pendingSeen.current = pendingCount;
   }, [pendingCount]);
@@ -571,452 +656,509 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
     );
   }
 
+
+  const tabItems = [
+    { key: 'drive', label: 'Drive', icon: 'navigate' },
+    { key: 'bus', label: 'My bus', icon: 'bus' },
+    { key: 'profile', label: 'Profile', icon: 'person' },
+  ] as const;
+
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.content}>
-      <View style={styles.heroCard}>
-        <View style={styles.heroTop}>
-          <View style={styles.driverAvatar}>
-            <Ionicons name="bus" size={20} color={COLORS.white} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.heroTitle}>{signedDriver.name}</Text>
-            <Text style={styles.heroSub}>
-              {signedDriver.driverId}
-              {signedDriver.vehiclePlate ? ` · ${signedDriver.vehiclePlate}` : ''} ·{' '}
-              {cityPack.city.name.split('(')[0].trim()}
-            </Text>
-          </View>
-          <Pressable
-            style={styles.signOutBtn}
-            onPress={() => {
-              void stopAllBroadcasts(true);
-              setSignedDriver(null);
-            }}
-            accessibilityRole="button"
-          >
-            <Text style={styles.signOutText}>Sign Out</Text>
-          </Pressable>
-          <View
-            style={[
-              styles.statusPill,
-              broadcastMode !== 'offline' ? styles.statusPillOnline : styles.statusPillOffline,
-            ]}
-          >
-            <View
-              style={[
-                styles.statusDot,
-                {
-                  backgroundColor:
-                    broadcastMode !== 'offline' ? '#059669' : COLORS.textMuted,
-                },
-              ]}
-            />
-            <Text
-              style={[
-                styles.statusPillText,
-                {
-                  color: broadcastMode !== 'offline' ? '#065F46' : COLORS.textSecondary,
-                },
-              ]}
-            >
-              {broadcastMode === 'gps'
-                ? 'GPS Live'
-                : broadcastMode === 'sim'
-                  ? 'Sim Live'
-                  : 'Offline'}
-            </Text>
-          </View>
-        </View>
-
-        <Text style={styles.statusMessage}>{statusMessage}</Text>
-      </View>
-
-      {boardingRequests.length > 0 && (
-        <View style={[styles.card, styles.requestCard]}>
-          <Text style={[styles.sectionLabel, { color: '#9A3412' }]}>
-            RIDER NEEDS A RAMP ({boardingRequests.length})
-          </Text>
-          {boardingRequests.slice(0, 3).map((req) => (
-            <View key={req.id} style={styles.requestRow}>
-              <Ionicons name="accessibility" size={18} color="#C2410C" />
+    <View style={styles.root}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+      {tab === 'drive' && (
+      <>
+          <View style={styles.heroCard}>
+            <View style={styles.heroTop}>
+              <View style={styles.driverAvatar}>
+                <Ionicons name="bus" size={20} color={COLORS.white} />
+              </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.requestStop}>
-                  Ramp / Boarding Help at {req.stopName}
-                </Text>
-                <Text style={styles.requestMeta}>
-                  {req.profiles.map((p) => RIDER_NEED_LABEL[p] ?? p.replace(/_/g, ' ')).join(', ')}
-                  {req.note ? ` · ${req.note}` : ''}
+                <Text style={styles.heroTitle}>{signedDriver.name}</Text>
+                <Text style={styles.heroSub}>
+                  {signedDriver.driverId}
+                  {signedDriver.vehiclePlate ? ` · ${signedDriver.vehiclePlate}` : ''} ·{' '}
+                  {cityPack.city.name.split('(')[0].trim()}
                 </Text>
               </View>
-              {req.status === 'acknowledged' ? (
-                <Text style={styles.requestMeta}>Acknowledged</Text>
-              ) : (
-                <Pressable
-                  style={{ minHeight: 64, minWidth: 120, backgroundColor: '#166534', borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Acknowledge boarding request at ${req.stopName}`}
-                  onPress={() => {
-                    void acknowledgeBoardingRequest(req.id, signedDriver!.driverId, pinInput.trim()).then(
-                      (updated) => {
-                        if (updated) {
-                          setBoardingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-                        }
-                      },
-                    );
-                  }}
+              <View
+                style={[
+                  styles.statusPill,
+                  broadcastMode !== 'offline' ? styles.statusPillOnline : styles.statusPillOffline,
+                ]}
+              >
+                <View
+                  style={[
+                    styles.statusDot,
+                    {
+                      backgroundColor:
+                        broadcastMode !== 'offline' ? '#059669' : COLORS.textMuted,
+                    },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.statusPillText,
+                    {
+                      color: broadcastMode !== 'offline' ? '#065F46' : COLORS.textSecondary,
+                    },
+                  ]}
                 >
-                  <Text style={[styles.requestStop, { color: '#FFFFFF', fontSize: 18 }]}>I see you</Text>
+                  {broadcastMode === 'gps'
+                    ? 'GPS Live'
+                    : broadcastMode === 'sim'
+                      ? 'Sim Live'
+                      : 'Offline'}
+                </Text>
+              </View>
+            </View>
+
+            <Text style={styles.statusMessage}>{statusMessage}</Text>
+          </View>
+
+          {boardingRequests.length > 0 && (
+            <View style={[styles.card, styles.requestCard]}>
+              <Text style={[styles.sectionLabel, { color: '#9A3412' }]}>
+                RIDER NEEDS A RAMP ({boardingRequests.length})
+              </Text>
+              {boardingRequests.slice(0, 3).map((req) => (
+                <View key={req.id} style={styles.requestRow}>
+                  <Ionicons name="accessibility" size={18} color="#C2410C" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.requestStop}>
+                      Ramp / Boarding Help at {req.stopName}
+                    </Text>
+                    <Text style={styles.requestMeta}>
+                      {req.profiles.map((p) => RIDER_NEED_LABEL[p] ?? p.replace(/_/g, ' ')).join(', ')}
+                      {req.note ? ` · ${req.note}` : ''}
+                    </Text>
+                  </View>
+                  {req.status === 'acknowledged' ? (
+                    <Text style={styles.requestMeta}>Acknowledged</Text>
+                  ) : (
+                    <Pressable
+                      style={{ minHeight: 64, minWidth: 120, backgroundColor: '#166534', borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Acknowledge boarding request at ${req.stopName}`}
+                      onPress={() => {
+                        void acknowledgeBoardingRequest(req.id, signedDriver!.driverId, pinInput.trim()).then(
+                          (updated) => {
+                            if (updated) {
+                              setBoardingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+                            }
+                          },
+                        );
+                      }}
+                    >
+                      <Text style={[styles.requestStop, { color: '#FFFFFF', fontSize: 18 }]}>I see you</Text>
+                    </Pressable>
+                  )}
+                </View>
+              ))}
+            </View>
+          )}
+
+          <View
+            accessible
+            accessibilityLiveRegion="polite"
+            style={{ minHeight: 72, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: broadcastMode !== 'offline' ? '#065F46' : '#334155' }}
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 24, fontWeight: '900', textAlign: 'center' }}>
+              {broadcastMode !== 'offline' ? 'ON AIR · riders can see your bus' : 'OFF AIR · riders cannot see you'}
+            </Text>
+          </View>
+          <View style={styles.card}>
+            <View style={styles.pathHeaderRow}>
+              <Text style={styles.sectionLabel}>YOUR ROUTE</Text>
+              <Pressable
+                style={[styles.voiceSelectBtn, voiceActive && { backgroundColor: '#DC2626' }]}
+                onPress={startHandsFreeVoiceSelect}
+                accessibilityRole="button"
+                accessibilityLabel="Choose your route by voice"
+              >
+                <Ionicons name={voiceActive ? 'mic' : 'mic-outline'} size={16} color={COLORS.white} />
+                <Text style={styles.voiceSelectText}>{voiceActive ? 'Listening...' : 'Say it'}</Text>
+              </Pressable>
+            </View>
+            {voiceNote && <Text style={styles.voiceNoteText}>{voiceNote}</Text>}
+            <Pressable
+              style={styles.routeSummary}
+              onPress={() => setRoutePickerOpen((v) => !v)}
+              accessibilityRole="button"
+              accessibilityLabel={`Route ${selectedRoute?.code ?? ''}. Tap to change.`}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.routeSummaryCode}>{selectedRoute?.code ?? 'No route'}</Text>
+                <Text style={styles.routeSummaryName} numberOfLines={2}>
+                  {selectedRoute?.name ?? 'Choose a route'}
+                </Text>
+              </View>
+              <Text style={styles.routeSummaryChange}>{routePickerOpen ? 'Close' : 'Change'}</Text>
+            </Pressable>
+            {routePickerOpen && (
+              <View style={{ gap: SPACE.sm }}>
+                <TextInput
+                  style={styles.input}
+                  value={routeQuery}
+                  onChangeText={setRouteQuery}
+                  placeholder="Search by number or name"
+                  placeholderTextColor={COLORS.textMuted}
+                  accessibilityLabel="Search routes"
+                  autoCorrect={false}
+                />
+                {cityPack.routes
+                  .filter((r) => {
+                    const q = routeQuery.trim().toLowerCase();
+                    return !q || r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q);
+                  })
+                  .slice(0, 8)
+                  .map((route) => (
+                    <Pressable
+                      key={route.id}
+                      style={[styles.routeRow, route.id === selectedRoute?.id && styles.routeRowActive]}
+                      onPress={() => {
+                        if (broadcastMode !== 'offline') void stopAllBroadcasts(true);
+                        setSelectedRouteId(route.id);
+                        setRoutePickerOpen(false);
+                        setRouteQuery('');
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: route.id === selectedRoute?.id }}
+                    >
+                      <Text style={styles.routeRowCode}>{route.code}</Text>
+                      <Text style={styles.routeRowName} numberOfLines={1}>{route.name}</Text>
+                    </Pressable>
+                  ))}
+              </View>
+            )}
+            <Text style={[styles.sectionLabel, { marginTop: SPACE.sm }]}>DIRECTION</Text>
+            <View style={styles.dirRow}>
+              {(['0', '1'] as const).map((dir) => {
+                const pat = patterns.find((p) => p.directionId === dir);
+                const active = (activePattern?.directionId ?? directionId) === dir;
+                return (
+                  <Pressable
+                    key={dir}
+                    style={[styles.dirBtn, active && styles.dirBtnActive]}
+                    onPress={() => {
+                      if (broadcastMode !== 'offline') void stopAllBroadcasts(true);
+                      setDirectionId(dir);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text style={[styles.dirTitle, active && styles.dirTitleActive]}>
+                      {dir === '0' ? 'Outbound' : 'Inbound'}
+                    </Text>
+                    <Text style={styles.dirSub} numberOfLines={1}>
+                      {pat?.headsign ?? 'Route direction'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+          <View style={styles.card}>
+            <Text style={styles.sectionLabel}>BROADCAST TO RIDERS</Text>
+            <View style={styles.actionStack}>
+              <Pressable
+                style={[
+                  styles.primaryBtn,
+                  broadcastMode === 'gps' && styles.activeBroadcastBtn,
+                ]}
+                onPress={() => void startGpsBroadcast()}
+                accessibilityRole="button"
+              >
+                <Ionicons name="navigate" size={18} color={COLORS.white} />
+                <Text style={styles.primaryBtnText}>
+                  {broadcastMode === 'gps'
+                    ? 'Broadcasting Phone GPS...'
+                    : 'Go Online · Broadcast Live GPS'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={[
+                  styles.secondaryBtn,
+                  broadcastMode === 'sim' && styles.secondaryBtnActive,
+                ]}
+                onPress={() => void startSimulatedDrive()}
+                accessibilityRole="button"
+              >
+                <Ionicons
+                  name="speedometer-outline"
+                  size={18}
+                  color={broadcastMode === 'sim' ? COLORS.white : COLORS.primary}
+                />
+                <Text
+                  style={[
+                    styles.secondaryBtnText,
+                    broadcastMode === 'sim' && { color: COLORS.white },
+                  ]}
+                >
+                  {broadcastMode === 'sim'
+                    ? 'Simulating Live Route Drive...'
+                    : 'Simulate Drive Along Route (Demo)'}
+                </Text>
+              </Pressable>
+
+              {broadcastMode !== 'offline' && (
+                <Pressable
+                  style={styles.offlineBtn}
+                  onPress={() => void stopAllBroadcasts(true)}
+                  accessibilityRole="button"
+                >
+                  <Ionicons name="stop-circle-outline" size={18} color="#DC2626" />
+                  <Text style={styles.offlineBtnText}>Go Offline</Text>
                 </Pressable>
               )}
             </View>
-          ))}
-        </View>
+          </View>
+      </>
       )}
-
-      <View
-        accessible
-        accessibilityLiveRegion="polite"
-        style={{ minHeight: 72, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: broadcastMode !== 'offline' ? '#065F46' : '#334155' }}
-      >
-        <Text style={{ color: '#FFFFFF', fontSize: 26, fontWeight: '900' }}>
-          {broadcastMode !== 'offline' ? 'ON AIR · riders can see your bus' : 'OFF AIR · riders cannot see you'}
-        </Text>
-      </View>
-
-      <View style={styles.card}>
-        <View style={styles.pathHeaderRow}>
-          <Text style={styles.sectionLabel}>1. SELECT YOUR BUS &amp; PATH MODE</Text>
-          <Pressable
-            style={[styles.voiceSelectBtn, voiceActive && { backgroundColor: '#DC2626' }]}
-            onPress={startHandsFreeVoiceSelect}
-            accessibilityRole="button"
-          >
-            <Ionicons name={voiceActive ? 'mic' : 'mic-outline'} size={14} color={COLORS.white} />
-            <Text style={styles.voiceSelectText}>
-              {voiceActive ? 'Listening...' : 'Hands-Free Bus Select'}
-            </Text>
-          </Pressable>
-        </View>
-        {voiceNote && <Text style={styles.voiceNoteText}>{voiceNote}</Text>}
-
-        <View style={styles.pathModeRow}>
-          {(
-            [
-              { key: 'preset', label: 'Route Preset' },
-              { key: 'od', label: 'Origin → Dest' },
-              { key: 'manual', label: 'Manual Map Path' },
-            ] as const
-          ).map((m) => {
-            const active = pathMode === m.key;
-            return (
-              <Pressable
-                key={m.key}
-                style={[styles.pathModeChip, active && styles.pathModeChipActive]}
-                onPress={() => setPathMode(m.key)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-              >
-                <Text style={[styles.pathModeText, active && styles.pathModeTextActive]}>
-                  {m.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.routeChips}
-        >
-          {cityPack.routes.map((route) => {
-            const active = route.id === selectedRoute?.id;
-            return (
-              <Pressable
-                key={route.id}
-                style={[styles.routeChip, active && styles.routeChipActive]}
-                onPress={() => {
-                  if (broadcastMode !== 'offline') void stopAllBroadcasts(true);
-                  setSelectedRouteId(route.id);
-                }}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-              >
-                <Text style={[styles.routeChipCode, active && styles.routeChipTextActive]}>
-                  {route.code}
-                </Text>
-                <Text
-                  style={[styles.routeChipName, active && styles.routeChipTextActive]}
-                  numberOfLines={1}
-                >
-                  {route.name}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
-        {pathMode === 'od' && (
-          <View style={styles.odBox}>
-            <Text style={[styles.sectionLabel, { marginTop: SPACE.md }]}>
-              2. ORIGIN → DESTINATION CORRIDOR
-            </Text>
-            <Text style={styles.dirSub}>Start Stop:</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.routeChips}>
-              {cityPack.stops.slice(0, 10).map((s) => {
-                const active = s.id === originStopId;
-                return (
-                  <Pressable accessibilityRole="button"
-                    key={`o-${s.id}`}
-                    style={[styles.stopPickChip, active && styles.stopPickChipActive]}
-                    onPress={() => setOriginStopId(s.id)}
-                  >
-                    <Text style={[styles.stopPickText, active && styles.stopPickTextActive]} numberOfLines={1}>
-                      {s.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-            <Text style={styles.dirSub}>Destination Stop:</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.routeChips}>
-              {cityPack.stops.slice(0, 10).map((s) => {
-                const active = s.id === destStopId;
-                return (
-                  <Pressable accessibilityRole="button"
-                    key={`d-${s.id}`}
-                    style={[styles.stopPickChip, active && styles.stopPickChipActive]}
-                    onPress={() => setDestStopId(s.id)}
-                  >
-                    <Text style={[styles.stopPickText, active && styles.stopPickTextActive]} numberOfLines={1}>
-                      {s.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-        )}
-
-        {pathMode === 'manual' && (
-          <View style={styles.manualBox}>
-            <Text style={[styles.sectionLabel, { marginTop: SPACE.md }]}>
-              2. MANUAL ROAD PATH ({manualPoints.length}{' '}
-              {manualPoints.length === 1 ? 'WAYPOINT' : 'WAYPOINTS'})
-            </Text>
+      {tab === 'bus' && (
+      <>
+          <View style={styles.card}>
+            <Text style={styles.sectionLabel}>VEHICLE ACCESSIBILITY FEATURES</Text>
             <Text style={styles.dirSub}>
-              Tap directly on the map below to plot your real-time route around traffic or detours.
+              Select the accessibility equipment active on this bus right now. Riders see these live.
             </Text>
-            <View style={styles.manualBtnRow}>
-              <Pressable accessibilityRole="button"
-                style={styles.manualSmallBtn}
-                onPress={() => setManualPoints((curr) => curr.slice(0, -1))}
-              >
-                <Text style={styles.manualSmallBtnText}>Undo Point</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button"
-                style={styles.manualSmallBtn}
-                onPress={() => setManualPoints([])}
-              >
-                <Text style={styles.manualSmallBtnText}>Clear Path</Text>
-              </Pressable>
+            <Text style={styles.requestMeta}>
+              {signedVehicle
+                ? `Vehicle ${signedVehicle.plate} · accessibility ${
+                    signedVehicle.accessibilitySource === 'verified'
+                      ? 'verified by an auditor'
+                      : 'declared by your operator'
+                  }. Riders see the registered details.`
+                : 'No bus assigned. Ask your operator.'}
+            </Text>
+            <View style={styles.featureWrap}>
+              {(
+                [
+                  { key: 'wheelchairRamp', label: 'Wheelchair Ramp', icon: 'accessibility' },
+                  { key: 'lowFloor', label: 'Low-Floor Bus', icon: 'swap-vertical' },
+                  { key: 'audioAnnouncements', label: 'Audio Stop Alerts', icon: 'volume-high' },
+                  { key: 'visualDisplay', label: 'Visual Next-Stop', icon: 'tv-outline' },
+                  { key: 'prioritySeatingAvailable', label: 'Wheelchair Space Open', icon: 'checkmark-circle' },
+                ] as const
+              ).map((item) => {
+                const active = vehicleFeatures[item.key];
+                return (
+                  <Pressable
+                    key={item.key}
+                    style={[styles.featureChip, active && styles.featureChipActive]}
+                    onPress={() => toggleVehicleFeature(item.key)}
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: active }}
+                  >
+                    <Ionicons
+                      name={item.icon}
+                      size={15}
+                      color={active ? COLORS.white : COLORS.textSecondary}
+                    />
+                    <Text style={[styles.featureChipText, active && styles.featureChipTextActive]}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
-        )}
-
-        <Text style={[styles.sectionLabel, { marginTop: SPACE.md }]}>2. DIRECTION</Text>
-        <View style={styles.dirRow}>
-          {(['0', '1'] as const).map((dir) => {
-            const pat = patterns.find((p) => p.directionId === dir);
-            const active = (activePattern?.directionId ?? directionId) === dir;
-            return (
-              <Pressable
-                key={dir}
-                style={[styles.dirBtn, active && styles.dirBtnActive]}
-                onPress={() => {
-                  if (broadcastMode !== 'offline') void stopAllBroadcasts(true);
-                  setDirectionId(dir);
-                }}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-              >
-                <Text style={[styles.dirTitle, active && styles.dirTitleActive]}>
-                  {dir === '0' ? 'Outbound' : 'Inbound'}
+          {routeStops.length > 0 && (
+            <View style={styles.card}>
+              <View style={styles.pathHeaderRow}>
+                <Text style={styles.sectionLabel}>
+                  {pathMode === 'manual'
+                    ? 'TAP MAP TO DRAW REAL-TIME PATH & VIEW TRAFFIC'
+                    : 'DRIVER LIVE MAP & TRAFFIC OVERLAY'}
                 </Text>
-                <Text style={styles.dirSub} numberOfLines={1}>
-                  {pat?.headsign ?? 'Route direction'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.sectionLabel}>3. VEHICLE ACCESSIBILITY FEATURES (DRIVER-REPORTED)</Text>
-        <Text style={styles.dirSub}>
-          Select the accessibility equipment active on this bus right now. Riders see these live.
-        </Text>
-        <Text style={styles.requestMeta}>
-          {signedVehicle
-            ? `Vehicle ${signedVehicle.plate} · accessibility ${
-                signedVehicle.accessibilitySource === 'verified'
-                  ? 'verified by an auditor'
-                  : 'declared by your operator'
-              }. Riders see the registered details.`
-            : 'No bus assigned. Ask your operator.'}
-        </Text>
-        <View style={styles.featureWrap}>
-          {(
-            [
-              { key: 'wheelchairRamp', label: 'Wheelchair Ramp', icon: 'accessibility' },
-              { key: 'lowFloor', label: 'Low-Floor Bus', icon: 'swap-vertical' },
-              { key: 'audioAnnouncements', label: 'Audio Stop Alerts', icon: 'volume-high' },
-              { key: 'visualDisplay', label: 'Visual Next-Stop', icon: 'tv-outline' },
-              { key: 'prioritySeatingAvailable', label: 'Wheelchair Space Open', icon: 'checkmark-circle' },
-            ] as const
-          ).map((item) => {
-            const active = vehicleFeatures[item.key];
-            return (
-              <Pressable
-                key={item.key}
-                style={[styles.featureChip, active && styles.featureChipActive]}
-                onPress={() => toggleVehicleFeature(item.key)}
-                accessibilityRole="switch"
-                accessibilityState={{ checked: active }}
-              >
-                <Ionicons
-                  name={item.icon}
-                  size={15}
-                  color={active ? COLORS.white : COLORS.textSecondary}
-                />
-                <Text style={[styles.featureChipText, active && styles.featureChipTextActive]}>
-                  {item.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.sectionLabel}>4. BROADCAST TO RIDERS</Text>
-        <View style={styles.actionStack}>
-          <Pressable
-            style={[
-              styles.primaryBtn,
-              broadcastMode === 'gps' && styles.activeBroadcastBtn,
-            ]}
-            onPress={() => void startGpsBroadcast()}
-            accessibilityRole="button"
-          >
-            <Ionicons name="navigate" size={18} color={COLORS.white} />
-            <Text style={styles.primaryBtnText}>
-              {broadcastMode === 'gps'
-                ? 'Broadcasting Phone GPS...'
-                : 'Go Online · Broadcast Live GPS'}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={[
-              styles.secondaryBtn,
-              broadcastMode === 'sim' && styles.secondaryBtnActive,
-            ]}
-            onPress={() => void startSimulatedDrive()}
-            accessibilityRole="button"
-          >
-            <Ionicons
-              name="speedometer-outline"
-              size={18}
-              color={broadcastMode === 'sim' ? COLORS.white : COLORS.primary}
-            />
-            <Text
-              style={[
-                styles.secondaryBtnText,
-                broadcastMode === 'sim' && { color: COLORS.white },
-              ]}
-            >
-              {broadcastMode === 'sim'
-                ? 'Simulating Live Route Drive...'
-                : 'Simulate Drive Along Route (Demo)'}
-            </Text>
-          </Pressable>
-
-          {broadcastMode !== 'offline' && (
-            <Pressable
-              style={styles.offlineBtn}
-              onPress={() => void stopAllBroadcasts(true)}
-              accessibilityRole="button"
-            >
-              <Ionicons name="stop-circle-outline" size={18} color="#DC2626" />
-              <Text style={styles.offlineBtnText}>Go Offline</Text>
-            </Pressable>
+                <Pressable
+                  style={[styles.trafficToggle, showMap && styles.trafficToggleActive]}
+                  onPress={() => setShowMap((v) => !v)}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: showMap }}
+                >
+                  <Text style={[styles.trafficToggleText, showMap && { color: COLORS.white }]}>
+                    {showMap ? 'Hide map' : 'Show map'}
+                  </Text>
+                </Pressable>
+              </View>
+              {showMap && (
+                <View style={styles.trafficLegendRow}>
+                  <View style={styles.legendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: '#16A34A' }]} />
+                    <Text style={styles.legendText}>Clear</Text>
+                  </View>
+                  <View style={styles.legendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: '#F59E0B' }]} />
+                    <Text style={styles.legendText}>Moderate</Text>
+                  </View>
+                  <View style={styles.legendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: '#DC2626' }]} />
+                    <Text style={styles.legendText}>Busy / Heavy</Text>
+                  </View>
+                </View>
+              )}
+              {showMap && (
+              <JourneyMapCard
+                stops={
+                  pathMode === 'od'
+                    ? ([stopsById.get(originStopId), stopsById.get(destStopId)].filter(
+                        (s): s is TransitStop =>
+                          Boolean(s && s.lat !== null && s.lon !== null),
+                      ))
+                    : routeStops
+                }
+                liveBuses={lastMarker ? [lastMarker] : []}
+                manualPathPoints={pathMode === 'manual' ? manualPoints : []}
+                onMapClick={
+                  pathMode === 'manual'
+                    ? ({ lat, lon }) => setManualPoints((curr) => [...curr, [lat, lon]])
+                    : undefined
+                }
+                showTraffic={showTraffic}
+                height={260}
+              />
+              )}
+            </View>
           )}
-        </View>
-      </View>
-
-      {routeStops.length > 0 && (
-        <View style={styles.card}>
-          <View style={styles.pathHeaderRow}>
-            <Text style={styles.sectionLabel}>
-              {pathMode === 'manual'
-                ? 'TAP MAP TO DRAW REAL-TIME PATH & VIEW TRAFFIC'
-                : 'DRIVER LIVE MAP & TRAFFIC OVERLAY'}
-            </Text>
-            <Pressable
-              style={[styles.trafficToggle, showTraffic && styles.trafficToggleActive]}
-              onPress={() => setShowTraffic((v) => !v)}
-              accessibilityRole="switch"
-              accessibilityState={{ checked: showTraffic }}
-            >
-              <Text style={[styles.trafficToggleText, showTraffic && { color: COLORS.white }]}>
-                {showTraffic ? 'Traffic ON' : 'Traffic OFF'}
+      </>
+      )}
+      {tab === 'profile' && (
+      <>
+          <View style={styles.card}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACE.md }}>
+              <View style={[styles.driverAvatar, { width: 64, height: 64, borderRadius: 32 }]}>
+                <Ionicons name="person" size={30} color={COLORS.white} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.heroTitle}>{signedDriver.name}</Text>
+                <Text style={styles.heroSub}>Driver {signedDriver.driverId}</Text>
+              </View>
+            </View>
+            <View style={{ gap: SPACE.sm }}>
+              <Text style={styles.profileLine}>Bus: {signedDriver.vehiclePlate ?? 'No bus assigned yet'}</Text>
+              <Text style={styles.profileLine}>City: {cityPack.city.name.split('(')[0].trim()}</Text>
+              {signedDriver.phone ? <Text style={styles.profileLine}>Phone: {signedDriver.phone}</Text> : null}
+              <Text style={styles.requestMeta}>
+                Riders see your bus number, route and accessibility features. Your PIN is never shown to anyone.
               </Text>
+            </View>
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.sectionLabel}>CHANGE YOUR PIN</Text>
+            <TextInput
+              style={styles.input}
+              value={pinCurrent}
+              onChangeText={setPinCurrent}
+              placeholder="Current PIN"
+              placeholderTextColor={COLORS.textMuted}
+              secureTextEntry
+              keyboardType="number-pad"
+              maxLength={8}
+              accessibilityLabel="Current PIN"
+            />
+            <TextInput
+              style={styles.input}
+              value={pinNew}
+              onChangeText={setPinNew}
+              placeholder="New PIN (4 to 8 digits)"
+              placeholderTextColor={COLORS.textMuted}
+              secureTextEntry
+              keyboardType="number-pad"
+              maxLength={8}
+              accessibilityLabel="New PIN"
+            />
+            <TextInput
+              style={styles.input}
+              value={pinConfirm}
+              onChangeText={setPinConfirm}
+              placeholder="Repeat new PIN"
+              placeholderTextColor={COLORS.textMuted}
+              secureTextEntry
+              keyboardType="number-pad"
+              maxLength={8}
+              accessibilityLabel="Repeat new PIN"
+            />
+            {pinMessage ? (
+              <Text style={[styles.requestMeta, { color: pinMessage.ok ? '#166534' : '#B91C1C', fontSize: 16 }]} accessibilityLiveRegion="polite">
+                {pinMessage.text}
+              </Text>
+            ) : null}
+            <Pressable style={styles.primaryBtn} onPress={() => void handleChangePin()} accessibilityRole="button">
+              <Ionicons name="key-outline" size={18} color={COLORS.white} />
+              <Text style={styles.primaryBtnText}>Save new PIN</Text>
             </Pressable>
           </View>
-          {showTraffic && (
-            <View style={styles.trafficLegendRow}>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: '#16A34A' }]} />
-                <Text style={styles.legendText}>Clear</Text>
-              </View>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: '#F59E0B' }]} />
-                <Text style={styles.legendText}>Moderate</Text>
-              </View>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: '#DC2626' }]} />
-                <Text style={styles.legendText}>Busy / Heavy</Text>
-              </View>
-            </View>
-          )}
-          <JourneyMapCard
-            stops={
-              pathMode === 'od'
-                ? ([stopsById.get(originStopId), stopsById.get(destStopId)].filter(
-                    (s): s is TransitStop =>
-                      Boolean(s && s.lat !== null && s.lon !== null),
-                  ))
-                : routeStops
-            }
-            liveBuses={lastMarker ? [lastMarker] : []}
-            manualPathPoints={pathMode === 'manual' ? manualPoints : []}
-            onMapClick={
-              pathMode === 'manual'
-                ? ({ lat, lon }) => setManualPoints((curr) => [...curr, [lat, lon]])
-                : undefined
-            }
-            showTraffic={showTraffic}
-            height={260}
-          />
-        </View>
+
+          <Pressable
+            style={styles.offlineBtn}
+            onPress={() => {
+              void stopAllBroadcasts(true);
+              setSignedDriver(null);
+              setPinInput('');
+              setTab('drive');
+            }}
+            accessibilityRole="button"
+          >
+            <Ionicons name="log-out-outline" size={18} color="#DC2626" />
+            <Text style={styles.offlineBtnText}>Sign out</Text>
+          </Pressable>
+      </>
       )}
     </ScrollView>
+    <View style={styles.tabBar}>
+      {tabItems.map((t) => (
+        <Pressable
+          key={t.key}
+          style={[styles.tabBtn, tab === t.key && styles.tabBtnActive]}
+          onPress={() => setTab(t.key)}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: tab === t.key }}
+        >
+          <Ionicons name={t.icon} size={22} color={tab === t.key ? COLORS.primaryDark : COLORS.textSecondary} />
+          <Text style={[styles.tabBtnText, tab === t.key && { color: COLORS.primaryDark }]}>{t.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  tabBar: {
+    flexDirection: 'row',
+    gap: SPACE.sm,
+    paddingHorizontal: SPACE.md,
+    paddingVertical: SPACE.sm,
+    backgroundColor: COLORS.bg,
+  },
+  tabBtn: {
+    flex: 1,
+    minHeight: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 8,
+  },
+  tabBtnActive: { backgroundColor: '#CCFBF1' },
+  tabBtnText: { fontSize: 16, fontWeight: '700', color: COLORS.textSecondary },
+  routeSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACE.md,
+    paddingVertical: SPACE.sm,
+  },
+  routeSummaryCode: { fontSize: 32, fontWeight: '900', color: COLORS.text },
+  routeSummaryName: { fontSize: 16, color: COLORS.textSecondary },
+  routeSummaryChange: { fontSize: 18, fontWeight: '800', color: COLORS.primary, padding: SPACE.sm },
+  routeRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md, minHeight: 56, paddingHorizontal: SPACE.sm, borderRadius: 12 },
+  routeRowActive: { backgroundColor: '#CCFBF1' },
+  routeRowCode: { fontSize: 18, fontWeight: '900', color: COLORS.text, minWidth: 64 },
+  routeRowName: { flex: 1, fontSize: 16, color: COLORS.textSecondary },
+  profileLine: { fontSize: 18, color: COLORS.text },
   root: {
     flex: 1,
     backgroundColor: COLORS.bg,
@@ -1087,7 +1229,8 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,
-    padding: SPACE.md,
+    padding: SPACE.lg,
+    gap: SPACE.md,
     ...SHADOW.card,
   },
   sectionLabel: {

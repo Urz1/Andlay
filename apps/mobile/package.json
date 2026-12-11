@@ -9,7 +9,7 @@
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit",
-    "test": "tsc src/services/packCache.ts src/services/wakeWord.ts src/services/speechQueue.ts src/services/fieldTelemetry.ts src/services/routineRunner.ts src/services/speechCorrection.ts src/services/voiceAgent.ts --outDir .test-dist --module es2022 --moduleResolution bundler --target es2022 --skipLibCheck --esModuleInterop && sed -i \"s#from './speechCorrection'#from './speechCorrection.js'#\" .test-dist/voiceAgent.js && echo '{\"type\":\"module\"}' > .test-dist/package.json && node --test src/__tests__/packCache.test.mjs src/__tests__/wakeWord.test.mjs src/__tests__/speechQueue.test.mjs src/__tests__/fieldTelemetry.test.mjs src/__tests__/routineFlow.test.mjs src/__tests__/speechCorrection.test.mjs src/__tests__/voiceAgent.test.mjs"
+    "test": "tsc src/services/packCache.ts src/services/wakeWord.ts src/services/speechQueue.ts src/services/fieldTelemetry.ts src/services/routineRunner.ts src/services/speechCorrection.ts src/services/voiceAgent.ts src/services/speechLock.ts --outDir .test-dist --module es2022 --moduleResolution bundler --target es2022 --skipLibCheck --esModuleInterop && sed -i \"s#from './speechCorrection'#from './speechCorrection.js'#\" .test-dist/voiceAgent.js && echo '{\"type\":\"module\"}' > .test-dist/package.json && node --test src/__tests__/packCache.test.mjs src/__tests__/wakeWord.test.mjs src/__tests__/speechQueue.test.mjs src/__tests__/fieldTelemetry.test.mjs src/__tests__/routineFlow.test.mjs src/__tests__/speechCorrection.test.mjs src/__tests__/voiceAgent.test.mjs src/__tests__/speechLock.test.mjs"
   },
   "dependencies": {
     "@expo/metro-runtime": "~5.0.5",
@@ -23,6 +23,7 @@
     "expo-file-system": "^18.1.11",
     "expo-font": "^13.3.2",
     "expo-haptics": "~14.1.0",
+    "expo-image-picker": "~16.1.4",
     "expo-keep-awake": "^14.1.4",
     "expo-location": "~18.1.0",
     "expo-modules-core": "2.5.0",

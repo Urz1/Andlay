@@ -91,6 +91,23 @@ interface VoiceAssistantScreenProps {
   onNavigateToOnboard: () => void;
 }
 
+/** Nearest stop with coordinates to the rider, within 3 km. */
+function nearestStopName(
+  stops: { name: string; lat: number | null; lon: number | null }[],
+  me?: { lat: number; lon: number } | null,
+): string | undefined {
+  if (!me) return undefined;
+  let best: { name: string; d: number } | undefined;
+  for (const s of stops) {
+    if (s.lat === null || s.lon === null) continue;
+    const dLat = (s.lat - me.lat) * 111_320;
+    const dLon = (s.lon - me.lon) * 111_320 * Math.cos((me.lat * Math.PI) / 180);
+    const d = Math.hypot(dLat, dLon);
+    if (!best || d < best.d) best = { name: s.name, d };
+  }
+  return best && best.d <= 3000 ? best.name : undefined;
+}
+
 export function VoiceAssistantScreen({
   onNavigateToRoutes,
   onNavigateToOnboard,
@@ -262,6 +279,7 @@ export function VoiceAssistantScreen({
   const [micNotice, setMicNotice] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView | null>(null);
   const [showOptions, setShowOptions] = useState(false);
+  const voiceInputRef = useRef(false);
   const handleAskRef = useRef<(rawInput: string, silent?: boolean) => Promise<string>>(async () => '');
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -320,6 +338,11 @@ export function VoiceAssistantScreen({
       text,
     };
     setQuery('');
+    const heardByVoice = voiceInputRef.current;
+    voiceInputRef.current = false;
+    // Show what was heard at once; the reply follows.
+    setMessages((prev) => [...prev, userMsg]);
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 40);
     setRoutineState('ASSESSING_FLEET');
 
     const interrupt = parseVoiceInterrupt(text);
@@ -360,7 +383,6 @@ export function VoiceAssistantScreen({
       });
       setMessages((prev) => [
         ...prev,
-        userMsg,
         { id: `a-${Date.now()}`, role: 'assistant', text: intReply, fallbackNotice: res.fallbackNotice },
       ]);
       return intReply;
@@ -407,8 +429,8 @@ export function VoiceAssistantScreen({
             message: text,
             profiles: activeProfiles,
             language: effectiveLang,
-            lat: refStop?.lat ?? undefined,
-            lon: refStop?.lon ?? undefined,
+            lat: userCoords?.lat ?? refStop?.lat ?? undefined,
+            lon: userCoords?.lon ?? refStop?.lon ?? undefined,
             timeoutMs: isRouteQuestion ? 6_000 : undefined,
           });
 
@@ -456,18 +478,23 @@ export function VoiceAssistantScreen({
             : parsed.requireStepFree
               ? 'accessibility'
               : 'balanced';
+      // No origin spoken: start from the stop nearest the rider's GPS.
+      const gpsOrigin = parsed.originQuery ? undefined : nearestStopName(cityPack.stops, userCoords);
+      const originForPlan = parsed.originQuery || gpsOrigin;
       const plan = planAccessibleTrip({
         pack: cityPack,
         profiles: activeProfiles,
-        originQuery: parsed.originQuery,
+        originQuery: originForPlan,
         destinationQuery: parsed.destinationQuery,
         preference,
       });
       planResult = plan;
+      const planDest = plan.stops[plan.stops.length - 1];
+      if (planDest) setSelectedStopId(planDest.id);
       approachingBuses = findApproachingBusesForStop({
         pack: cityPack,
         originStopId: plan.stops[0]?.id,
-        originQuery: parsed.originQuery,
+        originQuery: originForPlan,
         destinationQuery: parsed.destinationQuery,
         etas,
         profiles: activeProfiles,
@@ -492,7 +519,7 @@ export function VoiceAssistantScreen({
       const assessment = assessRouteAndFleet({
         pack: cityPack,
         profiles: activeProfiles,
-        originQuery: parsed.originQuery ?? '',
+        originQuery: originForPlan ?? '',
         destinationQuery: parsed.destinationQuery ?? '',
         liveDrivers: liveBuses,
         etas,
@@ -500,7 +527,7 @@ export function VoiceAssistantScreen({
       setActiveCognitiveSteps(assessment.cognitiveSteps);
       setCognitiveStepIdx(0);
       setTrackedPlan(assessment.plan);
-      reply = assessment.spokenSummary;
+      reply = `${gpsOrigin ? `Starting from ${gpsOrigin.split('(')[0].trim()}, the stop nearest you. ` : ''}${assessment.spokenSummary}`;
     } else if (parsed.intent === 'NEXT_BUS_ETA') {
       approachingBuses = findApproachingBusesForStop({
         pack: cityPack,
@@ -556,17 +583,6 @@ export function VoiceAssistantScreen({
     }
     }
 
-    setRoutineState('SPEAKING_SUMMARY');
-    const result = silent
-      ? { fallbackNotice: undefined }
-      : await announceMultimodal({
-          message: reply,
-          profiles: activeProfiles,
-          language: activeT.ttsLocale,
-          haptic: 'arrival',
-        });
-    setRoutineState(planResult ? 'TRACKING_ACTIVE' : 'IDLE');
-
     const botMsg: ChatMessage = {
       id: `a-${Date.now()}`,
       role: 'assistant',
@@ -581,10 +597,24 @@ export function VoiceAssistantScreen({
       approachingBuses: approachingBuses.length > 0 ? approachingBuses : undefined,
       liveBuses: liveBuses.length > 0 ? liveBuses : undefined,
       plan: planResult,
-      fallbackNotice: result.fallbackNotice,
     };
-
-    setMessages((prev) => [...prev, userMsg, botMsg]);
+    // Show the reply before speaking it, so text never waits on audio.
+    setMessages((prev) => [...prev, botMsg]);
+    setRoutineState('SPEAKING_SUMMARY');
+    const result = silent
+      ? { fallbackNotice: undefined }
+      : await announceMultimodal({
+          message: heardByVoice ? `I heard: ${text}. ${reply}` : reply,
+          profiles: activeProfiles,
+          language: activeT.ttsLocale,
+          haptic: 'arrival',
+        });
+    setRoutineState(planResult ? 'TRACKING_ACTIVE' : 'IDLE');
+    if (result.fallbackNotice) {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === botMsg.id ? { ...m, fallbackNotice: result.fallbackNotice } : m)),
+      );
+    }
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
     return reply;
   };
@@ -775,6 +805,7 @@ export function VoiceAssistantScreen({
             // Snap place names the recogniser got wrong to the city's real stop names.
             const fixed = correctTranscript(alternatives.length ? alternatives : [heard], vocabulary);
             setQuery(fixed);
+            voiceInputRef.current = true;
             void handleAskRef.current(fixed);
           } else setRoutineState('IDLE');
         }),
@@ -800,18 +831,21 @@ export function VoiceAssistantScreen({
       <View style={styles.langTopBar}>
         <Pressable
           onPress={() => setShowOptions((v) => !v)}
-          style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 }}
+          style={styles.langPill}
           accessibilityRole="button"
           accessibilityState={{ expanded: showOptions }}
           accessibilityLabel={`Language ${getLanguageMeta(language).name} and more options`}
         >
+          <Ionicons name="language-outline" size={20} color={COLORS.primaryDark} />
           <Text style={{ fontSize: 16, fontWeight: '700', color: COLORS.text }}>
-            {getLanguageMeta(language).nativeName} · More
+            {getLanguageMeta(language).nativeName}
           </Text>
+          <Ionicons name={showOptions ? 'chevron-up' : 'chevron-down'} size={18} color={COLORS.textSecondary} />
         </Pressable>
         {showOptions && (
         <ScrollView
           horizontal
+          style={{ alignSelf: 'stretch' }}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.langQuickStrip}
         >
@@ -845,11 +879,8 @@ export function VoiceAssistantScreen({
 
       <View
         style={{
-          paddingHorizontal: 14,
+          paddingHorizontal: 16,
           paddingVertical: 6,
-          backgroundColor: COLORS.surfaceMuted,
-          borderBottomWidth: 1,
-          borderBottomColor: COLORS.border,
           gap: 6,
         }}
       >
@@ -1202,7 +1233,9 @@ export function VoiceAssistantScreen({
           <Ionicons name={listening ? 'radio' : 'mic'} size={26} color={COLORS.white} />
           <Text style={styles.unityBtnText}>
             {listening
-              ? 'Listening… tap to stop'
+              ? query
+                ? `“${query}”`
+                : 'Listening… tap to stop'
               : routineState === 'SPEAKING_SUMMARY' || routineState === 'ASSESSING_FLEET'
                 ? `${wakePhrase} is talking · tap to stop`
                 : `Talk to ${wakePhrase}`}
@@ -1295,12 +1328,10 @@ const styles = StyleSheet.create({
   },
   planActionPrimaryText: { color: COLORS.white, fontWeight: '700', fontSize: 13 },
   composerArea: {
-    backgroundColor: COLORS.surface,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
     paddingTop: 8,
     paddingBottom: 10,
-    gap: 8,
+    paddingHorizontal: 4,
+    gap: 12,
   },
   promptStrip: { paddingHorizontal: 12, gap: 8 },
   promptChip: {
@@ -1399,9 +1430,20 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   langTopBar: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    alignItems: 'flex-start',
+  },
+  langPill: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
   },
   langChip: {
     backgroundColor: COLORS.surfaceMuted,

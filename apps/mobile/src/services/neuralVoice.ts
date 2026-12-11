@@ -7,6 +7,7 @@ const API = (process.env.EXPO_PUBLIC_API_BASE_URL ?? process.env.EXPO_PUBLIC_API
 const BASE = (process.env.EXPO_PUBLIC_VOICE_URL ?? 'http://localhost:4062').replace(/\/$/, '');
 const cache = new Map<string, string>();
 let player: ReturnType<typeof createAudioPlayer> | null = null;
+let finishPlayback: (() => void) | null = null;
 let down = 0; // timestamp until which the service is treated as unreachable
 
 function toBase64(buf: ArrayBuffer): string {
@@ -44,15 +45,18 @@ export async function neuralSpeak(text: string): Promise<boolean> {
       if (text.length < 120) cache.set(text, uri);
     }
     await new Promise<void>((resolve) => {
-      player?.remove();
+      stopNeuralSpeech();
       const p = createAudioPlayer(uri!);
       player = p;
-      const guard = setTimeout(resolve, 30000);
+      const guard = setTimeout(done, 30000);
+      function done() {
+        clearTimeout(guard);
+        if (finishPlayback === done) finishPlayback = null;
+        resolve();
+      }
+      finishPlayback = done;
       p.addListener('playbackStatusUpdate', (st) => {
-        if (st.didJustFinish) {
-          clearTimeout(guard);
-          resolve();
-        }
+        if (st.didJustFinish) done();
       });
       p.play();
     });
@@ -64,6 +68,9 @@ export async function neuralSpeak(text: string): Promise<boolean> {
 }
 
 export function stopNeuralSpeech(): void {
+  const f = finishPlayback;
+  finishPlayback = null;
+  f?.();
   try {
     player?.pause();
     player?.remove();

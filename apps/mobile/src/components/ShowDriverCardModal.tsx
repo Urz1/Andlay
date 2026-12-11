@@ -83,9 +83,15 @@ export function ShowDriverCardModal({
 
         <View style={styles.infoCard}>
           <Text style={styles.infoText}>
-            {isStepFree
-              ? 'Wheelchair / step-free boarding ramp needed. Please kneel bus if equipped.'
-              : 'Deaf / hard-of-hearing passenger — please signal visually or point.'}
+            {[
+              isStepFree && 'Wheelchair rider. I need the ramp. Please kneel the bus if you can.',
+              profiles.includes('visual_haptic') && 'I am Deaf or hard of hearing. Please signal or point.',
+              profiles.includes('voice_first') && 'I am blind or have low vision. Please call out the stop.',
+              (profiles.includes('simplified') || profiles.includes('cognitive')) &&
+                'Please be patient. I need a little extra time.',
+            ]
+              .filter(Boolean)
+              .join(' ') || 'Please stop at the stop I have chosen.'}
           </Text>
         </View>
 
@@ -115,6 +121,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
     gap: 8,
   },
   kicker: {

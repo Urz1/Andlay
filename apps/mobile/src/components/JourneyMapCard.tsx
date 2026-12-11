@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type {
   AccessibilityProfile,
@@ -27,6 +27,8 @@ interface JourneyMapCardProps {
   pinningMode?: 'origin' | 'destination' | null;
   onMapPinChange?: (coords: { lat: number; lon: number }) => void;
   onStopSelect?: (stop: TransitStop) => void;
+  /** Called when the rider taps the my-location button on the phone map. */
+  onLocateMe?: () => void;
 }
 
 const LEG_COLORS = ['#0D9488', '#0284C7', '#7C3AED'];
@@ -47,7 +49,9 @@ export function JourneyMapCard({
   pinningMode = null,
   onMapPinChange,
   onStopSelect,
+  onLocateMe,
 }: JourneyMapCardProps) {
+  const [nativeRecenter, setNativeRecenter] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [worldView, setWorldView] = useState(false);
   const [recenterTick, setRecenterTick] = useState(0);
@@ -103,7 +107,7 @@ export function JourneyMapCard({
   const origin = geoStops[0];
   const destination = geoStops[geoStops.length - 1];
   const mapSummary = origin
-    ? `Interactive Yandex Maps route from ${origin.name} to ${destination?.name ?? origin.name}, ${geoStops.length} stops across ${Math.max(1, legs.length)} leg(s).`
+    ? `Interactive map route from ${origin.name} to ${destination?.name ?? origin.name}, ${geoStops.length} stops across ${Math.max(1, legs.length)} leg(s).`
     : 'Map preview unavailable (stops lack geographic coordinates).';
 
   useEffect(() => {
@@ -131,7 +135,6 @@ export function JourneyMapCard({
       }
 
       const map = L.map(mapContainerRef.current, {
-        crs: L.CRS.EPSG3395,
         zoomControl: true,
         attributionControl: true,
       });
@@ -139,21 +142,10 @@ export function JourneyMapCard({
       leafletModuleRef.current = L;
       liveBusLayerRef.current = L.layerGroup().addTo(map);
 
-      L.tileLayer('https://core-renderer-tiles.maps.yandex.net/tiles?l=map&x={x}&y={y}&z={z}&scale=1&lang=en_US', {
-        attribution: '&copy; Yandex Maps',
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
         maxZoom: 19,
       }).addTo(map);
-
-      if (showTraffic) {
-        L.tileLayer(
-          'https://core-jams-rdr-cache.maps.yandex.net/1.1/tiles?l=trf&x={x}&y={y}&z={z}&scale=1',
-          {
-            maxZoom: 19,
-            opacity: 0.85,
-            attribution: 'Yandex Traffic',
-          },
-        ).addTo(map);
-      }
 
       manualPathLayerRef.current = L.layerGroup().addTo(map);
 
@@ -451,23 +443,6 @@ export function JourneyMapCard({
     }
   }, [expanded, worldView]);
 
-  if (Platform.OS !== 'web' && geoStops.length === 0) {
-    return (
-      <View style={styles.emptyBox}>
-        <Ionicons name="globe-outline" size={20} color={COLORS.textMuted} />
-        <Text style={styles.emptyText}>
-          Global Yandex map ready — detect GPS location to load nearby stops.
-        </Text>
-      </View>
-    );
-  }
-
-  const openExternalMap = () => {
-    if (!origin) return;
-    const url = `https://yandex.com/maps/?pt=${origin.lon},${origin.lat}&z=15&l=map`;
-    void Linking.openURL(url);
-  };
-
   return (
     <View
       style={[
@@ -593,6 +568,26 @@ export function JourneyMapCard({
             )}
           </View>
         )
+      ) : fullBleed ? (
+        <View style={{ flex: 1 }}>
+          <NativeRouteMap
+            stops={geoStops}
+            buses={liveBuses.filter((b) => typeof b.lat === 'number')}
+            bottomPad={bottomInset ?? 290}
+            recenterTick={nativeRecenter}
+          />
+          <Pressable
+            style={[styles.floatingLocateBtn, { top: 14, width: 56, height: 56 }]}
+            onPress={() => {
+              setNativeRecenter((n) => n + 1);
+              onLocateMe?.();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Show where I am now and start from my location"
+          >
+            <Ionicons name="locate" size={26} color={COLORS.primary} />
+          </Pressable>
+        </View>
       ) : (
         <View style={styles.nativeFallback}>
           <NativeRouteMap
@@ -600,18 +595,11 @@ export function JourneyMapCard({
             buses={liveBuses.filter((b) => typeof b.lat === 'number')}
             height={height ?? 260}
           />
-          <Text style={styles.nativeCoords}>
-            {origin?.name} → {destination?.name}
-          </Text>
-          <Pressable
-            style={styles.openMapsBtn}
-            onPress={openExternalMap}
-            accessibilityRole="button"
-            accessibilityLabel="Open route in Yandex Maps"
-          >
-            <Ionicons name="open-outline" size={15} color={COLORS.white} />
-            <Text style={styles.openMapsText}>Open in Yandex Maps</Text>
-          </Pressable>
+          {origin && (
+            <Text style={styles.nativeCoords}>
+              {origin.name} → {destination?.name}
+            </Text>
+          )}
         </View>
       )}
 

@@ -151,20 +151,23 @@ export function TelegramBottomNav({
 }
 
 const styles = StyleSheet.create({
+  // Floating pill: no full-width slab, no hairline; the page shows around it.
   barWrap: {
-    backgroundColor: COLORS.surface,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-    paddingHorizontal: 8,
-    paddingTop: 6,
-    paddingBottom: 8,
-    ...SHADOW.card,
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 10,
+    backgroundColor: 'transparent',
   },
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
     gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.9)',
+    borderRadius: 32,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+    ...SHADOW.raised,
   },
   tabItem: {
     flex: 1,

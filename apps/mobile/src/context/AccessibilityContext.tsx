@@ -278,11 +278,8 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
       if (source === 'live') {
         setExtraHazards((prev) => prev.filter((h) => !h.id.startsWith('haz-local-')));
       }
-      setSelectedStopId((prev) =>
-        prev && pack.stops.some((s) => s.id === prev)
-          ? prev
-          : (pack.stops[pack.stops.length - 1]?.id ?? null),
-      );
+      // Keep the rider's stop if it exists in this city; never invent one.
+      setSelectedStopId((prev) => (prev && pack.stops.some((s) => s.id === prev) ? prev : null));
     } finally {
       setLoadingCity(false);
     }

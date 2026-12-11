@@ -3,6 +3,8 @@ import * as Speech from 'expo-speech';
 import { AccessibilityInfo } from 'react-native';
 import type { AccessibilityProfile } from '@inclusive-mobility/shared';
 import { AudioFocusBridge } from '../native/AudioFocusBridge';
+import { cancelAllSpeech, isRecentDuplicate, runSpeech } from './speechLock';
+import { stopNeuralSpeech } from './neuralVoice';
 import {
   scheduleSpeechItem,
   shouldSuppressTts,
@@ -48,19 +50,53 @@ function speakQueuedItem(item: QueuedSpeechItem): void {
     }
   };
 
-  Speech.speak(item.message, {
-    language: item.language,
-    rate: 0.95,
-    onDone: finishAndDrain,
-    onStopped: () => {
-      if (activeSpeechItem?.id === item.id) {
-        activeSpeechItem = null;
-      }
-      if (speechQueue.length === 0) {
-        void AudioFocusBridge.releaseAppSpeech();
-      }
-    },
-  });
+  void runSpeech(
+    () =>
+      new Promise<void>((resolve) => {
+        const guard = setTimeout(() => {
+          finishAndDrain();
+          resolve();
+        }, 60_000);
+        Speech.speak(item.message, {
+          language: item.language,
+          rate: 0.95,
+          onDone: () => {
+            clearTimeout(guard);
+            finishAndDrain();
+            resolve();
+          },
+          onError: () => {
+            clearTimeout(guard);
+            finishAndDrain();
+            resolve();
+          },
+          onStopped: () => {
+            clearTimeout(guard);
+            if (activeSpeechItem?.id === item.id) {
+              activeSpeechItem = null;
+            }
+            if (speechQueue.length === 0) {
+              void AudioFocusBridge.releaseAppSpeech();
+            }
+            resolve();
+          },
+        });
+      }),
+  );
+}
+
+/** Stops everything the app is saying and forgets what was waiting to be said. */
+export function stopAllAppSpeech(): void {
+  if (transitionTimer) {
+    clearTimeout(transitionTimer);
+    transitionTimer = null;
+  }
+  speechQueue = [];
+  activeSpeechItem = null;
+  cancelAllSpeech();
+  stopNeuralSpeech();
+  void Speech.stop();
+  void AudioFocusBridge.releaseAppSpeech();
 }
 
 /**
@@ -125,6 +161,8 @@ export async function announceMultimodal(params: {
     return { spoken: false, ttsAvailable: false };
   }
 
+  if (isRecentDuplicate(message)) return { spoken: true, ttsAvailable: true };
+
   const screenReaderEnabled = await AudioFocusBridge.isScreenReaderActive();
   if (screenReaderEnabled) {
     AccessibilityInfo.announceForAccessibility(message);
@@ -175,6 +213,8 @@ export async function announceMultimodal(params: {
         clearTimeout(transitionTimer);
         transitionTimer = null;
       }
+      cancelAllSpeech();
+      stopNeuralSpeech();
       Speech.stop();
       if (incoming.priority === 'critical') {
         // Express fast-track: critical alighting/error cues speak immediately

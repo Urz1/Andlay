@@ -33,6 +33,8 @@ import { announceMultimodal } from '../services/SpeechService';
 import {
   fetchLiveDrivers,
   findNearbyStopsOnlineFirst,
+  getDeviceCoordinates,
+  getLocationIssue,
   planTripOnlineFirst,
 } from '../services/TransitApiClient';
 import { COLORS, FONT, RADIUS, SHADOW, SPACE, WCAG_METRICS } from '../theme/tokens';
@@ -240,6 +242,12 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
   }, [cityPack, profiles, debouncedOrigin, debouncedDest, preference]);
 
   const journeyPlan = apiJourneyPlan ? apiJourneyPlan.plan : localJourneyPlan;
+
+  // Live Trip watches the stop where this trip ends.
+  const plannedDestinationId = journeyPlan?.stops[journeyPlan.stops.length - 1]?.id;
+  useEffect(() => {
+    if (plannedDestinationId) setSelectedStopId(plannedDestinationId);
+  }, [plannedDestinationId, setSelectedStopId]);
 
   const handleOneTapBarrierReport = (
     category: HazardReport['category'],
@@ -485,11 +493,6 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
     });
   };
 
-  const presets =
-    cityPack.city.demoRoutePresets && cityPack.city.demoRoutePresets.length > 0
-      ? cityPack.city.demoRoutePresets
-      : [[defaultCorridor.orig, defaultCorridor.dest]];
-
   const mapStops = useMemo(
     () =>
       selectedRouteMapStops.length > 0
@@ -502,31 +505,27 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
 
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
 
-  const handleUseCurrentLocation = () => {
+  const handleUseCurrentLocation = async () => {
     setGpsStatus('Locating...');
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const { nearest, distanceMeters } = findNearestStopToCoords(
-            pos.coords.latitude,
-            pos.coords.longitude,
-          );
-          if (nearest) {
-            const name = nearest.name.split('(')[0].trim();
-            setOriginQuery(name);
-            setSelectedMapRouteId(null);
-            setGpsStatus(`Snapped to ${name} (${distanceMeters ?? 0}m away)`);
-          } else {
-            setGpsStatus('No bus stop near you. Move closer to a road or pick a stop yourself.');
-          }
-        },
-        () => {
-          setGpsStatus('Location permission denied. Tap "Choose pickup on map" instead.');
-        },
-        { enableHighAccuracy: true, timeout: 6000 },
+    const here = userCoords ?? (await getDeviceCoordinates());
+    if (!here) {
+      const why = getLocationIssue();
+      setGpsStatus(
+        why.includes('permission')
+          ? 'Location is off for this app. Allow it in Settings, or choose the pickup on the map.'
+          : 'Could not get your location. Check that GPS is on, or choose the pickup on the map.',
       );
+      return;
+    }
+    const { nearest, distanceMeters } = findNearestStopToCoords(here.lat, here.lon);
+    if (nearest) {
+      const name = nearest.name.split('(')[0].trim();
+      setOriginQuery(name);
+      originFollowsGps.current = true; // keep following the rider as they move
+      setSelectedMapRouteId(null);
+      setGpsStatus(`Starting from ${name}, ${distanceMeters ?? 0} m from you.`);
     } else {
-      setGpsStatus('GPS unavailable here. Use "Choose pickup on map".');
+      setGpsStatus('No bus stop near you. Move closer to a road or pick a stop yourself.');
     }
   };
 
@@ -553,8 +552,28 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
       if (!q) return true;
       return s.name.toLowerCase().includes(q);
     });
-    return list.slice(0, 5);
-  }, [cityPack.stops, activeQueryText]);
+    // With nothing typed, offer the stops closest to the rider first.
+    if (!q && userCoords) {
+      const dist = (s: { lat: number | null; lon: number | null }) =>
+        s.lat === null || s.lon === null
+          ? Number.MAX_VALUE
+          : Math.hypot(
+              (s.lat - userCoords.lat) * 111_320,
+              (s.lon - userCoords.lon) * 111_320 * Math.cos((userCoords.lat * Math.PI) / 180),
+            );
+      list.sort((a, b) => dist(a) - dist(b));
+    }
+    // The same stop appears once per direction; show each name once.
+    const seen = new Set<string>();
+    return list
+      .filter((s) => {
+        const key = s.name.split('(')[0].trim().toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 6);
+  }, [cityPack.stops, activeQueryText, userCoords]);
 
   useEffect(() => {
     if (!searchModalOpen) return;
@@ -663,6 +682,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
           fullBleed
           bottomInset={sheetSnap === 'peek' ? 140 : 320}
           pinningMode={pinningMode}
+          onLocateMe={() => void handleUseCurrentLocation()}
           onMapPinChange={({ lat, lon }) => {
             const { nearest, distanceMeters } = findNearestStopToCoords(lat, lon);
             setPinnedCandidate({
@@ -922,11 +942,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
 
           {sheetMode === 'plan' && (
             <>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.prefStrip}
-              >
+              <View style={[styles.prefStrip, { flexWrap: 'wrap' }]}>
                 {PREFERENCES.map((p) => {
                   const active = preference === p.key;
                   return (
@@ -941,7 +957,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                     </Pressable>
                   );
                 })}
-              </ScrollView>
+              </View>
 
               {journeyPlan && (
                 <View style={styles.tripCard}>
@@ -1540,7 +1556,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Set Route</Text>
+              <Text style={styles.modalTitle}>Where to?</Text>
               <Pressable accessibilityRole="button"
                 onPress={() => setSearchModalOpen(false)}
                 style={styles.closeBtn}
@@ -1595,6 +1611,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                 }}
                 placeholder="Where to?"
                 placeholderTextColor={COLORS.textMuted}
+                autoFocus={activeSearchField === 'destination'}
               />
               {destinationQuery.length > 0 && (
                 <Pressable
@@ -1621,7 +1638,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
 
             <ScrollView style={styles.autocompleteScroll} showsVerticalScrollIndicator={false}>
               <Text style={styles.groupLabel}>
-                LIVE {activeSearchField === 'origin' ? 'PICKUP' : 'DESTINATION'} MATCHES
+                {activeQueryText.trim() ? 'MATCHES' : userCoords ? 'NEAR YOU' : 'STOPS'}
               </Text>
               <View style={styles.presetCol}>
                 {localAutocompleteStops.map((stop) => {
@@ -1675,27 +1692,6 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                         {item.sub} · Nearest stop: {item.stopName}
                       </Text>
                     </View>
-                  </Pressable>
-                ))}
-              </View>
-
-              <Text style={[styles.groupLabel, { marginTop: 10 }]}>QUICK CORRIDORS</Text>
-              <View style={styles.presetCol}>
-                {presets.map(([orig, dest]) => (
-                  <Pressable accessibilityRole="button"
-                    key={`${orig}-${dest}`}
-                    style={styles.presetItem}
-                    onPress={() => {
-                      setOriginQuery(orig);
-                      setDestinationQuery(dest);
-                      setSelectedMapRouteId(null);
-                      setSearchModalOpen(false);
-                    }}
-                  >
-                    <Ionicons name="time-outline" size={16} color={COLORS.textMuted} />
-                    <Text style={styles.presetItemText}>
-                      {orig} → {dest}
-                    </Text>
                   </Pressable>
                 ))}
               </View>

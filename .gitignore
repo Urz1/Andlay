@@ -17,3 +17,8 @@ docs/walkthrough.webm
 
 services/voice/.venv/
 services/voice/models/
+
+# local secrets
+.env
+.env.*
+!.env.example

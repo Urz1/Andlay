@@ -5,6 +5,7 @@ import * as Location from 'expo-location';
 import {
   haversineMeters,
   type LiveBusMarker,
+  getRoutePatterns,
   type TransitStop,
   resolveToolProfile,
 } from '@inclusive-mobility/shared';
@@ -19,7 +20,7 @@ import {
   fetchBoardingRequestStatus,
   subscribeRiderApproachStream,
 } from '../services/TransitApiClient';
-import { COLORS, FONT, RADIUS, SHADOW, SPACE } from '../theme/tokens';
+import { COLORS, OVERLAY, FONT, RADIUS, SHADOW, SPACE } from '../theme/tokens';
 
 const PREPARE_RADIUS_METERS = 400;
 const ALIGHT_RADIUS_METERS = 180;
@@ -77,8 +78,8 @@ export function OnboardTrackerScreen() {
     Record<string, { lat: number; lon: number; dist: number | null; lastMovedAtMs: number }>
   >({});
 
-  const targetStop =
-    cityPack.stops.find((s) => s.id === selectedStopId) ?? cityPack.stops[0];
+  // No stop is assumed: until a trip is planned or a stop is chosen the rider is asked to pick one.
+  const targetStop = cityPack.stops.find((s) => s.id === selectedStopId);
 
   const triggerStageAlert = useCallback(
     async (nextStage: 'prepare' | 'alight_now', meters: number, routeCode?: string) => {
@@ -448,7 +449,23 @@ export function OnboardTrackerScreen() {
         if (routeStops.length > 0) return routeStops;
       }
     }
-    return targetStop ? [targetStop] : cityPack.stops.slice(0, 6);
+    // No bus picked yet: draw a route that serves the stop so the rider sees the line.
+    if (targetStop) {
+      const stopsById = new Map(cityPack.stops.map((s) => [s.id, s]));
+      let best: TransitStop[] = [];
+      for (const r of cityPack.routes) {
+        for (const pat of getRoutePatterns(r)) {
+          if (!pat.stopIds.includes(targetStop.id)) continue;
+          const line = pat.stopIds
+            .map((id) => stopsById.get(id))
+            .filter((s): s is TransitStop => Boolean(s) && s!.lat !== null && s!.lon !== null);
+          if (line.length > best.length) best = line;
+        }
+      }
+      if (best.length > 1) return best;
+      return [targetStop];
+    }
+    return [];
   }, [trackedDriver, cityPack.routes, cityPack.stops, targetStop]);
 
   const liveMapBuses = useMemo(
@@ -517,6 +534,12 @@ export function OnboardTrackerScreen() {
           </View>
         </View>
         <Text style={styles.heroStatus}>{statusText}</Text>
+        {trackedDriver && (trackedDriver.marker.driverName || trackedDriver.marker.vehiclePlate) && (
+          <Text style={styles.heroStatus}>
+            Your driver: {trackedDriver.marker.driverName ?? 'on this bus'}
+            {trackedDriver.marker.vehiclePlate ? ` · Bus ${trackedDriver.marker.vehiclePlate}` : ''}
+          </Text>
+        )}
 
         <View style={styles.stepperRow}>
           {['On Bus', 'Get Ready', 'Exit Now', 'Arrived'].map((label, idx) => {
@@ -782,7 +805,9 @@ export function OnboardTrackerScreen() {
         <Text style={styles.stopCue}>
           {targetStop?.accessibility.opdVerified && targetStop.accessibility.landmarkAudioCue
             ? `Landmark: ${targetStop.accessibility.landmarkAudioCue}`
-            : 'You get an alert as the bus nears.'}
+            : targetStop
+              ? 'You get an alert as the bus nears.'
+              : 'Tap Change, or plan a trip first, to choose where you get off.'}
         </Text>
 
         {pickerOpen && (
@@ -896,7 +921,12 @@ export function OnboardTrackerScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: SPACE.lg, gap: SPACE.md },
+  container: {
+    paddingHorizontal: SPACE.lg,
+    paddingTop: SPACE.lg + OVERLAY.top,
+    paddingBottom: SPACE.lg + OVERLAY.bottom,
+    gap: SPACE.md,
+  },
   heroCard: {
     borderRadius: RADIUS.lg,
     padding: SPACE.lg,
