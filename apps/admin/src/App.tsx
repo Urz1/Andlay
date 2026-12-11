@@ -1490,7 +1490,7 @@ export function App() {
                         rows={countriesOverview.map((c) => ({
                           key: c.countryCode,
                           label: c.countryName,
-                          sub: `${c.registeredCityCount} ${c.registeredCityCount === 1 ? 'city' : 'cities'} · ${c.totalStops.toLocaleString()} stops`,
+                          sub: `${c.registeredCityCount} ${c.registeredCityCount === 1 ? 'city' : 'cities'} · ${c.totalStops.toLocaleString()} stops · ${c.registeredRidersCount ?? 0} riders`,
                           value: c.inclusivityScore,
                         }))}
                       />

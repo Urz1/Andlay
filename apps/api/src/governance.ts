@@ -390,6 +390,7 @@ export function buildCountryOverviewList(
         verifiedStopsPct,
         totalRoutes,
         activeDriversCount,
+        registeredRidersCount: state.riders.filter((r) => r.countryCode.toUpperCase() === cc).length,
         registeredVehiclesCount: vehicles.length,
         accessibleVehiclesPct,
         hazardsResolvedPct,

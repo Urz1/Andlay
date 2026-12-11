@@ -649,6 +649,8 @@ export interface CountryInclusivityOverview {
   verifiedStopsPct: number;
   totalRoutes: number;
   activeDriversCount: number;
+  /** Riders who registered an account with this country. */
+  registeredRidersCount: number;
   registeredVehiclesCount: number;
   accessibleVehiclesPct: number;
   hazardsResolvedPct: number;

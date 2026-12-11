@@ -4,7 +4,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
-import type { AccessibilityProfile } from '@inclusive-mobility/shared';
+import {
+  detectCountryFromCoords,
+  getCountryInfoByCode,
+  type AccessibilityProfile,
+} from '@inclusive-mobility/shared';
 import { useAccessibility } from '../context/AccessibilityContext';
 import {
   loginRider,
@@ -18,7 +22,7 @@ import { COLORS, RADIUS, SPACE } from '../theme/tokens';
 
 /** Optional rider account: a personal, verified profile that keeps your access needs on every phone. */
 export function RiderAccountCard() {
-  const { profiles, toggleProfile } = useAccessibility();
+  const { profiles, toggleProfile, userCoords, cityPack } = useAccessibility();
   const [rider, setRider] = useState<RiderAccountInfo | null>(null);
   const [mode, setMode] = useState<'closed' | 'signin' | 'register'>('closed');
   const [name, setName] = useState('');
@@ -26,11 +30,23 @@ export function RiderAccountCard() {
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [countryCode, setCountryCode] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
 
   useEffect(() => {
     void restoreRiderSession().then(setRider);
   }, []);
+
+  // Suggest the country from the phone's location (or the active city); the rider can correct it.
+  const suggestedCountry = (
+    userCoords
+      ? detectCountryFromCoords(userCoords.lat, userCoords.lon).countryCode
+      : (cityPack.city.countryCode ?? '')
+  ).toUpperCase();
+  useEffect(() => {
+    if (!countryCode && suggestedCountry) setCountryCode(suggestedCountry);
+  }, [suggestedCountry, countryCode]);
+  const countryName = getCountryInfoByCode(countryCode)?.countryName;
 
   // The photo is optional and stays on this phone; it is never uploaded.
   useEffect(() => {
@@ -71,7 +87,7 @@ export function RiderAccountCard() {
     setMessage(null);
     const r =
       mode === 'register'
-        ? await registerRider(name, phone, password)
+        ? await registerRider(name, phone, password, countryCode)
         : await loginRider(phone, password);
     setBusy(false);
     if (r.ok && r.rider) {
@@ -107,6 +123,7 @@ export function RiderAccountCard() {
             <Text style={styles.title}>{rider.name}</Text>
             <Text style={styles.sub}>
               {rider.riderId} · {rider.phone}
+              {rider.countryCode && rider.countryCode !== 'XX' ? ` · ${rider.countryCode}` : ''}
             </Text>
             {!photoUri && <Text style={styles.sub}>Tap the circle to add a photo (optional).</Text>}
           </View>
@@ -177,6 +194,25 @@ export function RiderAccountCard() {
           accessibilityLabel="Your name"
           autoCapitalize="words"
         />
+      )}
+      {mode === 'register' && (
+        <>
+          <TextInput
+            style={styles.input}
+            value={countryCode}
+            onChangeText={(t) => setCountryCode(t.replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, 2))}
+            placeholder="Country code (for example ET)"
+            placeholderTextColor={COLORS.textMuted}
+            autoCapitalize="characters"
+            maxLength={2}
+            accessibilityLabel="Country code"
+          />
+          <Text style={styles.sub}>
+            {countryName
+              ? `Country: ${countryName}. Your account counts toward this country.`
+              : 'Type your two-letter country code.'}
+          </Text>
+        </>
       )}
       <TextInput
         style={styles.input}

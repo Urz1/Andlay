@@ -2675,6 +2675,7 @@ export function createAppServer(options: AppServerOptions = {}) {
       riderId: r.riderId,
       name: r.name,
       phone: r.phone,
+      countryCode: r.countryCode,
       profiles: r.profiles,
       createdAtIso: r.createdAtIso,
     });
@@ -2683,7 +2684,12 @@ export function createAppServer(options: AppServerOptions = {}) {
       return id ? (state.riders.find((r) => r.riderId === id) ?? null) : null;
     };
     if (req.method === 'POST' && path === '/v1/riders/register') {
-      const body = (await readJsonBody(req)) as { name?: string; phone?: string; password?: string };
+      const body = (await readJsonBody(req)) as { name?: string; phone?: string; password?: string; countryCode?: string };
+      const countryCode = (body.countryCode ?? '').trim().toUpperCase();
+      if (!/^[A-Z]{2}$/.test(countryCode)) {
+        sendJson(res, 400, { error: 'Choose your country.' });
+        return;
+      }
       const name = (body.name ?? '').trim();
       const phone = (body.phone ?? '').replace(/[\s-]/g, '');
       const password = body.password ?? '';
@@ -2708,6 +2714,7 @@ export function createAppServer(options: AppServerOptions = {}) {
         riderId: `RDR-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
         name,
         phone,
+        countryCode,
         passwordHash: hashRiderPassword(password, salt),
         salt,
         profiles: [],

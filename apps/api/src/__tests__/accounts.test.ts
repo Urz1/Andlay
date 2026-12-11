@@ -24,13 +24,15 @@ test('rider accounts and driver PIN change', async () => {
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
     // Rider registration validates input, never stores the password, and blocks duplicates.
-    assert.equal((await call(base, 'POST', '/v1/riders/register', { name: 'A', phone: '0911000000', password: 'secret1' })).status, 400);
-    assert.equal((await call(base, 'POST', '/v1/riders/register', { name: 'Abebe', phone: 'abc', password: 'secret1' })).status, 400);
-    assert.equal((await call(base, 'POST', '/v1/riders/register', { name: 'Abebe', phone: '0911000000', password: '123' })).status, 400);
-    const reg = await call(base, 'POST', '/v1/riders/register', { name: 'Abebe', phone: '0911 000 000', password: 'secret1' });
+    assert.equal((await call(base, 'POST', '/v1/riders/register', { name: 'A', phone: '0911000000', password: 'secret1', countryCode: 'ET' })).status, 400);
+    assert.equal((await call(base, 'POST', '/v1/riders/register', { name: 'Abebe', phone: 'abc', password: 'secret1', countryCode: 'ET' })).status, 400);
+    assert.equal((await call(base, 'POST', '/v1/riders/register', { name: 'Abebe', phone: '0911000000', password: '123', countryCode: 'ET' })).status, 400);
+    const reg = await call(base, 'POST', '/v1/riders/register', { name: 'Abebe', phone: '0911 000 000', password: 'secret1', countryCode: 'et' });
     assert.equal(reg.status, 201);
+    assert.equal(reg.body.rider.countryCode, 'ET');
+    assert.equal((await call(base, 'POST', '/v1/riders/register', { name: 'Kebede', phone: '0922000000', password: 'secret1' })).status, 400, 'country is required');
     assert.equal(reg.body.rider.passwordHash, undefined);
-    assert.equal((await call(base, 'POST', '/v1/riders/register', { name: 'Abebe', phone: '0911000000', password: 'secret1' })).status, 409);
+    assert.equal((await call(base, 'POST', '/v1/riders/register', { name: 'Abebe', phone: '0911000000', password: 'secret1', countryCode: 'ET' })).status, 409);
     assert.ok(!fs.readFileSync(dataFile, 'utf8').includes('secret1'), 'password is not stored in clear');
 
     assert.equal((await call(base, 'POST', '/v1/riders/login', { phone: '0911000000', password: 'wrong-pass' })).status, 401);

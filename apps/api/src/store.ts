@@ -95,6 +95,8 @@ export interface RiderAccount {
   riderId: string;
   name: string;
   phone: string;
+  /** ISO 3166-1 alpha-2 country the rider registered in, for per-country usage and policy data. */
+  countryCode: string;
   /** scrypt hash, hex. The password itself is never stored. */
   passwordHash: string;
   salt: string;
@@ -518,7 +520,7 @@ export function loadApiState(filePath?: string): PersistedApiState {
     vouchers: parsed?.vouchers ?? [],
     voucherLedger: parsed?.voucherLedger ?? [],
     registeredDrivers: mergeMissingById(parsed?.registeredDrivers, DEFAULT_DRIVERS, (d) => d.driverId),
-    riders: parsed?.riders ?? [],
+    riders: (parsed?.riders ?? []).map((r) => ({ ...r, countryCode: r.countryCode ?? 'XX' })),
     registeredCountries: mergeMissingById(
       parsed?.registeredCountries,
       DEFAULT_GOVERNANCE_COUNTRIES,

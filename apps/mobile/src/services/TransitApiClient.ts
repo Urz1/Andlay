@@ -910,6 +910,7 @@ export interface RiderAccountInfo {
   riderId: string;
   name: string;
   phone: string;
+  countryCode: string;
   profiles: string[];
   createdAtIso: string;
 }
@@ -949,8 +950,8 @@ async function adoptRiderSession(r: { ok: boolean; rider?: RiderAccountInfo; tok
   }
 }
 
-export async function registerRider(name: string, phone: string, password: string) {
-  const r = await riderRequest('POST', '/v1/riders/register', { name, phone, password });
+export async function registerRider(name: string, phone: string, password: string, countryCode: string) {
+  const r = await riderRequest('POST', '/v1/riders/register', { name, phone, password, countryCode });
   await adoptRiderSession(r);
   return r;
 }
