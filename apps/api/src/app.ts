@@ -858,7 +858,6 @@ export function createAppServer(options: AppServerOptions = {}) {
           organization: u.organization,
           role: u.role,
           allowedCityIds: u.allowedCityIds,
-          pin: u.pin,
           active: u.active,
         }));
       const country = state.registeredCountries.find(

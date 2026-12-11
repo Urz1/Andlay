@@ -1471,18 +1471,6 @@ export function App() {
                       {countriesOverview.reduce((s, c) => s + c.totalStops, 0).toLocaleString()}
                     </div>
                   </div>
-                  <div className="kpi-card">
-                    <div className="kpi-label">Avg Inclusivity Score</div>
-                    <div className="kpi-value">
-                      {countriesOverview.length > 0
-                        ? Math.round(
-                            countriesOverview.reduce((s, c) => s + c.inclusivityScore, 0) /
-                              countriesOverview.length,
-                          )
-                        : 0}
-                      /100
-                    </div>
-                  </div>
                 </div>
                 </div>
               </section>
@@ -1490,7 +1478,7 @@ export function App() {
               <section className="panel-card">
                 <div className="panel-header">
                   <h2 className="panel-title">Country benchmark</h2>
-                  <span className="badge blue">Policy &amp; funding view</span>
+
                 </div>
                 {countriesOverview.length === 0 ? (
                   <div className="empty-state"><Inbox size={16} aria-hidden="true" /><span>No countries registered yet.</span></div>
@@ -1844,18 +1832,6 @@ export function App() {
                   ) : (
                     <div className="chart-grid">
                       <div>
-                        <h3 className="chart-title">Stops verified by an auditor</h3>
-                        <RankBars
-                          unit="%"
-                          rows={regionsOverview.map((reg) => ({
-                            key: reg.cityId,
-                            label: shortCityName(reg.cityName),
-                            sub: `${reg.totalStops} stops${reg.subdivisionName ? ` · ${reg.subdivisionName}` : ''}`,
-                            value: reg.verifiedStopsPct,
-                          }))}
-                        />
-                      </div>
-                      <div>
                         <h3 className="chart-title">Fleet and drivers</h3>
                         <GroupedBars
                           aLabel="Step-free vehicles"
@@ -2065,7 +2041,6 @@ export function App() {
                             <th>Name</th>
                             <th>Role</th>
                             <th>Jurisdiction Cities</th>
-                            <th>PIN</th>
                             <th>Status</th>
                             <th>Action</th>
                           </tr>
@@ -2077,7 +2052,6 @@ export function App() {
                               <td>{op.name}</td>
                               <td>{op.role}</td>
                               <td>{op.allowedCityIds.join(', ')}</td>
-                              <td><code>{op.pin}</code></td>
                               <td>
                                 <span className={`badge ${op.active ? 'green' : 'red'}`}>
                                   {op.active ? 'Active' : 'Suspended'}
