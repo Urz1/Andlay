@@ -2392,7 +2392,7 @@ export function App() {
                 </div>
                 ) : (
                   <p className="role-note">
-                    Drivers are registered by region and city operators. This view is read-only for your level.
+                    Read-only. Operators register drivers.
                   </p>
                 )}
                 {driverFeedback && (
@@ -2495,13 +2495,11 @@ export function App() {
                 </span>
               </div>
               <p style={{ marginTop: 0, color: '#475569', fontSize: 16 }}>
-                Riders see ramp and low-floor information from this registry, not from the
-                driver&apos;s phone. Features stay &quot;operator declared&quot; until an OPD auditor
-                checks the vehicle in person; changing a feature clears the verification.
+                Riders see ramps from this list. Features stay “operator declared” until an auditor checks the bus.
               </p>
               {isOversight && (
                 <p className="role-note">
-                  Vehicles are registered by region and city operators and verified by OPD auditors. This view is read-only for your level.
+                  Read-only. Operators register, auditors verify.
                 </p>
               )}
               {canManageVehicles && (

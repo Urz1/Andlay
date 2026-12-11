@@ -49,8 +49,6 @@ const PREFERENCES: { key: JourneyPreference; label: string }[] = [
   { key: 'accessibility', label: 'Step-Free' },
   { key: 'safety', label: 'Safest' },
   { key: 'affordability', label: 'Cheapest' },
-  { key: 'min_walking', label: 'Less Walk' },
-  { key: 'fastest', label: 'Fastest' },
 ];
 
 const ONE_TAP_BARRIERS: { category: HazardReport['category']; label: string }[] = [
@@ -804,40 +802,6 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
           </View>
         ) : (
           <>
-        {/* Active Accessibility Mode Banner */}
-        <View
-          style={[
-            styles.modeBanner,
-            {
-              backgroundColor: '#ECFDF5',
-              borderColor: '#0F766E',
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.modeBannerText,
-              {
-                color:
-                  routineConfig.modeId === 'deaf_visual_haptic'
-                    ? '#F8FAFC'
-                    : COLORS.text,
-                fontSize: routineConfig.modeId === 'elderly_simplified' ? 14 : 12,
-              },
-            ]}
-          >
-            {routineConfig.modeId === 'wheelchair_barrier_free'
-              ? 'Step-free routes only'
-              : routineConfig.modeId === 'deaf_visual_haptic'
-                ? 'Visual alerts, no speech'
-                : routineConfig.modeId === 'cognitive_step_by_step'
-                  ? 'One step at a time'
-                  : routineConfig.modeId === 'elderly_simplified'
-                    ? 'Easy mode'
-                    : 'Voice guidance on'}
-          </Text>
-        </View>
-
         {/* Yango / Ride / Uber Pickup & "Where to?" Route Card */}
         <View style={styles.whereRow}>
           <View style={styles.routeBox}>
@@ -853,7 +817,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
               <View style={styles.pickupDot} />
               <Text style={styles.pickupText} numberOfLines={1}>
                 {originFollowsGps.current && !userCoords
-                  ? `Finding your location…${gpsIssue ? ` (${gpsIssue})` : ''}`
+                  ? 'Finding you…'
                   : originFollowsGps.current && userCoords
                   ? `My location · near ${originQuery}${userAccuracyM ? ` (±${Math.round(userAccuracyM)} m)` : ''}`
                   : originQuery || 'Current Stop / Pickup'}
@@ -1062,7 +1026,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                         accessibilityLabel="Start live trip"
                       >
                         <Ionicons name="navigate" size={16} color={COLORS.white} />
-                        <Text style={styles.goBtnText}>GO · Start Live Trip</Text>
+                        <Text style={styles.goBtnText}>Go</Text>
                       </Pressable>
                       {(routineConfig.modeId === 'deaf_visual_haptic' ||
                         routineConfig.modeId === 'wheelchair_barrier_free') && (
@@ -1104,7 +1068,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
 
                   <View style={{ marginTop: SPACE.sm, paddingTop: SPACE.sm, borderTopWidth: 1, borderTopColor: COLORS.border }}>
                     <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.textMuted, letterSpacing: 0.6, marginBottom: 6 }}>
-                      1-TAP REPORT BARRIER &amp; STEP-FREE REROUTE (&lt;8% GRADE)
+                      BLOCKED? REPORT IT
                     </Text>
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                       {ONE_TAP_BARRIERS.map((b) => (
