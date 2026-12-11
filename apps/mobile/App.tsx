@@ -24,6 +24,7 @@ import {
 import { DriverScreen } from './src/screens/DriverScreen';
 import { OnboardTrackerScreen } from './src/screens/OnboardTrackerScreen';
 import { RoutesScreen } from './src/screens/RoutesScreen';
+import { BrandLogo } from './src/components/BrandLogo';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { SafetyAndProfileScreen } from './src/screens/SafetyAndProfileScreen';
 import { VoiceAssistantScreen } from './src/screens/VoiceAssistantScreen';
@@ -243,9 +244,7 @@ function MainShell() {
       <View style={styles.phoneFrame}>
         <View style={styles.topBar}>
           <View style={styles.brandRow} accessible accessibilityLabel="Andlay" accessibilityRole="header">
-            <View style={styles.brandMark}>
-              <Ionicons name="bus" size={16} color={COLORS.white} />
-            </View>
+            <BrandLogo size={32} />
           </View>
 
           <View style={styles.topActions}>
