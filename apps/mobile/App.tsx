@@ -250,6 +250,7 @@ function MainShell() {
               </View>
             )}
 
+            {!driverLaunch.isDriver && (
             <Pressable
               style={styles.cityPill}
               onPress={() => setCityModalOpen(true)}
@@ -267,6 +268,7 @@ function MainShell() {
               </Text>
               <Ionicons name="chevron-down" size={14} color={COLORS.textSecondary} />
             </Pressable>
+            )}
 
             {!driverLaunch.isDriver && (
             <Pressable

@@ -7,7 +7,6 @@ export function Hero() {
       <Skyline className="skyline-hero" />
       <div className="hero-inner">
         <div className="hero-copy reveal">
-          <p className="eyebrow">Inclusive Mobility</p>
           <h1>Public transport that works for every rider.</h1>
           <p className="hero-sub">
             Blind, Deaf, in a wheelchair, neurodivergent or older. One platform finds the right bus for each rider,

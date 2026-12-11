@@ -519,7 +519,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
             setSelectedMapRouteId(null);
             setGpsStatus(`Snapped to ${name} (${distanceMeters ?? 0}m away)`);
           } else {
-            setGpsStatus('No transit stop found near your GPS coordinates.');
+            setGpsStatus('No bus stop near you. Move closer to a road or pick a stop yourself.');
           }
         },
         () => {
@@ -670,7 +670,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
             setPinnedCandidate({
               label: nearest
                 ? nearest.name.split('(')[0].trim()
-                : `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+                : 'Dropped pin',
               distanceMeters,
               stop: nearest,
               lat,
@@ -720,18 +720,8 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
           style={[
             styles.floatingProfilePill,
             {
-              backgroundColor:
-                routineConfig.modeId === 'wheelchair_barrier_free'
-                  ? '#0369A1'
-                  : routineConfig.modeId === 'deaf_visual_haptic'
-                    ? '#0F172A'
-                    : routineConfig.modeId === 'cognitive_step_by_step'
-                      ? '#6D28D9'
-                      : routineConfig.modeId === 'elderly_simplified'
-                        ? '#0F766E'
-                        : '#047857',
-              borderColor:
-                routineConfig.modeId === 'deaf_visual_haptic' ? '#38BDF8' : '#FFFFFF',
+              backgroundColor: '#0F766E',
+              borderColor: '#FFFFFF',
             },
           ]}
         >
@@ -819,26 +809,8 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
           style={[
             styles.modeBanner,
             {
-              backgroundColor:
-                routineConfig.modeId === 'wheelchair_barrier_free'
-                  ? '#E0F2FE'
-                  : routineConfig.modeId === 'deaf_visual_haptic'
-                    ? '#0F172A'
-                    : routineConfig.modeId === 'cognitive_step_by_step'
-                      ? '#F3E8FF'
-                      : routineConfig.modeId === 'elderly_simplified'
-                        ? '#CCFBF1'
-                        : '#ECFDF5',
-              borderColor:
-                routineConfig.modeId === 'wheelchair_barrier_free'
-                  ? '#0284C7'
-                  : routineConfig.modeId === 'deaf_visual_haptic'
-                    ? '#38BDF8'
-                    : routineConfig.modeId === 'cognitive_step_by_step'
-                      ? '#7C3AED'
-                      : routineConfig.modeId === 'elderly_simplified'
-                        ? '#0F766E'
-                        : '#059669',
+              backgroundColor: '#ECFDF5',
+              borderColor: '#0F766E',
             },
           ]}
         >
@@ -1009,6 +981,11 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
 
               {journeyPlan && (
                 <View style={styles.tripCard}>
+                  {(journeyPlan.legs?.filter((l) => l.route).length ?? 0) > 0 && (
+                    <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.primary }}>
+                      Best route for you
+                    </Text>
+                  )}
                   <View style={styles.tripTop}>
                     <View style={styles.tripBadges}>
                       {journeyPlan.legs
@@ -1026,7 +1003,7 @@ export function RoutesScreen({ onNavigateToOnboard }: RoutesScreenProps) {
                         ))}
                       {(!journeyPlan.legs ||
                         journeyPlan.legs.filter((l) => l.route).length === 0) && (
-                        <Text style={styles.tripTitle}>Coverage Notice</Text>
+                        <Text style={styles.tripTitle}>No bus on this trip yet</Text>
                       )}
                     </View>
                     <Text style={styles.tripEta}>
@@ -2024,6 +2001,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
     backgroundColor: COLORS.surface,
+    minHeight: 48, justifyContent: 'center',
   },
   prefChipActive: { backgroundColor: COLORS.primaryLight, borderColor: COLORS.primary },
   prefText: { ...FONT.caption, color: COLORS.textSecondary, fontFamily: FONT.family },
@@ -2036,8 +2014,6 @@ const styles = StyleSheet.create({
   tripCard: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     padding: SPACE.lg,
     gap: SPACE.sm,
     ...SHADOW.card,
@@ -2049,7 +2025,7 @@ const styles = StyleSheet.create({
   },
   tripBadges: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
   tripTitle: { ...FONT.h2, color: COLORS.text, fontFamily: FONT.family },
-  tripEta: { ...FONT.h2, color: COLORS.text, fontFamily: FONT.family },
+  tripEta: { fontSize: 28, fontWeight: '900', color: COLORS.text, fontFamily: FONT.family },
   tripMetaRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -2123,8 +2099,6 @@ const styles = StyleSheet.create({
   lineCard: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     padding: SPACE.md,
     gap: SPACE.sm,
   },

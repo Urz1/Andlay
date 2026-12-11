@@ -638,8 +638,6 @@ const styles = StyleSheet.create({
   groupCard: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     overflow: 'hidden',
     ...SHADOW.card,
   },

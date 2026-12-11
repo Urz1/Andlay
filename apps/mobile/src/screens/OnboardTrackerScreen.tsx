@@ -963,8 +963,6 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     padding: 14,
     gap: 8,
     ...SHADOW.card,
@@ -1015,6 +1013,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderWidth: 1,
     borderColor: COLORS.border,
+    minHeight: 48, justifyContent: 'center',
   },
   driverChipActive: {
     backgroundColor: COLORS.primary,

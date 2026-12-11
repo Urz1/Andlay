@@ -1331,6 +1331,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
     paddingHorizontal: 12,
     paddingVertical: 7,
+    minHeight: 48, justifyContent: 'center',
   },
   promptChipText: { fontSize: 13, fontWeight: '600', color: COLORS.text },
   composerRow: {

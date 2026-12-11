@@ -39,7 +39,6 @@ const CHAPTERS: Chapter[] = [
     body: 'Daniel only sees buses he can board. One button tells the driver he is waiting, and the driver confirms.',
     who: 'Daniel, wheelchair user',
     points: ['Only buses with a ramp or low floor are listed.', 'Driver confirmation shown to the rider.'],
-    photo: { src: '/photos/cane-boarding-bus.jpg', alt: 'A man with a crutch steps onto a city bus at a kerbside stop.', credit: 'Sergio Moraga Cruz' },
   },
   {
     id: 'steps',
@@ -188,7 +187,7 @@ export function Journey() {
                 className={i === active ? 'chapter is-active' : 'chapter'}
                 ref={(el) => { refs.current[i] = el; }}
               >
-                <p className="kicker">Chapter {i + 1} · {c.area}</p>
+                <p className="kicker">{c.area}</p>
                 <h3>{c.title}</h3>
                 <p className="ch-body">{c.body}</p>
                 <ul className="points">{c.points.map((p) => <li key={p}>{p}</li>)}</ul>

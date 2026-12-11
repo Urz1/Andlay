@@ -116,7 +116,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
     const result = await loginBusDriver(driverIdInput, pinInput);
     setSigningIn(false);
     if (!result.driver) {
-      setLoginError(result.error ?? 'Sign-in failed');
+      setLoginError(`${result.error ?? 'Sign-in failed'}. Check your Driver ID and 4-digit PIN, or ask your transit administrator to reissue them.`);
       return;
     }
     setSignedDriver(result.driver);
@@ -1026,8 +1026,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,
     padding: SPACE.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     gap: SPACE.sm,
     ...SHADOW.card,
   },
@@ -1086,8 +1084,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,
     padding: SPACE.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     ...SHADOW.card,
   },
   sectionLabel: {
@@ -1108,6 +1104,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     backgroundColor: COLORS.surfaceMuted,
     maxWidth: 170,
+    minHeight: 48, justifyContent: 'center',
   },
   routeChipActive: {
     backgroundColor: COLORS.primary,
@@ -1166,6 +1163,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary,
     paddingVertical: 13,
     borderRadius: RADIUS.md,
+    minHeight: 64,
   },
   activeBroadcastBtn: {
     backgroundColor: '#059669',
@@ -1233,6 +1231,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     backgroundColor: COLORS.surfaceMuted,
+    minHeight: 48, justifyContent: 'center',
   },
   signOutText: {
     fontSize: 13,
@@ -1304,6 +1303,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
+    minHeight: 48,
   },
   voiceSelectText: {
     color: COLORS.white,
@@ -1328,6 +1328,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
+    minHeight: 48, justifyContent: 'center',
   },
   pathModeChipActive: {
     backgroundColor: '#4F46E5',

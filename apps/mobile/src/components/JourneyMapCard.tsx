@@ -601,8 +601,7 @@ export function JourneyMapCard({
             height={height ?? 260}
           />
           <Text style={styles.nativeCoords}>
-            {origin?.name} ({origin?.lat.toFixed(4)}, {origin?.lon.toFixed(4)}) →{' '}
-            {destination?.name} ({destination?.lat.toFixed(4)}, {destination?.lon.toFixed(4)})
+            {origin?.name} → {destination?.name}
           </Text>
           <Pressable
             style={styles.openMapsBtn}

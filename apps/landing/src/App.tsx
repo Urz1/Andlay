@@ -3,6 +3,7 @@ import { AdminLogin } from './AdminLogin';
 import { TopBar } from './TopBar';
 import { Hero } from './Hero';
 import { Journey } from './Journey';
+import { People } from './People';
 import { StoryB } from './StoryB';
 import { HowItsRun } from './HowItsRun';
 import { Benchmark } from './Benchmark';
@@ -40,6 +41,7 @@ export function App() {
       <main id="main" tabIndex={-1}>
         <Hero />
         <Journey />
+        <People />
         <StoryB />
         <HowItsRun />
         <Benchmark />

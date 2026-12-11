@@ -64,12 +64,12 @@ export function StreetMap() {
         <g transform="translate(50 310)">
           <circle r="10" fill="#0B1F3A" />
           <circle r="4" fill="#FFFFFF" />
-          <text x="18" y="5" fontSize="16" fontWeight="700" fill="#0B1F3A">Your stop</text>
+          <text x="18" y="5" fontSize="16" fontWeight="800" fill="#0B1F3A" stroke="#F4F6F9" strokeWidth="5" paintOrder="stroke">Your stop</text>
         </g>
         <g transform="translate(560 70)">
           <circle r="14" fill="#0B1F3A" />
           <path d="M-6 0h12M0 -6v12" stroke="#FFFFFF" strokeWidth="3.5" />
-          <text x="-92" y="38" fontSize="16" fontWeight="700" fill="#0B1F3A">Hospital</text>
+          <text x="-60" y="44" fontSize="16" fontWeight="800" fill="#0B1F3A" stroke="#F4F6F9" strokeWidth="5" paintOrder="stroke">Hospital</text>
         </g>
         <g ref={busRef}>
           <rect x="-26" y="-14" width="52" height="28" rx="6" fill="#0B1F3A" />

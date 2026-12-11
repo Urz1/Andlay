@@ -1118,8 +1118,13 @@ export function App() {
     [boardingRequests, cityId],
   );
 
-  // Login Gate when unauthenticated
+  // Login Gate when unauthenticated. One sign-in lives at /admin/login (landing app);
+  // the built-in form below is only used when the admin app runs alone on its dev port.
   if (!sessionUser || !sessionToken) {
+    if (window.location.port !== '5173') {
+      window.location.replace('/admin/login');
+      return null;
+    }
     return (
       <div className="login-shell">
         <div className="login-card">
@@ -1134,7 +1139,7 @@ export function App() {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <label htmlFor="gov-uid" style={{ fontSize: 12, fontWeight: 700 }}>
+            <label htmlFor="gov-uid" style={{ fontSize: 16, fontWeight: 700 }}>
               Governance User ID
             </label>
             <input autoComplete="off"
@@ -1144,7 +1149,7 @@ export function App() {
               onChange={(e) => setLoginUserId(e.target.value)}
               placeholder="e.g. UN-SUPER-01, ET-ADMIN-01, ET-AA-ADMIN-01"
             />
-            <label htmlFor="gov-pin" style={{ fontSize: 12, fontWeight: 700 }}>
+            <label htmlFor="gov-pin" style={{ fontSize: 16, fontWeight: 700 }}>
               PIN
             </label>
             <input autoComplete="off"
@@ -1170,6 +1175,7 @@ export function App() {
             </button>
           </div>
 
+          {import.meta.env.DEV && (
           <div className="demo-roles-box">
             <div className="kpi-label">Demo Governance Accounts (Click to Sign In)</div>
             <div className="demo-role-grid">
@@ -1241,6 +1247,7 @@ export function App() {
               </button>
             </div>
           </div>
+          )}
         </div>
       </div>
     );
@@ -1332,7 +1339,7 @@ export function App() {
             >
               <IconComponent size={17} strokeWidth={2} aria-hidden="true" />
               {!sidebarCollapsed && <span>{item.title}</span>}
-              {!sidebarCollapsed && badge !== null && (
+              {!sidebarCollapsed && badge !== null && badge !== '0' && (
                 <span
                   className={`nav-badge${
                     key === 'fleet' && cityLiveDrivers.length > 0 ? ' live' : ''
@@ -1729,7 +1736,7 @@ export function App() {
                               <td>
                                 <strong>{sub.name}</strong>
                                 <br />
-                                <span style={{ fontSize: 11, color: '#64748b' }}>{sub.subdivisionId}</span>
+                                <span style={{ fontSize: 16, color: '#64748b' }}>{sub.subdivisionId}</span>
                               </td>
                               <td>{sub.cityCount}</td>
                               <td>
@@ -2012,7 +2019,7 @@ export function App() {
                               <td>
                                 <strong>{reg.cityName}</strong>
                                 <br />
-                                <span style={{ fontSize: 11, color: '#64748b' }}>
+                                <span style={{ fontSize: 16, color: '#64748b' }}>
                                   {reg.cityId}
                                 </span>
                               </td>
@@ -2156,7 +2163,7 @@ export function App() {
                   </div>
                   <div className="kpi-card">
                     <div className="kpi-label">SDG 10 Active Profiles</div>
-                    <div className="kpi-value" style={{ fontSize: 15 }}>
+                    <div className="kpi-value" style={{ fontSize: 16 }}>
                       Voice {metrics.sdg10ActiveUsersByProfile?.voice_first ?? 0} · Visual{' '}
                       {metrics.sdg10ActiveUsersByProfile?.visual_haptic ?? 0} · Step-Free{' '}
                       {metrics.sdg10ActiveUsersByProfile?.step_free ?? 0}
@@ -2211,7 +2218,7 @@ export function App() {
                               {drv.vehiclePlate && (
                                 <>
                                   <br />
-                                  <span style={{ fontSize: 11, color: '#64748b' }}>{drv.vehiclePlate}</span>
+                                  <span style={{ fontSize: 16, color: '#64748b' }}>{drv.vehiclePlate}</span>
                                 </>
                               )}
                             </td>
@@ -2424,14 +2431,14 @@ export function App() {
                                 {drv.assignedVehicleId ? (
                                   <>
                                     <br />
-                                    <span style={{ fontSize: 11, color: '#64748b' }}>
+                                    <span style={{ fontSize: 16, color: '#64748b' }}>
                                       {drv.assignedVehicleId}
                                     </span>
                                   </>
                                 ) : (
                                   <>
                                     <br />
-                                    <span className="badge" style={{ fontSize: 11 }}>not in registry</span>
+                                    <span className="badge" style={{ fontSize: 16 }}>not in registry</span>
                                   </>
                                 )}
                               </td>
@@ -2484,7 +2491,7 @@ export function App() {
                   {vehicles.filter((v) => v.accessibilitySource === 'verified').length} OPD verified
                 </span>
               </div>
-              <p style={{ marginTop: 0, color: '#475569', fontSize: 13 }}>
+              <p style={{ marginTop: 0, color: '#475569', fontSize: 16 }}>
                 Riders see ramp and low-floor information from this registry, not from the
                 driver&apos;s phone. Features stay &quot;operator declared&quot; until an OPD auditor
                 checks the vehicle in person; changing a feature clears the verification.
@@ -2585,7 +2592,7 @@ export function App() {
                             <td>
                               <strong>{v.plate}</strong>
                               <br />
-                              <span style={{ fontSize: 11, color: '#64748b' }}>{v.vehicleId}</span>
+                              <span style={{ fontSize: 16, color: '#64748b' }}>{v.vehicleId}</span>
                             </td>
                             <td>
                               {v.operatorName ?? '—'}
@@ -2628,7 +2635,7 @@ export function App() {
                                 {source.label}
                               </span>
                               {v.verification && (
-                                <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+                                <div style={{ fontSize: 16, color: '#64748b', marginTop: 4 }}>
                                   by {v.verification.verifiedBy} ·{' '}
                                   {new Date(v.verification.verifiedAtIso).toLocaleDateString()}
                                 </div>
@@ -2707,7 +2714,7 @@ export function App() {
                         <td>
                           <strong>{stop.name}</strong>
                           <br />
-                          <span style={{ fontSize: 11, color: '#64748b' }}>
+                          <span style={{ fontSize: 16, color: '#64748b' }}>
                             {stop.lat !== null && stop.lon !== null
                               ? `${stop.lat.toFixed(4)}, ${stop.lon.toFixed(4)}`
                               : 'GPS unmapped'}
@@ -2735,7 +2742,7 @@ export function App() {
                             ? 'Unaudited'
                             : `${stop.accessibility.safetyRating}/5`}
                         </td>
-                        <td style={{ fontSize: 12, color: '#475569' }}>
+                        <td style={{ fontSize: 16, color: '#475569' }}>
                           {stop.accessibility.opdVerified ? 'OPD-verified' : 'Unaudited'}
                         </td>
                         <td>
@@ -3043,7 +3050,7 @@ export function App() {
                     minHeight: 72,
                     color: 'var(--ink-primary)',
                     fontFamily: 'var(--font-mono)',
-                    fontSize: 13,
+                    fontSize: 16,
                     margin: '0 0 12px',
                   }}
                 >
@@ -3108,7 +3115,7 @@ export function App() {
                   <h2 className="panel-title">Admin Security &amp; Session Scope</h2>
                 </div>
                 <div className="form-row">
-                  <label htmlFor="admin-token-input" style={{ fontSize: 13, fontWeight: 700 }}>
+                  <label htmlFor="admin-token-input" style={{ fontSize: 16, fontWeight: 700 }}>
                     Override Token (Optional):
                   </label>
                   <input autoComplete="off"
@@ -3151,7 +3158,7 @@ export function App() {
                             alignItems: 'center',
                           }}
                         >
-                          <strong style={{ fontSize: 13 }}>{tenant.cityId}</strong>
+                          <strong style={{ fontSize: 16 }}>{tenant.cityId}</strong>
                           <span className={`badge ${tenant.sseHealthy ? 'green' : 'amber'}`}>
                             {tenant.sseHealthy ? 'SSE HEALTHY' : 'DEGRADED'}
                           </span>

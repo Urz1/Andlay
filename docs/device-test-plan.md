@@ -66,3 +66,16 @@ DRIVER
 2. Rider chrome (city, wake, help) stays visible in driver mode; a driver needs a clean, large, glanceable console.
 3. Driving use needs 64 px+ targets, high contrast, one status (On air / Off air), and boarding requests as a big banner with sound and haptic, not a list.
 4. Switching back to rider mode is one small icon, identical to the entry icon.
+
+### Critique fixes applied in code (Dec 11, not yet device-tested)
+Rider: 1 language/options behind one toggle; 2 sheet starts collapsed (single best-route card not done); 3 profile colours no longer recolour pill/banner, buttons one teal; 4 borders removed on main cards; 5/6 plain wording for fare, audit, coverage, pin, no-stop; 7 wake pill says Listening / Mic off; 8 driver entry moved to Safety.
+Driver: 1 show/hide PIN, remembered ID, 64px fields, error guidance; 2 rider chrome hidden; 3 ON AIR banner, requests on top with haptic + speech, 64px acknowledge; 4 labelled "Rider app" back button.
+
+## Landing and admin critique, Dec 11
+Landing: inactive journey chapters were dimmed to 40% (contrast fail) and spaced with ~80vh gaps; headings glued words together ("Feelit"); the wheelchair chapter used a stock photo of a man with a crutch and a bin, off-story. Fixed: 72% opacity and 64vh chapters, heading word-spacing and balanced wrapping, photo removed, all sub-16px text raised to 16px.
+Admin: demo-account quick-login (with PINs) shown on the sign-in screen in any build; zero-count nav badges were noise; city picker truncated; sub-16px text. Fixed: demo accounts only in dev builds, zero badges hidden, wider picker, 16px minimum.
+Still open: country, region, city-operator and auditor views not reviewed screen by screen; admin cards are still boxed; two login entries exist (landing /admin/login and admin /admin/); public benchmark needs the API running.
+
+### Landing and admin, round 2 (Dec 11)
+Done: one sign-in (admin app redirects to /admin/login; accepts email+password or user ID+PIN; checked in browser, city operator); yellow admin header band that scrolls away; table headings wrap; illustrated Amina, Daniel and Hassan band on landing (flat SVG, no stock photos); hero map labels legible; landing has no horizontal scroll at 375 px.
+Still not reviewed: region admin and OPD auditor screens; keyboard and screen-reader pass on admin.
