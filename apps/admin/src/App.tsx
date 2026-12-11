@@ -151,7 +151,7 @@ const shortCityName = (name: string) => name.replace(/\s*\(.*\)\s*$/, '');
 
 function Logo({ size }: { size: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 40 40" role="img" aria-label="Inclusive Mobility">
+    <svg width={size} height={size} viewBox="0 0 40 40" role="img" aria-label="Andlay">
       <rect width="40" height="40" rx="9" fill="#FFC20E" />
       <circle cx="20" cy="9" r="3.5" fill="#0B1F3A" />
       <path d="M20 14v9m0 0l-5 9m5-9l6 9M12 18h16" stroke="#0B1F3A" strokeWidth="3" strokeLinecap="round" fill="none" />
@@ -421,7 +421,7 @@ export function App() {
         setCityId(body.user.role === 'super_admin' ? defaultCityId : '');
       }
     } catch {
-      setLoginError('Cannot reach Inclusive Mobility API.');
+      setLoginError('Cannot reach the Andlay API.');
     } finally {
       setLoggingIn(false);
     }
@@ -1133,7 +1133,7 @@ export function App() {
           <div className="login-header">
             <Logo size={40} />
             <div>
-              <h1 className="login-title">Inclusive Mobility Governance</h1>
+              <h1 className="login-title">Andlay Governance</h1>
               <div className="login-sub">
                 UN → Country → Region → City Role-Based Access
               </div>
@@ -1301,7 +1301,7 @@ export function App() {
           </div>
           {!sidebarCollapsed && (
             <div>
-              <div className="brand-title">Inclusive Mobility</div>
+              <div className="brand-title">Andlay</div>
               <div className="brand-sub">{sessionUser.organization}</div>
             </div>
           )}

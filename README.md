@@ -1,4 +1,4 @@
-# Inclusive Mobility — a global, voice-first transit companion
+# Andlay (Inclusive Mobility) — a global, voice-first transit companion
 
 Built for the **World Engineering Day Hackathon (Challenge 1: Inclusive Mobility)**. It helps blind, low-vision, deaf, hard-of-hearing, wheelchair, cognitively impaired and older riders find a bus that works for them, anywhere. Ethiopia, Rwanda, Finland and the US are pilot data sets, not the scope: a new country, region or city is added through the admin site, not by changing code.
 

@@ -19,7 +19,7 @@ export function Footer() {
     <footer className="footer">
       <div className="wrap footer-grid">
         <div>
-          <strong className="footer-brand">Inclusive Mobility</strong>
+          <strong className="footer-brand">Andlay</strong>
           <p>Public transport that works for every rider, in any country.</p>
           <div className="badges footer-badges">
             <a className="store-badge" href="#get-app" aria-label="Download on the App Store (link coming soon)"><small>Download on the</small><strong>App Store</strong></a>

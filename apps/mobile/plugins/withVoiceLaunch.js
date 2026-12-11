@@ -128,7 +128,7 @@ module.exports = function withVoiceLaunch(config) {
     const plist = modConfig.modResults;
     plist.NSSpeechRecognitionUsageDescription =
       plist.NSSpeechRecognitionUsageDescription ||
-      'Used to launch the Inclusive Mobility assistant and process hands-free voice queries.';
+      'Used to launch the Andlay assistant and process hands-free voice queries.';
 
     const activities = Array.isArray(plist.NSUserActivityTypes)
       ? plist.NSUserActivityTypes

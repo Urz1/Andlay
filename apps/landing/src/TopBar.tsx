@@ -72,13 +72,13 @@ export function TopBar() {
     <header className={`topbar${hidden && !open ? ' is-hidden' : ''}${scrolled ? ' is-scrolled' : ''}`}>
       <a className="skip" href="#main">Skip to content</a>
       <div className="pill">
-        <a className="logo" href="#top" aria-label="Inclusive Mobility home">
+        <a className="logo" href="#top" aria-label="Andlay home">
           <svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true">
             <rect width="40" height="40" rx="9" fill="#FFC20E" />
             <circle cx="20" cy="9" r="3.5" fill="#0B1F3A" />
             <path d="M20 14v9m0 0l-5 9m5-9l6 9M12 18h16" stroke="#0B1F3A" strokeWidth="3" strokeLinecap="round" fill="none" />
           </svg>
-          <span>Inclusive Mobility</span>
+          <span>Andlay</span>
         </a>
         <nav className="links" aria-label="Sections" onMouseLeave={() => setHover(-1)}>
           <span

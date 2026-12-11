@@ -7,7 +7,7 @@ const DATA_FILE =
 const server = createAppServer({ dataFilePath: DATA_FILE });
 
 server.listen(PORT, () => {
-  console.log(`Inclusive Mobility API listening on http://localhost:${PORT}`);
+  console.log(`Andlay API listening on http://localhost:${PORT}`);
 });
 
 // Keep the language model loaded. A cold load takes about 12 s on CPU, which is longer than a rider
