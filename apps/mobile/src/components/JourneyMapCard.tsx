@@ -629,13 +629,9 @@ export function JourneyMapCard({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 10,
-    gap: 8,
-    ...SHADOW.card,
+    paddingVertical: 4,
+    gap: 12,
   },
   containerEdge: {
     borderRadius: 0,
@@ -731,8 +727,6 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   nativeFallback: {
-    backgroundColor: COLORS.surfaceMuted,
-    padding: 12,
     borderRadius: RADIUS.sm,
     gap: 8,
   },

@@ -585,7 +585,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
   if (!signedDriver) {
     return (
       <ScrollView style={styles.root} contentContainerStyle={styles.content}>
-        <View style={styles.heroCard}>
+        <View style={[styles.heroCard, { backgroundColor: 'transparent', shadowOpacity: 0, elevation: 0, paddingHorizontal: 4 }]}>
           <View style={styles.heroTop}>
             <View style={styles.driverAvatar}>
               <Ionicons name="bus" size={20} color={COLORS.white} />
@@ -599,11 +599,10 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
           </View>
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>DRIVER CREDENTIALS</Text>
+        <View style={[styles.card, { backgroundColor: 'transparent', shadowOpacity: 0, elevation: 0, paddingHorizontal: 4 }]}>
           <View style={{ gap: SPACE.sm }}>
             <TextInput
-              style={[styles.input, { minHeight: 64, fontSize: 20 }]}
+              style={[styles.input, { minHeight: 56, fontSize: 18 }]}
               value={driverIdInput}
               onChangeText={setDriverIdInput}
               onBlur={() => {
@@ -618,7 +617,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
             />
             <View style={{ flexDirection: 'row', gap: SPACE.sm, alignItems: 'center' }}>
               <TextInput
-                style={[styles.input, { flex: 1, minHeight: 64, fontSize: 20 }]}
+                style={[styles.input, { flex: 1, minHeight: 56, fontSize: 18 }]}
                 value={pinInput}
                 onChangeText={setPinInput}
                 placeholder="4-digit PIN"
@@ -629,7 +628,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
               />
               <Pressable
                 onPress={() => setShowPin((v) => !v)}
-                style={{ width: 64, height: 64, alignItems: 'center', justifyContent: 'center' }}
+                style={{ width: 56, height: 56, alignItems: 'center', justifyContent: 'center' }}
                 accessibilityRole="button"
                 accessibilityLabel={showPin ? 'Hide PIN' : 'Show PIN'}
               >
