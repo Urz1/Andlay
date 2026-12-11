@@ -67,3 +67,6 @@
 - BUILT (verified on phone): location is detected on every launch and whenever the app returns to the front; the city switches to where the rider is and the trip origin defaults to the nearest stop within 3 km.
 - BUILT (verified on phone): live GPS follows the rider (high accuracy, updates about every 8 m); blue "You are here" dot with accuracy circle; trip start reads "My location · near <stop>" until the rider picks another start. Permission requests are queued one at a time (a second simultaneous request used to hang location).
 - Admin sign-in is a single entry at /admin/login; opening /admin/ without a session redirects there; accepts email and password or user ID and PIN; checked in the browser for the city operator — `apps/admin/src/App.tsx`, `apps/landing/src/AdminLogin.tsx`
+
+## Landing page photo credits
+- Sergio Moraga Cruz / Unsplash (man with crutch boarding a bus); Murphy Fang / Unsplash (bus driver); rollz / Pexels (woman in a wheelchair at a bus shelter, Delft); viktor rejent / Unsplash (call button); Jacob Martin / Unsplash (passengers). All under the Unsplash and Pexels free licences.
