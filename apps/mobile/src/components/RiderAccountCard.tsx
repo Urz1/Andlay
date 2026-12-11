@@ -68,18 +68,34 @@ export function RiderAccountCard() {
 
   const pickPhoto = async () => {
     if (!rider) return;
-    let picked: ImagePicker.ImagePickerResult;
-    try {
-      picked = await ImagePicker.launchImageLibraryAsync({
+    let picked: ImagePicker.ImagePickerResult | null = null;
+    const open = () =>
+      ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.5,
       });
-    } catch (e) {
-      setMessage({ ok: false, text: `Could not open your photos: ${e instanceof Error ? e.message : 'unknown error'}` });
-      return;
+    for (let attempt = 0; attempt < 2 && !picked; attempt++) {
+      try {
+        picked = await open();
+      } catch (e) {
+        const text = e instanceof Error ? e.message : '';
+        // The native picker registers itself a moment after a screen change; one retry covers it.
+        if (attempt === 0 && /unregistered ActivityResultLauncher/i.test(text)) {
+          await new Promise((r) => setTimeout(r, 700));
+          continue;
+        }
+        setMessage({
+          ok: false,
+          text: /unregistered ActivityResultLauncher/i.test(text)
+            ? 'The photo picker is not ready. Close Andlay completely and open it again, then try once more.'
+            : `Could not open your photos: ${text || 'unknown error'}`,
+        });
+        return;
+      }
     }
+    if (!picked) return;
     if (picked.canceled || !picked.assets[0]) return;
     const dest = `${FileSystem.documentDirectory}rider-${rider.riderId}.jpg`;
     try {
