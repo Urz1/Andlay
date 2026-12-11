@@ -41,7 +41,7 @@ export function Footer() {
       </div>
       <div className="wrap footer-base">
         <span>Built for the WFEO World Engineering Day hackathon.</span>
-        <span>Screens on this page show example data. Photos from Unsplash.</span>
+        <span>Screens on this page show example data. Photos: Sergio Moraga Cruz, Murphy Fang, viktor rejent, Jacob Martin (Unsplash); rollz, RDNE Stock, Francisco Ferreira (Pexels).</span>
       </div>
     </footer>
   );

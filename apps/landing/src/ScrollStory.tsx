@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 const SLIDES = [
   {
-    kicker: 'At the kerb',
+    kicker: 'Blind and low-vision riders',
     title: "I say where I'm going.",
     text: 'The voice agent finds my bus, tells me how far it is and when to step on.',
     src: '/photos/cane-boarding-bus.jpg',
@@ -10,7 +10,15 @@ const SLIDES = [
     pos: '28% 50%',
   },
   {
-    kicker: 'At the stop',
+    kicker: 'Deaf and hard-of-hearing riders',
+    title: 'I read it. I feel it.',
+    text: 'Every answer is on screen. The phone buzzes when my bus is near.',
+    src: '/photos/deaf-rider-signing.jpg',
+    alt: 'A young woman in a yellow top signing to the camera.',
+    pos: '50% 30%',
+  },
+  {
+    kicker: 'Wheelchair users',
     title: 'I press one button.',
     text: 'The driver is told a wheelchair is waiting. The ramp is ready before the doors open.',
     src: '/photos/wheelchair-bus-stop.jpg',
@@ -18,7 +26,15 @@ const SLIDES = [
     pos: '52% 50%',
   },
   {
-    kicker: 'At the wheel',
+    kicker: 'Older riders',
+    title: 'Two big buttons.',
+    text: 'Easy mode keeps it simple: find a bus, or find where I am.',
+    src: '/photos/older-riders-boarding.jpg',
+    alt: 'Two older people board a city bus on a rainy day.',
+    pos: '50% 55%',
+  },
+  {
+    kicker: 'Drivers',
     title: 'I see it. I tap once.',
     text: 'The request shows on my screen. One tap tells the rider I am coming.',
     src: '/photos/bus-driver.jpg',
@@ -69,10 +85,10 @@ export function ScrollStory() {
               <img src={s.src} alt={s.alt} loading={i === 0 ? 'eager' : 'lazy'} style={{ objectPosition: s.pos }} />
             </div>
           ))}
-          <p className="ss-credit">Photos: Sergio Moraga Cruz, Murphy Fang / Unsplash. rollz / Pexels.</p>
+          <p className="ss-credit">Photos: Unsplash, Pexels</p>
         </div>
         <div className="ss-text">
-          <h2 id="ss-h" className="ss-eyebrow">One trip, from the kerb to the wheel.</h2>
+          <h2 id="ss-h" className="ss-eyebrow">Everyone rides. Every rider is heard.</h2>
           <div className="ss-copy">
             {SLIDES.map((s, i) => (
               <div key={s.title} className={`ss-item${i === active ? ' is-on' : ''}`} aria-hidden={i !== active ? true : undefined}>
