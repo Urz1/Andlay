@@ -85,7 +85,9 @@ export function OnboardTrackerScreen() {
     async (nextStage: 'prepare' | 'alight_now', meters: number, routeCode?: string) => {
       if (!targetStop) return;
       setStage(nextStage);
-      const cue = targetStop.accessibility.landmarkAudioCue ?? '';
+      const rawCue = targetStop.accessibility.landmarkAudioCue ?? '';
+      // Internal audit notes are not for riders.
+      const cue = /unaudited|pending|verification/i.test(rawCue) ? '' : rawCue;
       const busPrefix = routeCode ? `Bus ${routeCode}: ` : '';
       const msg =
         nextStage === 'prepare'
@@ -340,6 +342,17 @@ export function OnboardTrackerScreen() {
         void triggerStageAlert('prepare', distanceMeters, marker.routeCode);
         return;
       }
+      if (
+        alightAlertedRef.current &&
+        distanceMeters > ALIGHT_RADIUS_METERS + 120 &&
+        trend === 'moving_away'
+      ) {
+        setStage('tracking');
+        setStatusText(
+          `Bus ${marker.routeCode} has passed ${targetStop.name}. Still on board? Tap "I Got Off" when you leave.`,
+        );
+        return;
+      }
       if (!alightAlertedRef.current && !prepareAlertedRef.current) {
         setStage('tracking');
         const speedLabel = `${Math.round(marker.speedKmh)} km/h`;
@@ -528,9 +541,9 @@ export function OnboardTrackerScreen() {
                   ? 'LIVE DRIVER MOVING'
                   : 'DRIVER CONNECTED'
                 : stage === 'prepare'
-                  ? 'GET READY (400m AWAY)'
+                  ? `GET READY (${PREPARE_RADIUS_METERS}m AWAY)`
                   : stage === 'alight_now'
-                    ? 'GET OFF NOW (180m)'
+                    ? `GET OFF NOW (${ALIGHT_RADIUS_METERS}m)`
                     : 'TRIP FINISHED'}
           </Text>
           <View style={styles.streamBadge}>

@@ -1,7 +1,7 @@
 import { SAMPLE_CITY_PACKS, type CityPack, type TransitStop } from '@inclusive-mobility/shared';
 import { DEMO_REPLAY_DRIVERS } from './store.js';
 
-const DEMO_DRIVER_NAME = 'WFEO Demo Replay Bus';
+const DEMO_DRIVER_NAME = 'Abebe (demo driver)';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? process.env.API_URL ?? 'http://localhost:4000';
 const ADMIN_TOKEN = process.env.IM_ADMIN_TOKEN ?? '';
@@ -63,10 +63,19 @@ async function ensureDemoDriver(
     const body = (await listRes.json()) as {
       drivers?: Array<{ driverId: string; name: string; active: boolean }>;
     };
-    const existing = body.drivers?.find(
+    const candidates = (body.drivers ?? []).filter(
       (d) => d.active && (d.driverId === seededId || d.name === DEMO_DRIVER_NAME),
     );
-    if (existing) return { driverId: existing.driverId, pin: seededPin };
+    for (const existing of candidates) {
+      // Non-seeded demo drivers get a random PIN when registered; only reuse one we can sign in as.
+      if (existing.driverId === seededId) return { driverId: existing.driverId, pin: seededPin };
+      const probe = await fetch(`${API_URL}/v1/drivers/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ driverId: existing.driverId, pin: seededPin }),
+      });
+      if (probe.ok) return { driverId: existing.driverId, pin: seededPin };
+    }
   } else if (seededId) {
     // Admin list needs auth in strict mode; seeded drivers exist regardless.
     return { driverId: seededId, pin: seededPin };
@@ -79,6 +88,7 @@ async function ensureDemoDriver(
       cityId,
       name: DEMO_DRIVER_NAME,
       assignedRouteId: routeId,
+      pin: seededPin,
     }),
   });
   if (!regRes.ok) {
