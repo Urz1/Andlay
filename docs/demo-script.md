@@ -1,14 +1,26 @@
-# WFEO Hackathon: 5-Minute Demonstration Script
+# Andlay phone demo: setup and 5-minute script
 
-Challenge 1: Inclusive Mobility. Matches the official criteria: innovation (15%), engineering quality (20%), feasibility (20%), affordability and sustainability (15%), inclusiveness and scale (20%), working prototype (10%). Use only items marked BUILT in [facts.md](./facts.md).
+Everything below was run on the demo phone (Android, USB, release build).
 
-| Time | Show | Say (subtitle) |
-|---|---|---|
-| 0:00-0:30 | Landing hero | A blind rider speaks a destination. A wheelchair rider presses one button. |
-| 0:30-1:15 | Landing: scroll story, five ways to ride, four challenges | Five ways to ride. Profiles can be combined. Accessibility, safety, affordability, underserved areas. |
-| 1:15-2:00 | Notify-driver demo | The driver confirms and the rider sees it. |
-| 2:00-2:30 | Country benchmark and globe | Any country. Compare inclusivity. Sample data is labelled. |
-| 2:30-3:15 | Admin as UN, then country | Oversight only. No driver or vehicle registration at these levels. |
-| 3:15-4:15 | Admin as city operator: Live Fleet map, vehicle registry | Cities register buses and drivers. The map shows stops and live buses. |
-| 4:15-4:40 | OPD auditor verifies a vehicle | Only disability organisations verify accessibility. |
-| 4:40-5:00 | Phone: Plan screen with safety warning, then tests and honest limits | 149 tests pass. Voice and TalkBack checks are still to do. |
+## Before you record
+1. Plug the phone in with USB debugging on.
+2. From the repo root: `scripts/demo-up.sh replay`
+   - starts the API (4061) and the voice service (4062), sets `adb reverse`, and streams a demo bus.
+   - It prints `ok` for each service. If it says FAILED, read the log named in the message.
+3. Open the Andlay app. The yellow intro plays, then the Assistant opens.
+4. When you are done: `scripts/demo-down.sh`.
+
+Demo driver sign-in: `DEMO-ADDIS-01` with PIN `1234` (Safety > Bus drivers).
+
+## Script
+1. **Blind rider (60 s).** Assistant tab. Tap *Talk to Unity*, say a destination. The voice agent answers aloud. Say "When is the next bus arriving?"
+2. **Plan a trip (45 s).** Plan & Map. Type a destination. Show Best, Step-Free, Safest and Cheapest, the map, Lines and Nearby.
+3. **Live Trip (60 s).** Live Trip tab. A bus is live on the map. Tap *Change*, pick a stop ahead of the bus. Show Get Ready, then Get Off Now as it arrives.
+4. **Wheelchair rider (60 s).** Switch on the Wheelchair profile (Profile). In Live Trip with a stop chosen, press the ramp button. Then show the driver app: *Rider needs a ramp* appears. Tap *I see you*.
+5. **Any country, any language (30 s).** Tap the language chip. Switch to Amharic. Header, tabs and Talk button change.
+6. **Admin (30 s).** Browser: `/admin/login`.
+
+## Known limits (say them if asked)
+- Machine-translated screens are not reviewed by native speakers.
+- Only the Assistant header, tabs, Talk button, account and profile screens are translated so far. The Safety page and some Plan & Map text stay in English.
+- The demo bus is a replay along a real corridor, not a live fleet.
