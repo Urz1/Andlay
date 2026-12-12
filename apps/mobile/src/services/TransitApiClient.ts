@@ -1023,15 +1023,49 @@ export interface InterpretedRequest {
 }
 
 /** Asks the language model what the rider meant when the rule-based parser did not understand. */
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+/** Asks the voice agent to put verified facts into a natural reply that fits the conversation. */
+export async function converseOnline(params: {
+  message: string;
+  facts: string;
+  history?: ChatTurn[];
+  context?: string;
+  timeoutMs?: number;
+}): Promise<string | null> {
+  const { timeoutMs, ...body } = params;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs ?? 40_000);
+  try {
+    const res = await fetch(`${API_BASE_URL}/v1/assistant/converse`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify(body),
+    });
+    if (res.ok) return ((await res.json()) as { say?: string }).say ?? null;
+  } catch {
+    // Offline or slow: the caller speaks the plain facts instead.
+  } finally {
+    clearTimeout(timer);
+  }
+  return null;
+}
+
 export async function interpretRequestOnline(params: {
   cityId: string;
   message: string;
   hasPlan: boolean;
+  history?: ChatTurn[];
+  context?: string;
   timeoutMs?: number;
 }): Promise<InterpretedRequest | null> {
   const { timeoutMs, ...body } = params;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs ?? 20_000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs ?? 55_000);
   try {
     const res = await fetch(`${API_BASE_URL}/v1/assistant/interpret`, {
       method: 'POST',

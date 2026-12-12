@@ -1,4 +1,4 @@
-import { interpretRequest, warmInterpreter } from './interpret.js';
+import { converse, interpretRequest, warmInterpreter } from './interpret.js';
 import { translateStrings } from './i18nTranslate.js';
 import { createVoiceProviderStore, synthesize } from './voiceProvider.js';
 import crypto from 'node:crypto';
@@ -128,6 +128,18 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   }
   const raw = Buffer.concat(chunks).toString('utf8');
   return raw ? JSON.parse(raw) : {};
+}
+
+function cleanHistory(raw: unknown): Array<{ role: 'user' | 'assistant'; text: string }> | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: Array<{ role: 'user' | 'assistant'; text: string }> = [];
+  for (const t of raw.slice(-10)) {
+    const r = t as { role?: unknown; text?: unknown };
+    if ((r.role === 'user' || r.role === 'assistant') && typeof r.text === 'string' && r.text.trim()) {
+      out.push({ role: r.role, text: r.text.slice(0, 300) });
+    }
+  }
+  return out;
 }
 
 export function createAppServer(options: AppServerOptions = {}) {
@@ -504,7 +516,13 @@ export function createAppServer(options: AppServerOptions = {}) {
     }
 
     if (req.method === 'POST' && path === '/v1/assistant/interpret') {
-      const body = (await readJsonBody(req)) as { cityId?: string; message?: string; hasPlan?: boolean };
+      const body = (await readJsonBody(req)) as {
+        cityId?: string;
+        message?: string;
+        hasPlan?: boolean;
+        history?: unknown;
+        context?: unknown;
+      };
       const message = typeof body.message === 'string' ? body.message.trim() : '';
       const pack = body.cityId ? getCityPack(state, body.cityId) : undefined;
       if (!message || !pack) {
@@ -515,8 +533,33 @@ export function createAppServer(options: AppServerOptions = {}) {
         message: sanitizeAgentInput(message).sanitizedText,
         stops: pack.stops.map((st) => st.name.split('(')[0].trim()),
         hasPlan: body.hasPlan === true,
+        history: cleanHistory(body.history),
+        context: typeof body.context === 'string' ? body.context : undefined,
       });
       sendJson(res, interpretation ? 200 : 503, interpretation ?? { error: 'interpreter unavailable' });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/assistant/converse') {
+      const body = (await readJsonBody(req)) as {
+        message?: string;
+        facts?: string;
+        history?: unknown;
+        context?: unknown;
+      };
+      const message = typeof body.message === 'string' ? body.message.trim() : '';
+      const facts = typeof body.facts === 'string' ? body.facts.trim() : '';
+      if (!message || !facts) {
+        sendJson(res, 400, { error: 'message and facts are required' });
+        return;
+      }
+      const say = await converse({
+        message: sanitizeAgentInput(message).sanitizedText,
+        facts,
+        history: cleanHistory(body.history),
+        context: typeof body.context === 'string' ? body.context : undefined,
+      });
+      sendJson(res, say ? 200 : 503, say ? { say } : { error: 'model unavailable' });
       return;
     }
 

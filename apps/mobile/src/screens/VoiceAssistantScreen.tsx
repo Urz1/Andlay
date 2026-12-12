@@ -1,11 +1,13 @@
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 import { buildSpeechVocabulary, correctTranscript } from '../services/speechCorrection';
-import { interpretRequestOnline, type InterpretedRequest } from '../services/TransitApiClient';
+import { converseOnline, interpretRequestOnline, type InterpretedRequest } from '../services/TransitApiClient';
 import { LanguagePickerCard } from '../components/LanguagePickerCard';
 import { runVoiceConversation } from '../services/voiceAgent';
 import { listenOnce, speakAndWait, stopSpeaking } from '../services/nativeSpeech';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
+  Animated,
   Platform,
   Pressable,
   ScrollView,
@@ -31,6 +33,8 @@ import {
   parseTransitIntent,
   parseVoiceInterrupt,
   planAccessibleTrip,
+  adviseNoRoute,
+  describeNoRouteAdvice,
   TRANSIT_I18N,
   uiString,
   type ApproachingBusNotice,
@@ -69,6 +73,45 @@ interface WebSpeechRecognition {
   onerror: (() => void) | null;
   onend: (() => void) | null;
   start: () => void;
+}
+
+/** Three pulsing dots with a short label, so the rider can tell Unity is working. */
+function TypingBubble({ label }: { label: string }) {
+  const dots = useRef([0, 1, 2].map(() => new Animated.Value(0.3))).current;
+  useEffect(() => {
+    let stopped = false;
+    let loops: Animated.CompositeAnimation[] = [];
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (stopped || reduce) return;
+      loops = dots.map((d, i) =>
+        Animated.loop(
+          Animated.sequence([
+            Animated.delay(i * 180),
+            Animated.timing(d, { toValue: 1, duration: 350, useNativeDriver: true }),
+            Animated.timing(d, { toValue: 0.3, duration: 350, useNativeDriver: true }),
+            Animated.delay((2 - i) * 180),
+          ]),
+        ),
+      );
+      loops.forEach((l) => l.start());
+    });
+    return () => {
+      stopped = true;
+      loops.forEach((l) => l.stop());
+    };
+  }, [dots]);
+  return (
+    <View style={{ alignItems: 'flex-start', marginBottom: 10 }} accessibilityLiveRegion="polite" accessibilityLabel={label}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FFFFFF', borderRadius: 22, borderBottomLeftRadius: 6, paddingVertical: 14, paddingHorizontal: 16, boxShadow: '0 2px 10px rgba(11,31,58,0.08)' }}>
+        <View style={{ flexDirection: 'row', gap: 5 }}>
+          {dots.map((d, i) => (
+            <Animated.View key={i} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: '#0B1F3A', opacity: d }} />
+          ))}
+        </View>
+        <Text style={{ fontSize: 16, color: '#3b4a5f' }}>{label}</Text>
+      </View>
+    </View>
+  );
 }
 
 interface ChatMessage {
@@ -380,6 +423,53 @@ export function VoiceAssistantScreen({
       : "I couldn't reach the driver. Please show your boarding card at the door.";
   };
 
+  // What the agent remembers: the last few turns and the trip in progress, so follow-ups make sense.
+  useEffect(() => {
+    if (routineState === 'ASSESSING_FLEET') setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
+  }, [routineState]);
+  const lastAdviceRef = useRef<string | null>(null);
+  const sessionIdRef = useRef(`m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  const chatHistory = () =>
+    messages
+      .filter((m) => m.text)
+      .slice(-8)
+      .map((m) => ({ role: m.role, text: m.text }));
+  const tripContext = () => {
+    const first = trackedPlan?.stops[0]?.name.split('(')[0].trim();
+    const last = trackedPlan?.stops[trackedPlan.stops.length - 1]?.name.split('(')[0].trim();
+    const code = trackedPlan?.legs?.find((l) => l.route)?.route?.code ?? trackedPlan?.route?.code;
+    const minutes = trackedPlan?.alternatives?.[0]?.totalMinutes;
+    return [
+      `city ${cityPack.city.name.split('(')[0].trim()}`,
+      profiles.length ? `rider profiles: ${profiles.join(', ')}` : '',
+      first && last ? `current trip ${first} to ${last}${code ? ` on Bus ${code}` : ''}${minutes ? `, about ${minutes} minutes` : ''}` : 'no trip planned yet',
+    ]
+      .filter(Boolean)
+      .join('; ');
+  };
+
+  // Verified facts about the trip in progress, for follow-up questions.
+  const tripFacts = () => {
+    const plan = trackedPlan;
+    if (lastAdviceRef.current && (!plan || plan.stops.length === 0)) {
+      return `${lastAdviceRef.current} Live arrival times are not known. If the rider asks something these facts do not answer, say honestly you do not have it.`;
+    }
+    if (!plan) return 'No trip has been planned yet.';
+    const first = plan.stops[0]?.name.split('(')[0].trim();
+    const last = plan.stops[plan.stops.length - 1]?.name.split('(')[0].trim();
+    const alt = plan.alternatives?.[0];
+    const code = plan.legs?.find((l) => l.route)?.route?.code ?? plan.route?.code;
+    return [
+      `Trip from ${first} to ${last}${code ? ` on Bus ${code}` : ''}.`,
+      alt ? `Estimated total time ${alt.totalMinutes} minutes, ${alt.walkMeters} metres of walking, ${alt.transferCount} transfers.` : '',
+      plan.accessibilityStatus ? `Accessibility status: ${plan.accessibilityStatus}.` : '',
+      plan.guidanceSteps?.length ? `Steps: ${plan.guidanceSteps.slice(0, 3).join(' ')}` : '',
+      'Live arrival times are not known unless a bus is shown on the map. If the rider asks something these facts do not answer, say honestly that you do not have it and suggest the notify-driver button or asking the driver.',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  };
+
   const handleAsk = async (rawInput: string, silent = false, rewritten = false): Promise<string> => {
     const text = rawInput.trim();
     if (!text) return '';
@@ -482,12 +572,58 @@ export function VoiceAssistantScreen({
     const parsed = parseTransitIntent(text, cityPack.city.stopAliases);
 
     // Free speech the rules did not catch: the language model picks the action, the phone runs it.
-    if (parsed.intent === 'UNKNOWN' && !rewritten) {
+    // A follow-up with no place in it ("I am in a hurry", "will it take long") also needs the agent's memory.
+    const isFollowUp =
+      chatHistory().length > 1 &&
+      !parsed.destinationQuery &&
+      !parsed.originQuery &&
+      (parsed.intent === 'FIND_ROUTE' ||
+        parsed.intent === 'ACCESSIBILITY_CHECK' ||
+        (parsed.intent === 'NEXT_BUS_ETA' && text.split(/\s+/).length > 6));
+    // A plain question about the trip already discussed goes straight to one model call with the real facts.
+    const tripQuestion =
+      !rewritten &&
+      Boolean(trackedPlan?.stops.length || lastAdviceRef.current) &&
+      (parsed.intent === 'UNKNOWN' || isFollowUp) &&
+      /\b(long|hurry|late|how far|minutes|faster|quick|quickly|soon|cost|price|why|what about|instead|safe|safer|alone|tired|raining|rain|dark|night|heavy|luggage|baby|crowd|crowded)\b/i.test(text);
+    if (tripQuestion) {
+      const spoken = await converseOnline({
+        message: text,
+        facts: tripFacts(),
+        history: chatHistory(),
+        context: tripContext(),
+      });
+      if (spoken) {
+        if (!silent) await announceMultimodal({ message: spoken, profiles, language: t.ttsLocale, haptic: 'arrival' });
+        setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: spoken }]);
+        setRoutineState('IDLE');
+        return spoken;
+      }
+    }
+    if ((parsed.intent === 'UNKNOWN' || isFollowUp) && !rewritten) {
       const it = await interpretRequestOnline({
         cityId: cityPack.city.id,
         message: text,
         hasPlan: Boolean(trackedPlan),
+        history: chatHistory(),
+        context: tripContext(),
       });
+      if (it && (trackedPlan || lastAdviceRef.current) && (it.action === 'next_bus' || it.action === 'chat')) {
+        // A question about the trip already in progress: answer from the real plan, in context.
+        const spoken =
+          (await converseOnline({
+            message: text,
+            facts: tripFacts(),
+            history: chatHistory(),
+            context: tripContext(),
+          })) ?? it.say;
+        if (spoken) {
+          if (!silent) await announceMultimodal({ message: spoken, profiles, language: t.ttsLocale, haptic: 'arrival' });
+          setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: spoken }]);
+          setRoutineState('IDLE');
+          return spoken;
+        }
+      }
       if (it) {
         const canonical: Partial<Record<InterpretedRequest['action'], string | undefined>> = {
           plan_trip: it.destination
@@ -552,6 +688,7 @@ export function VoiceAssistantScreen({
         : await askAssistantOnlineFirst({
             cityId: cityPack.city.id,
             message: text,
+            sessionId: sessionIdRef.current,
             profiles: activeProfiles,
             language: effectiveLang,
             lat: userCoords?.lat ?? refStop?.lat ?? undefined,
@@ -631,6 +768,7 @@ export function VoiceAssistantScreen({
         }
       }
       planResult = plan;
+      if (plan.kind === 'transit_route') lastAdviceRef.current = null;
       const planDest = plan.stops[plan.stops.length - 1];
       if (planDest) setSelectedStopId(planDest.id);
       approachingBuses = findApproachingBusesForStop({
@@ -748,6 +886,35 @@ export function VoiceAssistantScreen({
       reply =
         'I can plan a trip (say a place, like “Megenagna”), start alerts, tell the driver you need the ramp, report a barrier, share your trip, or change language. What would you like?';
     }
+    }
+
+    // No route: explain why and suggest what a real person would do, using the network itself.
+    const noRoute =
+      (parsed.intent === 'FIND_ROUTE' || parsed.intent === 'ACCESSIBILITY_CHECK') &&
+      (planResult?.kind === 'multimodal_fallback' || /No accessible transit route matched/i.test(reply));
+    if (noRoute) {
+      const fromName =
+        parsed.originQuery || nearestStopName(cityPack.stops, userCoords) || cityPack.stops[0]?.name || '';
+      const toName = parsed.destinationQuery || '';
+      if (toName) {
+        const advice = adviseNoRoute({
+          pack: cityPack,
+          profiles: activeProfiles,
+          originName: fromName,
+          destinationName: toName,
+          fallbackModes: planResult?.fallbackModes?.length ? planResult.fallbackModes : cityPack.city.enabledModes.filter((m) => m === 'wav_ride' || m === 'assist_ride' || m === 'e_bajaj'),
+        });
+        const plain = describeNoRouteAdvice(advice);
+        lastAdviceRef.current = plain;
+        const spoken = await converseOnline({
+          message: text,
+          facts: plain,
+          history: chatHistory(),
+          context: tripContext(),
+        });
+        reply = `${!parsed.originQuery && fromName ? `Starting from ${fromName.split('(')[0].trim()}, the stop nearest you. ` : ''}${spoken ?? plain}`;
+        aiModelLabel = undefined;
+      }
     }
 
     const botMsg: ChatMessage = {
@@ -1254,6 +1421,7 @@ export function VoiceAssistantScreen({
             </View>
           );
         })}
+        {routineState === 'ASSESSING_FLEET' && !listening && <TypingBubble label="Looking into it…" />}
       </ScrollView>
 
       <View style={styles.composerArea}>
