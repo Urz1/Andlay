@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { uiString } from '@inclusive-mobility/shared';
 import {
   AppState,
   Image,
@@ -123,6 +124,7 @@ function MainShell() {
     requestVoiceDictation,
     detectMyLocation,
     selectGlobalCityByQuery,
+    language,
   } = useAccessibility();
 
   const requestVoiceRef = useRef<() => void>(() => {});
@@ -215,7 +217,7 @@ function MainShell() {
   const tabs: NavTabItem[] = [
     {
       key: 'voice',
-      label: 'Assistant',
+      label: uiString('nav.assistant', language),
       icon: 'chatbubble-ellipses-outline',
       activeIcon: 'chatbubble-ellipses',
       hint: 'Conversational transit assistant',
@@ -223,21 +225,21 @@ function MainShell() {
     },
     {
       key: 'routes',
-      label: 'Plan & Map',
+      label: uiString('nav.plan', language),
       icon: 'map-outline',
       activeIcon: 'map',
       hint: 'Interactive map, routes, and accessibility planner',
     },
     {
       key: 'onboard',
-      label: 'Live Trip',
+      label: uiString('nav.live', language),
       icon: 'navigate-outline',
       activeIcon: 'navigate',
       hint: 'Active trip and next-stop audio/haptic alerts',
     },
     {
       key: 'safety',
-      label: 'Safety',
+      label: uiString('nav.safety', language),
       icon: 'shield-checkmark-outline',
       activeIcon: 'shield-checkmark',
       hint: 'SOS, barrier reports, languages, and USSD',

@@ -30,6 +30,7 @@ import {
   parseVoiceInterrupt,
   planAccessibleTrip,
   TRANSIT_I18N,
+  uiString,
   type ApproachingBusNotice,
   type CognitiveActionCard,
   type LiveBusMarker,
@@ -298,6 +299,15 @@ export function VoiceAssistantScreen({
       },
     ]);
   }, [cityPack.city.id, cityPack.city.name]);
+
+  // Keep the greeting in the rider's language when they switch languages before chatting.
+  useEffect(() => {
+    setMessages((curr) =>
+      curr.length === 1 && curr[0].id.startsWith('welcome')
+        ? [{ ...curr[0], text: t.defaultWelcome }]
+        : curr,
+    );
+  }, [t.defaultWelcome]);
 
   const etaByRouteId = useMemo(
     () => new Map(etas.map((e) => [e.routeId, e])),
@@ -834,7 +844,7 @@ export function VoiceAssistantScreen({
             <Ionicons name={listening ? 'radio' : 'sparkles'} size={24} color="#0B1F3A" />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.heroTitle} accessibilityRole="header">Where to?</Text>
+            <Text style={styles.heroTitle} accessibilityRole="header">{uiString('assistant.title', language)}</Text>
             <Text style={styles.heroSub} numberOfLines={1}>
               {cityPack.city.name.split('(')[0].trim()}
               {listening ? ' · Listening' : routineState === 'SPEAKING_SUMMARY' ? ' · Speaking' : routineState === 'ASSESSING_FLEET' ? ' · Checking buses' : ''}
@@ -901,7 +911,7 @@ export function VoiceAssistantScreen({
             accessibilityHint="Speaks your current city, active stop, and next step"
           >
             <Ionicons name="locate" size={18} color="#0B1F3A" />
-            <Text style={styles.chipText}>Where am I?</Text>
+            <Text style={styles.chipText}>{uiString('assistant.whereAmI', language)}</Text>
           </Pressable>
           {cityQuickPrompts.slice(0, 4).map((q) => (
             <Pressable key={q} onPress={() => void handleAsk(q)} style={styles.chip} accessibilityRole="button" accessibilityLabel={q}>
@@ -1198,7 +1208,7 @@ export function VoiceAssistantScreen({
                 : 'Listening… tap to stop'
               : routineState === 'SPEAKING_SUMMARY' || routineState === 'ASSESSING_FLEET'
                 ? `${wakePhrase} is talking · tap to stop`
-                : `Talk to ${wakePhrase}`}
+                : uiString('assistant.talk', language).replace('Unity', wakePhrase)}
           </Text>
         </Pressable>
 

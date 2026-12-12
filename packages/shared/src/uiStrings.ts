@@ -24,7 +24,14 @@ export type UiKey =
   | 'account.delete'
   | 'account.cancel'
   | 'account.photoHint'
-  | 'account.wait';
+  | 'account.wait'
+  | 'nav.assistant'
+  | 'nav.plan'
+  | 'nav.live'
+  | 'nav.safety'
+  | 'assistant.title'
+  | 'assistant.whereAmI'
+  | 'assistant.talk';
 
 type Pack = Record<UiKey, string>;
 
@@ -48,6 +55,13 @@ const EN: Pack = {
   'account.cancel': 'Cancel',
   'account.photoHint': 'Tap the circle to add a photo (optional).',
   'account.wait': 'Please wait…',
+  'nav.assistant': "Assistant",
+  'nav.plan': "Plan & Map",
+  'nav.live': "Live Trip",
+  'nav.safety': "Safety",
+  'assistant.title': "Where to?",
+  'assistant.whereAmI': "Where am I?",
+  'assistant.talk': "Talk to Unity",
 };
 
 const PACKS: Partial<Record<SupportedLanguage, Partial<Pack>>> = {
@@ -72,6 +86,13 @@ const PACKS: Partial<Record<SupportedLanguage, Partial<Pack>>> = {
     'account.cancel': 'ተው',
     'account.photoHint': 'ፎቶ ለመጨመር ክበቡን ይንኩ (አማራጭ)።',
     'account.wait': 'እባክዎ ይጠብቁ…',
+    'nav.assistant': "ረዳት",
+    'nav.plan': "እቅድ እና ካርታ",
+    'nav.live': "ቀጥታ ጉዞ",
+    'nav.safety': "ደህንነት",
+    'assistant.title': "ወዴት?",
+    'assistant.whereAmI': "የት ነኝ?",
+    'assistant.talk': "ከ Unity ጋር ይነጋገሩ",
   },
   om: {
     'profile.title': 'Profaayilii kee',
@@ -93,6 +114,13 @@ const PACKS: Partial<Record<SupportedLanguage, Partial<Pack>>> = {
     'account.cancel': 'Dhiisi',
     'account.photoHint': 'Suuraa dabaluuf geengoo tuqi (filannoo).',
     'account.wait': 'Maaloo eegi…',
+    'nav.assistant': "Gargaaraa",
+    'nav.plan': "Karoora fi Kaartaa",
+    'nav.live': "Imala Kallattii",
+    'nav.safety': "Nageenya",
+    'assistant.title': "Eessa deemta?",
+    'assistant.whereAmI': "Ani eessa jira?",
+    'assistant.talk': "Unity waliin haasa'i",
   },
   ti: {
     'profile.title': 'ፕሮፋይልካ',
@@ -114,6 +142,13 @@ const PACKS: Partial<Record<SupportedLanguage, Partial<Pack>>> = {
     'account.cancel': 'ሰርዝ',
     'account.photoHint': 'ስእሊ ንምውሳኽ ነቲ ክቢ ሒዝ (ኣማራጺ)።',
     'account.wait': 'በጃኻ ጽናሕ…',
+    'nav.assistant': "ሓጋዚ",
+    'nav.plan': "መደብን ካርታን",
+    'nav.live': "ቀጥታ ጉዕዞ",
+    'nav.safety': "ድሕንነት",
+    'assistant.title': "ናበይ?",
+    'assistant.whereAmI': "ኣበይ ኣለኹ?",
+    'assistant.talk': "ምስ Unity ተዛረብ",
   },
   so: {
     'profile.title': 'Xogtaada',
@@ -135,6 +170,13 @@ const PACKS: Partial<Record<SupportedLanguage, Partial<Pack>>> = {
     'account.cancel': 'Jooji',
     'account.photoHint': 'Taabo goobada si aad sawir ugu darto (ikhtiyaari).',
     'account.wait': 'Fadlan sug…',
+    'nav.assistant': "Caawiye",
+    'nav.plan': "Qorshe & Khariidad",
+    'nav.live': "Safar Toos ah",
+    'nav.safety': "Badbaado",
+    'assistant.title': "Xaggee?",
+    'assistant.whereAmI': "Xaggee joogaa?",
+    'assistant.talk': "La hadal Unity",
   },
   sw: {
     'profile.title': 'Wasifu wako',
@@ -156,6 +198,13 @@ const PACKS: Partial<Record<SupportedLanguage, Partial<Pack>>> = {
     'account.cancel': 'Ghairi',
     'account.photoHint': 'Gusa duara kuongeza picha (hiari).',
     'account.wait': 'Tafadhali subiri…',
+    'nav.assistant': "Msaidizi",
+    'nav.plan': "Mpango na Ramani",
+    'nav.live': "Safari Moja kwa Moja",
+    'nav.safety': "Usalama",
+    'assistant.title': "Unaenda wapi?",
+    'assistant.whereAmI': "Niko wapi?",
+    'assistant.talk': "Zungumza na Unity",
   },
   ar: {
     'profile.title': 'ملفك الشخصي',
@@ -177,6 +226,13 @@ const PACKS: Partial<Record<SupportedLanguage, Partial<Pack>>> = {
     'account.cancel': 'إلغاء',
     'account.photoHint': 'اضغط على الدائرة لإضافة صورة (اختياري).',
     'account.wait': 'يرجى الانتظار…',
+    'nav.assistant': "المساعد",
+    'nav.plan': "الخطة والخريطة",
+    'nav.live': "الرحلة المباشرة",
+    'nav.safety': "الأمان",
+    'assistant.title': "إلى أين؟",
+    'assistant.whereAmI': "أين أنا؟",
+    'assistant.talk': "تحدث إلى Unity",
   },
   fr: {
     'profile.title': 'Votre profil',
@@ -198,6 +254,13 @@ const PACKS: Partial<Record<SupportedLanguage, Partial<Pack>>> = {
     'account.cancel': 'Annuler',
     'account.photoHint': 'Touchez le cercle pour ajouter une photo (facultatif).',
     'account.wait': 'Veuillez patienter…',
+    'nav.assistant': "Assistant",
+    'nav.plan': "Plan et carte",
+    'nav.live': "Trajet en direct",
+    'nav.safety': "Sécurité",
+    'assistant.title': "Où allez-vous ?",
+    'assistant.whereAmI': "Où suis-je ?",
+    'assistant.talk': "Parler à Unity",
   },
   es: {
     'profile.title': 'Tu perfil',
@@ -219,6 +282,13 @@ const PACKS: Partial<Record<SupportedLanguage, Partial<Pack>>> = {
     'account.cancel': 'Cancelar',
     'account.photoHint': 'Toca el círculo para añadir una foto (opcional).',
     'account.wait': 'Espera un momento…',
+    'nav.assistant': "Asistente",
+    'nav.plan': "Plan y mapa",
+    'nav.live': "Viaje en vivo",
+    'nav.safety': "Seguridad",
+    'assistant.title': "¿A dónde vas?",
+    'assistant.whereAmI': "¿Dónde estoy?",
+    'assistant.talk': "Hablar con Unity",
   },
   pt: {
     'profile.title': 'Seu perfil',
@@ -240,6 +310,13 @@ const PACKS: Partial<Record<SupportedLanguage, Partial<Pack>>> = {
     'account.cancel': 'Cancelar',
     'account.photoHint': 'Toque no círculo para adicionar uma foto (opcional).',
     'account.wait': 'Aguarde…',
+    'nav.assistant': "Assistente",
+    'nav.plan': "Plano e mapa",
+    'nav.live': "Viagem ao vivo",
+    'nav.safety': "Segurança",
+    'assistant.title': "Para onde?",
+    'assistant.whereAmI': "Onde estou?",
+    'assistant.talk': "Falar com Unity",
   },
   hi: {
     'profile.title': 'आपकी प्रोफ़ाइल',
@@ -261,6 +338,13 @@ const PACKS: Partial<Record<SupportedLanguage, Partial<Pack>>> = {
     'account.cancel': 'रद्द करें',
     'account.photoHint': 'फ़ोटो जोड़ने के लिए गोले को छुएँ (वैकल्पिक)।',
     'account.wait': 'कृपया प्रतीक्षा करें…',
+    'nav.assistant': "सहायक",
+    'nav.plan': "योजना और नक्शा",
+    'nav.live': "लाइव यात्रा",
+    'nav.safety': "सुरक्षा",
+    'assistant.title': "कहाँ जाना है?",
+    'assistant.whereAmI': "मैं कहाँ हूँ?",
+    'assistant.talk': "Unity से बात करें",
   },
 };
 
