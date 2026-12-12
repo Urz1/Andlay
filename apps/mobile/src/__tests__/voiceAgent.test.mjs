@@ -78,3 +78,15 @@ test('handles "from X to Y" and passes both on', async () => {
   assert.ok(f.said.some((x) => x.includes('Megenagna, from Kality')));
   assert.deepEqual(asks, ['I want to go from Kality to Megenagna']);
 });
+
+test('files a barrier report and switches language by itself', async () => {
+  const f = fake([['there is a broken ramp at the stop'], ['switch to Amharic'], ['stop']]);
+  const reports = [];
+  const langs = [];
+  f.deps.reportBarrier = async (d) => { reports.push(d); return 'Reported.'; };
+  f.deps.switchLanguage = async (s) => { langs.push(s); return 'Okay, Amharic.'; };
+  await runVoiceConversation(f.deps);
+  assert.equal(reports.length, 1);
+  assert.deepEqual(langs, ['Amharic']);
+  assert.ok(f.said.includes('Reported.'));
+});

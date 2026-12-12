@@ -1,5 +1,6 @@
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 import { buildSpeechVocabulary, correctTranscript } from '../services/speechCorrection';
+import { LanguagePickerCard } from '../components/LanguagePickerCard';
 import { runVoiceConversation } from '../services/voiceAgent';
 import { listenOnce, speakAndWait, stopSpeaking } from '../services/nativeSpeech';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -35,6 +36,7 @@ import {
   type CognitiveActionCard,
   type LiveBusMarker,
   type PlannedTrip,
+  SUPPORTED_LANGUAGES,
 } from '@inclusive-mobility/shared';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { JourneyMapCard } from '../components/JourneyMapCard';
@@ -122,6 +124,7 @@ export function VoiceAssistantScreen({
     t,
     language,
     setLanguage,
+    addHazard,
     setSelectedStopId,
     setIsDictating,
     pendingVoiceCommand,
@@ -770,6 +773,30 @@ export function VoiceAssistantScreen({
             ? `Done. I told the driver you are waiting at ${near.name}. I'll let you know when they confirm.`
             : "I couldn't reach the driver. Please show your boarding card at the door.";
         },
+        reportBarrier: async (description) => {
+          const stop = (() => {
+            const here = userCoords;
+            const stops = cityPack.stops.filter((st) => st.lat !== null && st.lon !== null);
+            if (!here || stops.length === 0) return cityPack.stops[0];
+            return stops
+              .map((st) => ({ st, d: (st.lat! - here.lat) ** 2 + (st.lon! - here.lon) ** 2 }))
+              .sort((a, b) => a.d - b.d)[0].st;
+          })();
+          await addHazard({
+            cityId: cityPack.city.id,
+            stopId: stop?.id,
+            category: 'blocked_sidewalk',
+            description,
+          });
+          return `Thank you. I reported that near ${stop?.name ?? 'you'} so other riders and the city can see it.`;
+        },
+        switchLanguage: async (spoken) => {
+          const q = spoken.trim().toLowerCase();
+          const hit = SUPPORTED_LANGUAGES.find((l) => l.name.toLowerCase() === q || l.nativeName.toLowerCase() === q);
+          if (!hit) return null;
+          setLanguage(hit.code as typeof language);
+          return `Okay. I will use ${hit.name} from now on.`;
+        },
         cancelled: () => !talking.current,
         onState: (st) => {
           setListening(st === 'listening');
@@ -863,46 +890,9 @@ export function VoiceAssistantScreen({
             </Text>
           </Pressable>
         </View>
-        {showOptions && (
-        <ScrollView
-          horizontal
-          style={{ alignSelf: 'stretch', marginHorizontal: -16 }}
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.langQuickStrip}
-        >
-          {(() => {
-            const quick = getCityQuickLanguages(cityPack.city);
-            const list = quick.some((l) => l.code === language)
-              ? quick
-              : [...quick, getLanguageMeta(language)];
-            return list;
-          })().map((langItem) => {
-            const active = langItem.code === language;
-            return (
-              <Pressable
-                key={langItem.code}
-                style={[styles.langChip, active && styles.langChipActive]}
-                onPress={() => setLanguage(langItem.code as typeof language)}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: active }}
-                accessibilityLabel={`Voice language ${langItem.name}`}
-                accessibilityHint={`Switches voice assistant and audio output to ${langItem.name}`}
-              >
-                <Text style={active ? styles.langChipTextActive : styles.langChipText}>
-                  {langItem.nativeName}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-        )}
+        {showOptions && <LanguagePickerCard compact />}
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ marginHorizontal: -16 }}
-          contentContainerStyle={styles.chipRow}
-        >
+        <View style={styles.chipWrap}>
           <Pressable
             onPress={() => void handleAsk('Where am I?')}
             style={styles.chip}
@@ -913,7 +903,7 @@ export function VoiceAssistantScreen({
             <Ionicons name="locate" size={18} color="#0B1F3A" />
             <Text style={styles.chipText}>{uiString('assistant.whereAmI', language)}</Text>
           </Pressable>
-          {cityQuickPrompts.slice(0, 4).map((q) => (
+          {cityQuickPrompts.slice(0, 3).map((q) => (
             <Pressable key={q} onPress={() => void handleAsk(q)} style={styles.chip} accessibilityRole="button" accessibilityLabel={q}>
               <Ionicons name="chatbubble-ellipses-outline" size={18} color="#0B1F3A" />
               <Text style={styles.chipText} numberOfLines={1}>{q}</Text>
@@ -940,7 +930,7 @@ export function VoiceAssistantScreen({
               <Text style={styles.chipText}>{rehearsingTrip ? 'Close Rehearsal' : 'Rehearse My Trip'}</Text>
             </Pressable>
           )}
-        </ScrollView>
+        </View>
         {shareBeaconStatus && (
           <Text style={{ fontSize: 14, fontWeight: '700', color: '#0B1F3A' }} selectable>
             {shareBeaconStatus}
@@ -1247,9 +1237,9 @@ const styles = StyleSheet.create({
   unityAvatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   heroTitle: { fontSize: 30, fontWeight: '800', color: '#0B1F3A', letterSpacing: -0.8 },
   heroSub: { fontSize: 15, color: '#0B1F3A', fontWeight: '600' },
-  chipRow: { paddingHorizontal: 16, gap: 8 },
-  chip: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 999, backgroundColor: '#FFFFFF' },
-  chipText: { fontSize: 15, fontWeight: '700', color: '#0B1F3A', maxWidth: 200 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignSelf: 'stretch' },
+  chip: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 999, backgroundColor: '#FFFFFF', maxWidth: '100%', flexShrink: 1 },
+  chipText: { fontSize: 15, fontWeight: '700', color: '#0B1F3A', flexShrink: 1 },
   bubbleWrap: { maxWidth: '92%', gap: 8 },
   bubbleWrapUser: { alignSelf: 'flex-end' },
   bubbleWrapBot: { alignSelf: 'flex-start', width: '100%' },

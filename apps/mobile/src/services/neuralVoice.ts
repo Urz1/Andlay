@@ -62,7 +62,7 @@ export async function neuralSpeak(text: string): Promise<boolean> {
     });
     return true;
   } catch {
-    down = Date.now() + 60000;
+    down = Date.now() + 15000;
     return false;
   }
 }

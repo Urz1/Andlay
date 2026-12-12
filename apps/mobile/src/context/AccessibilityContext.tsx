@@ -9,6 +9,7 @@ import React, {
 import { AppState } from 'react-native';
 import * as Location from 'expo-location';
 import { ensureLocationPermission } from '../services/permissions';
+import { setUiLanguage } from '../i18n/runtime';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getAccessibilityRoutineConfig,
@@ -87,7 +88,20 @@ const AccessibilityContext = createContext<AccessibilityContextValue | null>(nul
 
 export function AccessibilityProvider({ children }: { children: React.ReactNode }) {
   const [profiles, setProfiles] = useState<AccessibilityProfile[]>(['voice_first']);
-  const [language, setLanguage] = useState<SupportedLanguage>('en');
+  const [language, setLanguageRaw] = useState<SupportedLanguage>('en');
+  const setLanguage = useCallback((lang: SupportedLanguage) => {
+    setLanguageRaw(lang);
+    void setUiLanguage(lang);
+    void AsyncStorage.setItem('@im_language_v1', lang);
+  }, []);
+  useEffect(() => {
+    void AsyncStorage.getItem('@im_language_v1').then((v) => {
+      if (v && v !== 'en') {
+        setLanguageRaw(v as SupportedLanguage);
+        void setUiLanguage(v);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     void AsyncStorage.getItem('@im_accessibility_profiles_v1').then((raw) => {

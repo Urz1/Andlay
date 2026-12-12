@@ -13,6 +13,10 @@ export interface VoiceAgentDeps {
   startTrip?(): Promise<void> | void;
   /** Sends a boarding request to the driver; returns a sentence to say back. */
   notifyDriver?(): Promise<string>;
+  /** Files a barrier report from what the rider said; returns a sentence to say back. */
+  reportBarrier?(description: string): Promise<string>;
+  /** Switches the app language when the rider asks; returns a sentence to say back, or null if unknown. */
+  switchLanguage?(spoken: string): Promise<string | null>;
   vocabulary: string[];
   agentName: string;
   onState?(state: VoiceAgentState): void;
@@ -85,6 +89,9 @@ export function suggestStops(text: string, vocabulary: string[], max = 2): strin
 const REPEAT = /\b(again|repeat|say that again|pardon|what)\b/i;
 const NOTIFY = /\b(notify|tell|alert|let)\b.*\bdriver\b|\bwheelchair\b.*\b(board|driver)\b/i;
 
+const BARRIER = /\b(report|there'?s|there is|i see|i found)\b.*\b(blocked|broken|barrier|obstacle|hazard|no ramp|elevator|lift|stairs|construction|pothole)\b/i;
+const SWITCH_LANG = /\b(?:speak|talk|switch|change|use|answer)\b.*?\b(?:to|in)\s+([a-z]+(?: [a-z]+)?)\s*$/i;
+
 export async function runVoiceConversation(deps: VoiceAgentDeps): Promise<void> {
   let n = 0;
   const pick = (...opts: string[]) => opts[n++ % opts.length];
@@ -115,6 +122,25 @@ export async function runVoiceConversation(deps: VoiceAgentDeps): Promise<void> 
       continue;
     }
     silent = 0;
+    // Barrier reports often say "stop" ("blocked at the stop"), so they are checked first.
+    if (deps.switchLanguage) {
+      const m = heard.map((h) => h.match(SWITCH_LANG)).find(Boolean);
+      if (m) {
+        const reply = await deps.switchLanguage(m[1]);
+        if (reply) {
+          await say(reply);
+          continue;
+        }
+      }
+    }
+    if (deps.reportBarrier) {
+      const said = heard.find((h) => BARRIER.test(h));
+      if (said) {
+        await say(await deps.reportBarrier(said));
+        continue;
+      }
+    }
+
     if (heard.some(isStop)) {
       await bye();
       break;

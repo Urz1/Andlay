@@ -12,6 +12,9 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
+import { LanguagePickerCard } from '../components/LanguagePickerCard';
+import { translate } from '../i18n/runtime';
+import { SUPPORTED_LANGUAGES } from '@inclusive-mobility/shared';
 import { speakAndWait } from '../services/nativeSpeech';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -49,7 +52,8 @@ const RIDER_NEED_LABEL: Record<string, string> = {
 };
 
 export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
-  const { cityPack, setCityId } = useAccessibility();
+  const { cityPack, setCityId, language } = useAccessibility();
+  const speechLocale = SUPPORTED_LANGUAGES.find((l) => l.code === language)?.ttsLocale ?? 'en-US';
   const [driverIdInput, setDriverIdInput] = useState(initialDriverId);
   const [pinInput, setPinInput] = useState('');
   const [showPin, setShowPin] = useState(false);
@@ -289,7 +293,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
     }
     try {
       const rec = new SR();
-      rec.lang = 'en-US';
+      rec.lang = speechLocale;
       rec.interimResults = false;
       rec.maxAlternatives = 1;
       setVoiceActive(true);
@@ -580,7 +584,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
     if (pendingCount > pendingSeen.current) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined);
       const next = boardingRequests.find((r) => r.status !== 'acknowledged');
-      void speakAndWait(`Rider needs a ramp${next ? ` at ${next.stopName}` : ''}.`, 'en-US');
+      void speakAndWait(`${translate('Rider needs a ramp')}${next ? ` — ${next.stopName}` : ''}.`, speechLocale);
     }
     pendingSeen.current = pendingCount;
   }, [pendingCount]);
@@ -1069,6 +1073,7 @@ export function DriverScreen({ initialDriverId = '' }: DriverScreenProps) {
       )}
       {tab === 'profile' && (
       <>
+          <LanguagePickerCard />
           <View style={styles.card}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACE.md }}>
               <Pressable

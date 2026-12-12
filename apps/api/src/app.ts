@@ -1,3 +1,4 @@
+import { translateStrings } from './i18nTranslate.js';
 import { createVoiceProviderStore, synthesize } from './voiceProvider.js';
 import crypto from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
@@ -498,6 +499,25 @@ export function createAppServer(options: AppServerOptions = {}) {
       }
       res.writeHead(200, { 'Content-Type': audio.contentType, 'Access-Control-Allow-Origin': '*' });
       res.end(audio.body);
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/v1/i18n/translate') {
+      const body = (await readJsonBody(req)) as { language?: unknown; strings?: unknown };
+      const language = typeof body.language === 'string' ? body.language : '';
+      const strings = Array.isArray(body.strings)
+        ? body.strings.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 200).slice(0, 40)
+        : [];
+      if (!language || strings.length === 0) {
+        sendJson(res, 400, { error: 'language and strings are required' });
+        return;
+      }
+      const translations = await translateStrings(language, strings);
+      if (!translations) {
+        sendJson(res, 404, { error: 'Unsupported language' });
+        return;
+      }
+      sendJson(res, 200, { language, machineTranslated: true, translations });
       return;
     }
 

@@ -4,7 +4,7 @@ import { AccessibilityInfo } from 'react-native';
 import type { AccessibilityProfile } from '@inclusive-mobility/shared';
 import { AudioFocusBridge } from '../native/AudioFocusBridge';
 import { cancelAllSpeech, isRecentDuplicate, runSpeech } from './speechLock';
-import { stopNeuralSpeech } from './neuralVoice';
+import { neuralSpeak, stopNeuralSpeech } from './neuralVoice';
 import {
   scheduleSpeechItem,
   shouldSuppressTts,
@@ -57,7 +57,8 @@ function speakQueuedItem(item: QueuedSpeechItem): void {
           finishAndDrain();
           resolve();
         }, 60_000);
-        Speech.speak(item.message, {
+        // Same natural voice as the Assistant. The phone's own voice is only the fallback.
+        const speakWithPhoneVoice = () => Speech.speak(item.message, {
           language: item.language,
           rate: 0.95,
           onDone: () => {
@@ -81,6 +82,19 @@ function speakQueuedItem(item: QueuedSpeechItem): void {
             resolve();
           },
         });
+        if (item.language.toLowerCase().startsWith('en')) {
+          void neuralSpeak(item.message).then((played) => {
+            if (played) {
+              clearTimeout(guard);
+              finishAndDrain();
+              resolve();
+            } else {
+              speakWithPhoneVoice();
+            }
+          });
+        } else {
+          speakWithPhoneVoice();
+        }
       }),
   );
 }
