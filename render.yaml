@@ -1,0 +1,22 @@
+# Render Blueprint for the API. Database is the existing Neon Postgres (DB_URL).
+services:
+  - type: web
+    name: andlay-api
+    runtime: node
+    plan: starter            # free plans sleep; a demo needs it awake
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @inclusive-mobility/api... build
+    startCommand: node apps/api/dist/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: IM_ADMIN_STRICT_JWT
+        value: "1"
+      - key: IM_ADMIN_JWT_SECRET
+        generateValue: true
+      - key: IM_SECRETS_KEY
+        generateValue: true
+      - key: DB_URL
+        sync: false          # paste the Neon connection string in the Render dashboard

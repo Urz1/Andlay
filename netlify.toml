@@ -1,0 +1,7 @@
+# Netlify: set API_URL (the Render API address) in Site settings > Environment variables.
+[build]
+  command = "corepack enable && pnpm install --frozen-lockfile && pnpm build && node scripts/build-site.mjs"
+  publish = "site"
+
+[build.environment]
+  NODE_VERSION = "22"
