@@ -1,3 +1,4 @@
+import { warmInterpreter } from './interpret.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createAppServer } from './app.js';
@@ -32,6 +33,7 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) {
 
 server.listen(PORT, () => {
   console.log(`Andlay API listening on http://localhost:${PORT}`);
+  warmInterpreter();
 });
 
 // Keep the language model loaded. A cold load takes about 12 s on CPU, which is longer than a rider

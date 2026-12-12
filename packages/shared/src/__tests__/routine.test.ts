@@ -306,3 +306,10 @@ test('sanitizeAgentOutputForProfile strips markdown/emojis and enforces per-prof
   const ussd = sanitizeAgentOutputForProfile({ response: baseResponse, profile: 'simplified' });
   assert.ok(ussd.spokenSummary.length <= AGENT_PROFILE_MAX_CHARS.simplified);
 });
+
+test('"help" inside a longer request is not a where-am-I interrupt', async () => {
+  const { parseVoiceInterrupt } = await import('../routine.js');
+  assert.equal(parseVoiceInterrupt('can someone help me get on'), null);
+  assert.equal(parseVoiceInterrupt('help')?.type, 'where_am_i');
+  assert.equal(parseVoiceInterrupt('where am I?')?.type, 'where_am_i');
+});

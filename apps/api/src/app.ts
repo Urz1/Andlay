@@ -1,3 +1,4 @@
+import { interpretRequest, warmInterpreter } from './interpret.js';
 import { translateStrings } from './i18nTranslate.js';
 import { createVoiceProviderStore, synthesize } from './voiceProvider.js';
 import crypto from 'node:crypto';
@@ -502,11 +503,28 @@ export function createAppServer(options: AppServerOptions = {}) {
       return;
     }
 
+    if (req.method === 'POST' && path === '/v1/assistant/interpret') {
+      const body = (await readJsonBody(req)) as { cityId?: string; message?: string; hasPlan?: boolean };
+      const message = typeof body.message === 'string' ? body.message.trim() : '';
+      const pack = body.cityId ? getCityPack(state, body.cityId) : undefined;
+      if (!message || !pack) {
+        sendJson(res, 400, { error: 'cityId and message are required' });
+        return;
+      }
+      const interpretation = await interpretRequest({
+        message: sanitizeAgentInput(message).sanitizedText,
+        stops: pack.stops.map((st) => st.name.split('(')[0].trim()),
+        hasPlan: body.hasPlan === true,
+      });
+      sendJson(res, interpretation ? 200 : 503, interpretation ?? { error: 'interpreter unavailable' });
+      return;
+    }
+
     if (req.method === 'POST' && path === '/v1/i18n/translate') {
       const body = (await readJsonBody(req)) as { language?: unknown; strings?: unknown };
       const language = typeof body.language === 'string' ? body.language : '';
       const strings = Array.isArray(body.strings)
-        ? body.strings.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 200).slice(0, 40)
+        ? body.strings.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 300).slice(0, 40)
         : [];
       if (!language || strings.length === 0) {
         sendJson(res, 400, { error: 'language and strings are required' });

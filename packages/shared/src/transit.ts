@@ -81,6 +81,14 @@ export function parseTransitIntent(
   ]);
 
   if (
+    /\b(tell|send|show|text|message|let)\b.*\b(sister|brother|mother|mum|mom|dad|father|family|friend|wife|husband|son|daughter)\b/.test(
+      normalized,
+    )
+  ) {
+    return { intent: 'SOS_SHARE', requireStepFree, rawText: input };
+  }
+
+  if (
     hasAny(normalized, [
       'sos',
       'emergency',
@@ -201,7 +209,11 @@ export function parseTransitIntent(
   // Match "from X to Y" across English, Amharic, Tigrinya, Afaan Oromo, and Somali
   const normalizeStopToken = (raw?: string): string | undefined => {
     if (!raw) return undefined;
-    const trimmed = raw.trim().replace(/[?.,!]+$/, '');
+    const trimmed = raw
+      .trim()
+      .replace(/[?.,!]+$/, '')
+      .replace(/\s+(please|thanks|thank you|now|today|quickly|right now)$/i, '')
+      .trim();
     return stopAliases?.[trimmed] ?? trimmed;
   };
 

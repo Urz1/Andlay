@@ -465,7 +465,8 @@ export function parseVoiceInterrupt(utterance: string): VoiceInterruptAction | n
   if (/\b(cancel|stop trip|end trip|abort)\b/.test(q)) {
     return { type: 'cancel_trip' };
   }
-  if (/\b(where am i|help|lost)\b/.test(q)) {
+  // "help" alone means "where am I"; inside a longer request ("help me get on") it is not an interrupt.
+  if (/\bwhere am i\b/.test(q) || (/\b(help|lost)\b/.test(q) && q.split(/\s+/).length <= 3)) {
     return { type: 'where_am_i' };
   }
   return null;

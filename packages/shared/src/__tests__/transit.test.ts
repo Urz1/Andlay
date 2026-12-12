@@ -882,3 +882,8 @@ test('spoken tasks map to the intent that acts on them', () => {
     if (dest) assert.equal(r.destinationQuery, dest, text);
   }
 });
+
+test('polite endings are not part of the place name', () => {
+  assert.equal(parseTransitIntent('my aunt needs to get to Bole please').destinationQuery, 'bole');
+  assert.equal(parseTransitIntent('take me to Megenagna now').destinationQuery, 'megenagna');
+});

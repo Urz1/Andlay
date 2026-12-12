@@ -1002,3 +1002,48 @@ export async function signOutRider(): Promise<void> {
   riderSessionToken = null;
   await writeJson(RIDER_SESSION_KEY, null);
 }
+
+export interface InterpretedRequest {
+  action:
+    | 'plan_trip'
+    | 'start_alerts'
+    | 'request_ramp'
+    | 'report_barrier'
+    | 'share_trip'
+    | 'switch_language'
+    | 'cancel_trip'
+    | 'where_am_i'
+    | 'next_bus'
+    | 'chat';
+  destination?: string;
+  origin?: string;
+  language?: string;
+  description?: string;
+  say?: string;
+}
+
+/** Asks the language model what the rider meant when the rule-based parser did not understand. */
+export async function interpretRequestOnline(params: {
+  cityId: string;
+  message: string;
+  hasPlan: boolean;
+  timeoutMs?: number;
+}): Promise<InterpretedRequest | null> {
+  const { timeoutMs, ...body } = params;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs ?? 20_000);
+  try {
+    const res = await fetch(`${API_BASE_URL}/v1/assistant/interpret`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify(body),
+    });
+    if (res.ok) return (await res.json()) as InterpretedRequest;
+  } catch {
+    // Offline or slow: the caller falls back to the plain help message.
+  } finally {
+    clearTimeout(timer);
+  }
+  return null;
+}

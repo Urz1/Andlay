@@ -53,7 +53,7 @@ export function currentUiLanguage(): string {
 
 function translatable(s: string): boolean {
   const t = s.trim();
-  if (t.length < 2 || t.length > 140) return false;
+  if (t.length < 2 || t.length > 300) return false;
   if (!/[A-Za-z]/.test(t)) return false;
   if (/\d/.test(t)) return false; // dynamic values (distances, times, ids)
   if (/^[A-Z0-9_-]+$/.test(t) && t.length < 6) return false; // codes

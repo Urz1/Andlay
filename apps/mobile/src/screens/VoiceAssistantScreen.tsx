@@ -1,5 +1,6 @@
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 import { buildSpeechVocabulary, correctTranscript } from '../services/speechCorrection';
+import { interpretRequestOnline, type InterpretedRequest } from '../services/TransitApiClient';
 import { LanguagePickerCard } from '../components/LanguagePickerCard';
 import { runVoiceConversation } from '../services/voiceAgent';
 import { listenOnce, speakAndWait, stopSpeaking } from '../services/nativeSpeech';
@@ -161,9 +162,7 @@ export function VoiceAssistantScreen({
       hour: '2-digit',
       minute: '2-digit',
     });
-    setShareBeaconStatus(
-      `Caregiver live beacon active until ${expTime} (zero PII): ${beacon.shareUrl}`,
-    );
+    setShareBeaconStatus(`Caregiver link active until ${expTime}`);
     try {
       await Share.share({
         message: `Live trip status (${cityPack.city.name}${routeCode ? `, Route ${routeCode}` : ''}) at ${currentStopName}. Read-only link (expires ${expTime}): ${beacon.shareUrl}`,
@@ -341,7 +340,47 @@ export function VoiceAssistantScreen({
     });
   }, [t.quickPrompts, cityPack]);
 
-  const handleAsk = async (rawInput: string, silent = false): Promise<string> => {
+  // One path for "tell the driver I need the ramp", typed or spoken.
+  const requestRampFromDriver = async (): Promise<string> => {
+    const lang = t.ttsLocale;
+    const here = userCoords;
+    const stops = cityPack.stops.filter((st) => st.lat !== null && st.lon !== null);
+    if (!here || stops.length === 0) return "I can't tell where you are yet. Please turn on location and try again.";
+    const near = stops
+      .map((st) => ({ st, d: (st.lat! - here.lat) ** 2 + (st.lon! - here.lon) ** 2 }))
+      .sort((a, b) => a.d - b.d)[0].st;
+    const live = await fetchLiveDrivers(cityPack.city.id, here);
+    const bus = live.find((b) => b.accessibility?.wheelchairRamp) ?? live[0];
+    const req = await sendDriverBoardingRequest({
+      cityId: cityPack.city.id,
+      driverId: bus?.driverId,
+      routeId: bus?.routeId,
+      stopId: near.id,
+      stopName: near.name,
+      profiles,
+      note: 'Wheelchair ramp / boarding assistance requested',
+    });
+    if (req) {
+      let tries = 0;
+      const timer = setInterval(() => {
+        tries += 1;
+        void fetchBoardingRequestStatus(req.id).then((latest) => {
+          if (latest?.status === 'acknowledged') {
+            clearInterval(timer);
+            const msg = 'Good news. The driver confirmed. They will stop and put the ramp down for you.';
+            setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: msg }]);
+            void speakAndWait(msg, lang);
+          }
+        });
+        if (tries >= 40) clearInterval(timer);
+      }, 4000);
+    }
+    return req
+      ? `Done. I told the driver you are waiting at ${near.name.split('(')[0].trim()}. I will let you know when they confirm.`
+      : "I couldn't reach the driver. Please show your boarding card at the door.";
+  };
+
+  const handleAsk = async (rawInput: string, silent = false, rewritten = false): Promise<string> => {
     const text = rawInput.trim();
     if (!text) return '';
 
@@ -354,7 +393,7 @@ export function VoiceAssistantScreen({
     const heardByVoice = voiceInputRef.current;
     voiceInputRef.current = false;
     // Show what was heard at once; the reply follows.
-    setMessages((prev) => [...prev, userMsg]);
+    if (!rewritten) setMessages((prev) => [...prev, userMsg]);
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 40);
     setRoutineState('ASSESSING_FLEET');
 
@@ -401,6 +440,36 @@ export function VoiceAssistantScreen({
       return intReply;
     }
 
+    // Instructions that act at once (typed or spoken): ramp request, language, fares.
+    const lowerText = text.toLowerCase();
+    const langAsk = lowerText.match(/\b(?:speak|talk|switch|change|use|answer)\b.*?\b(?:to|in)\s+([a-z]+(?: [a-z]+)?)\s*$/);
+    const langHit = langAsk
+      ? SUPPORTED_LANGUAGES.find(
+          (l) => l.name.toLowerCase() === langAsk[1].trim() || l.nativeName.toLowerCase() === langAsk[1].trim(),
+        )
+      : undefined;
+    let actionReply: string | null = null;
+    if (/\b(notify|tell|alert|call|signal|warn)\b.*\bdriver\b|\bneed (a |the )?ramp\b|\bhelp me (board|get on)\b|\b(wheelchair|ramp)\b.*\b(not fit|won'?t fit|stuck|get on|board)\b/.test(lowerText)) {
+      actionReply = await requestRampFromDriver();
+    } else if (langHit) {
+      setLanguage(langHit.code as typeof language);
+      actionReply = `Okay. I will use ${langHit.name} from now on.`;
+    } else if (/\b(fare|how much|price|cost)\b/.test(lowerText)) {
+      actionReply =
+        'I do not have a verified fare for that trip yet, and I will not guess. Please ask the driver or conductor before you board.';
+    }
+    if (actionReply) {
+      const aRes = silent
+        ? { fallbackNotice: undefined }
+        : await announceMultimodal({ message: actionReply, profiles, language: t.ttsLocale, haptic: 'arrival' });
+      setMessages((prev) => [
+        ...prev,
+        { id: `a-${Date.now()}`, role: 'assistant', text: actionReply!, fallbackNotice: aRes.fallbackNotice },
+      ]);
+      setRoutineState('IDLE');
+      return actionReply;
+    }
+
     const detected = detectSpokenLanguage(text, language);
     const effectiveLang =
       detected.confidence !== 'low' ? detected.language : language;
@@ -411,6 +480,46 @@ export function VoiceAssistantScreen({
     const langMeta = getLanguageMeta(effectiveLang);
 
     const parsed = parseTransitIntent(text, cityPack.city.stopAliases);
+
+    // Free speech the rules did not catch: the language model picks the action, the phone runs it.
+    if (parsed.intent === 'UNKNOWN' && !rewritten) {
+      const it = await interpretRequestOnline({
+        cityId: cityPack.city.id,
+        message: text,
+        hasPlan: Boolean(trackedPlan),
+      });
+      if (it) {
+        const canonical: Partial<Record<InterpretedRequest['action'], string | undefined>> = {
+          plan_trip: it.destination
+            ? it.origin
+              ? `I want to go from ${it.origin} to ${it.destination}`
+              : `I want to go to ${it.destination}`
+            : undefined,
+          start_alerts: 'notify me when we get close',
+          request_ramp: 'tell the driver I need the ramp',
+          report_barrier: `report ${it.description ?? text}`,
+          share_trip: 'share my trip',
+          switch_language: it.language ? `switch to ${it.language}` : undefined,
+          cancel_trip: 'cancel the trip',
+          where_am_i: 'where am i',
+          next_bus: 'when is the next bus',
+        };
+        const next = canonical[it.action];
+        if (next) return handleAsk(next, silent, true);
+        const say =
+          it.say && it.action === 'chat'
+            ? it.say
+            : it.action === 'plan_trip'
+              ? 'Where would you like to go? Say the name of the place.'
+              : null;
+        if (say) {
+          if (!silent) await announceMultimodal({ message: say, profiles, language: t.ttsLocale, haptic: 'arrival' });
+          setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: say }]);
+          setRoutineState('IDLE');
+          return say;
+        }
+      }
+    }
     const activeProfiles =
       parsed.requireStepFree && !profiles.includes('step_free')
         ? [...profiles, 'step_free' as const]
@@ -497,13 +606,30 @@ export function VoiceAssistantScreen({
       // No origin spoken: start from the stop nearest the rider's GPS.
       const gpsOrigin = parsed.originQuery ? undefined : nearestStopName(cityPack.stops, userCoords);
       const originForPlan = parsed.originQuery || gpsOrigin;
-      const plan = planAccessibleTrip({
+      let plan = planAccessibleTrip({
         pack: cityPack,
         profiles: activeProfiles,
         originQuery: originForPlan,
         destinationQuery: parsed.destinationQuery,
         preference,
       });
+      // "Kality hospital" is not a stop name: retry without the place-type word.
+      if (plan.stops.length === 0 && parsed.destinationQuery) {
+        const trimmedDest = parsed.destinationQuery
+          .replace(/\b(hospital|clinic|station|terminal|market|school|university|church|mosque|mall|airport|stop|bus|square)\b/gi, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (trimmedDest && trimmedDest !== parsed.destinationQuery) {
+          plan = planAccessibleTrip({
+            pack: cityPack,
+            profiles: activeProfiles,
+            originQuery: originForPlan,
+            destinationQuery: trimmedDest,
+            preference,
+          });
+          if (plan.stops.length > 0) (parsed as { destinationQuery?: string }).destinationQuery = trimmedDest;
+        }
+      }
       planResult = plan;
       const planDest = plan.stops[plan.stops.length - 1];
       if (planDest) setSelectedStopId(planDest.id);
@@ -619,7 +745,8 @@ export function VoiceAssistantScreen({
       await handleShareLiveTrip();
       reply = 'I made a read-only live trip link and opened sharing. Choose who should get it.';
     } else {
-      reply = 'I could not find that. Say or type a place, like “Megenagna”.';
+      reply =
+        'I can plan a trip (say a place, like “Megenagna”), start alerts, tell the driver you need the ramp, report a barrier, share your trip, or change language. What would you like?';
     }
     }
 
@@ -765,41 +892,7 @@ export function VoiceAssistantScreen({
         listen: () => listenOnce(lang, vocabulary, setQuery),
         ask: (text) => handleAskRef.current(text, true),
         startTrip: () => onNavigateToOnboard(),
-        notifyDriver: async () => {
-          const here = userCoords;
-          const stops = cityPack.stops.filter((st) => st.lat !== null && st.lon !== null);
-          if (!here || stops.length === 0) return "I can't tell where you are yet. Please turn on location and try again.";
-          const near = stops
-            .map((st) => ({ st, d: (st.lat! - here.lat) ** 2 + (st.lon! - here.lon) ** 2 }))
-            .sort((a, b) => a.d - b.d)[0].st;
-          const live = await fetchLiveDrivers(cityPack.city.id, here);
-          const bus = live.find((b) => b.accessibility?.wheelchairRamp) ?? live[0];
-          const req = await sendDriverBoardingRequest({
-            cityId: cityPack.city.id,
-            driverId: bus?.driverId,
-            routeId: bus?.routeId,
-            stopId: near.id,
-            stopName: near.name,
-            profiles,
-            note: 'Wheelchair ramp / boarding assistance requested by voice',
-          });
-          if (req) {
-            let tries = 0;
-            const timer = setInterval(() => {
-              tries += 1;
-              void fetchBoardingRequestStatus(req.id).then((latest) => {
-                if (latest?.status === 'acknowledged') {
-                  clearInterval(timer);
-                  void speakAndWait('Good news. The driver confirmed. They will stop and put the ramp down for you.', lang);
-                }
-              });
-              if (tries >= 40) clearInterval(timer);
-            }, 4000);
-          }
-          return req
-            ? `Done. I told the driver you are waiting at ${near.name}. I'll let you know when they confirm.`
-            : "I couldn't reach the driver. Please show your boarding card at the door.";
-        },
+        notifyDriver: () => requestRampFromDriver(),
         reportBarrier: async (description) => {
           const stop = (() => {
             const here = userCoords;
