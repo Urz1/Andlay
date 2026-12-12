@@ -868,68 +868,26 @@ export function VoiceAssistantScreen({
       <View style={styles.hero}>
         <View style={styles.heroRow}>
           <View style={styles.unityAvatar} accessible={false}>
-            <Ionicons name={listening ? 'radio' : 'sparkles'} size={24} color="#0B1F3A" />
+            <Ionicons name={listening ? 'radio' : 'sparkles'} size={22} color="#0B1F3A" />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.heroTitle} accessibilityRole="header">{uiString('assistant.title', language)}</Text>
+            <Text style={styles.heroTitle} accessibilityRole="header" numberOfLines={1}>{uiString('assistant.title', language)}</Text>
             <Text style={styles.heroSub} numberOfLines={1}>
               {cityPack.city.name.split('(')[0].trim()}
               {listening ? ' · Listening' : routineState === 'SPEAKING_SUMMARY' ? ' · Speaking' : routineState === 'ASSESSING_FLEET' ? ' · Checking buses' : ''}
             </Text>
           </View>
           <Pressable
-            onPress={() => setShowOptions((v) => !v)}
+            onPress={() => setShowOptions(true)}
             style={styles.langPill}
             accessibilityRole="button"
-            accessibilityState={{ expanded: showOptions }}
-            accessibilityLabel={`Language ${getLanguageMeta(language).name} and more options`}
+            accessibilityLabel={`Language ${getLanguageMeta(language).name}. Change language`}
           >
             <Ionicons name="language-outline" size={20} color="#0B1F3A" />
-            <Text style={{ fontSize: 16, fontWeight: '700', color: '#0B1F3A' }}>
-              {getLanguageMeta(language).nativeName}
+            <Text style={{ fontSize: 15, fontWeight: '800', color: '#0B1F3A' }} numberOfLines={1}>
+              {language.toUpperCase()}
             </Text>
           </Pressable>
-        </View>
-        {showOptions && <LanguagePickerCard compact />}
-
-        <View style={styles.chipWrap}>
-          <Pressable
-            onPress={() => void handleAsk('Where am I?')}
-            style={styles.chip}
-            accessibilityRole="button"
-            accessibilityLabel="Where am I? Help"
-            accessibilityHint="Speaks your current city, active stop, and next step"
-          >
-            <Ionicons name="locate" size={18} color="#0B1F3A" />
-            <Text style={styles.chipText}>{uiString('assistant.whereAmI', language)}</Text>
-          </Pressable>
-          {cityQuickPrompts.slice(0, 3).map((q) => (
-            <Pressable key={q} onPress={() => void handleAsk(q)} style={styles.chip} accessibilityRole="button" accessibilityLabel={q}>
-              <Ionicons name="chatbubble-ellipses-outline" size={18} color="#0B1F3A" />
-              <Text style={styles.chipText} numberOfLines={1}>{q}</Text>
-            </Pressable>
-          ))}
-          {showOptions && (
-            <Pressable onPress={() => void handleShareLiveTrip()} style={styles.chip} accessibilityRole="button" accessibilityLabel="Share Live Trip with caregiver" accessibilityHint="Generates a time-bounded read-only trip link with zero permanent PII">
-              <Ionicons name="share-social-outline" size={18} color="#0B1F3A" />
-              <Text style={styles.chipText}>Share Live Trip</Text>
-            </Pressable>
-          )}
-          {showOptions && activeCognitiveSteps.length > 0 && (
-            <Pressable
-              onPress={() => {
-                setRehearseStepIdx(0);
-                setRehearsingTrip((prev) => !prev);
-              }}
-              style={styles.chip}
-              accessibilityRole="button"
-              accessibilityLabel={rehearsingTrip ? 'Close Rehearse My Trip' : 'Rehearse My Trip'}
-              accessibilityHint="Walks through your 3 to 4 plain-language steps calmly before leaving home"
-            >
-              <Ionicons name="footsteps-outline" size={18} color="#0B1F3A" />
-              <Text style={styles.chipText}>{rehearsingTrip ? 'Close Rehearsal' : 'Rehearse My Trip'}</Text>
-            </Pressable>
-          )}
         </View>
         {shareBeaconStatus && (
           <Text style={{ fontSize: 14, fontWeight: '700', color: '#0B1F3A' }} selectable>
@@ -937,6 +895,7 @@ export function VoiceAssistantScreen({
           </Text>
         )}
       </View>
+      <LanguagePickerCard hideTrigger open={showOptions} onOpenChange={setShowOptions} />
 
       <ScrollView
         ref={scrollRef}
@@ -1183,45 +1142,72 @@ export function VoiceAssistantScreen({
             {micNotice}
           </Text>
         )}
-        <Pressable
-          style={[styles.unityBtn, listening && styles.unityBtnLive]}
-          onPress={handleVoiceMic}
-          accessibilityRole="button"
-          accessibilityLabel={listening ? 'Unity is listening. Tap to stop.' : `Talk to ${wakePhrase}`}
-          accessibilityHint="Starts a spoken conversation to plan your trip"
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.suggestRow}
         >
-          <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: listening ? '#FFFFFF' : '#FFC20E', alignItems: 'center', justifyContent: 'center' }}><Ionicons name={listening ? 'radio' : 'mic'} size={24} color={listening ? COLORS.danger : '#0B1F3A'} /></View>
-          <Text style={styles.unityBtnText}>
-            {listening
-              ? query
-                ? `“${query}”`
-                : 'Listening… tap to stop'
-              : routineState === 'SPEAKING_SUMMARY' || routineState === 'ASSESSING_FLEET'
-                ? `${wakePhrase} is talking · tap to stop`
-                : uiString('assistant.talk', language).replace('Unity', wakePhrase)}
-          </Text>
-        </Pressable>
+          <Pressable onPress={() => void handleAsk('Where am I?')} style={styles.suggest} accessibilityRole="button" accessibilityLabel="Where am I?">
+            <Ionicons name="locate" size={18} color="#0B1F3A" />
+            <Text style={styles.suggestText}>{uiString('assistant.whereAmI', language)}</Text>
+          </Pressable>
+          {cityQuickPrompts.slice(0, 3).map((q) => (
+            <Pressable key={q} onPress={() => void handleAsk(q)} style={styles.suggest} accessibilityRole="button" accessibilityLabel={q}>
+              <Text style={styles.suggestText} numberOfLines={1}>{q}</Text>
+            </Pressable>
+          ))}
+          <Pressable onPress={() => void handleShareLiveTrip()} style={styles.suggest} accessibilityRole="button" accessibilityLabel="Share Live Trip with caregiver">
+            <Ionicons name="share-social-outline" size={18} color="#0B1F3A" />
+            <Text style={styles.suggestText}>Share Live Trip</Text>
+          </Pressable>
+          {activeCognitiveSteps.length > 0 && (
+            <Pressable
+              onPress={() => {
+                setRehearseStepIdx(0);
+                setRehearsingTrip((prev) => !prev);
+              }}
+              style={styles.suggest}
+              accessibilityRole="button"
+              accessibilityLabel={rehearsingTrip ? 'Close Rehearse My Trip' : 'Rehearse My Trip'}
+            >
+              <Ionicons name="footsteps-outline" size={18} color="#0B1F3A" />
+              <Text style={styles.suggestText}>{rehearsingTrip ? 'Close Rehearsal' : 'Rehearse My Trip'}</Text>
+            </Pressable>
+          )}
+        </ScrollView>
 
         <View style={styles.composerRow}>
-          <TextInput
-            style={[styles.input, t.rtl && styles.rtlText]}
-            value={query}
-            onChangeText={setQuery}
-            placeholder={t.askPlaceholder}
-            placeholderTextColor={COLORS.textMuted}
-            accessibilityLabel="Transit question input"
-            accessibilityHint="Type your origin and destination or tap the microphone button to speak"
-            returnKeyType="send"
-            onSubmitEditing={() => void handleAsk(query)}
-          />
+          <View style={styles.inputPill}>
+            <TextInput
+              style={[styles.inputText, t.rtl && styles.rtlText]}
+              value={query}
+              onChangeText={setQuery}
+              placeholder={listening ? 'Listening…' : t.askPlaceholder}
+              placeholderTextColor={COLORS.textMuted}
+              accessibilityLabel="Transit question input"
+              returnKeyType="send"
+              onSubmitEditing={() => void handleAsk(query)}
+            />
+            {query.trim().length > 0 && (
+              <Pressable
+                style={styles.sendInline}
+                onPress={() => void handleAsk(query)}
+                accessibilityRole="button"
+                accessibilityLabel={t.askButton}
+              >
+                <Ionicons name="arrow-up" size={20} color={COLORS.white} />
+              </Pressable>
+            )}
+          </View>
           <Pressable
-            style={[styles.iconCircle, styles.sendBtn]}
-            onPress={() => void handleAsk(query)}
+            style={[styles.micBtn, listening && styles.micBtnLive]}
+            onPress={handleVoiceMic}
             accessibilityRole="button"
-            accessibilityLabel={t.askButton}
-            accessibilityHint="Submits your transit question and speaks the route summary"
+            accessibilityLabel={listening ? `${wakePhrase} is listening. Tap to stop.` : `Talk to ${wakePhrase}`}
+            accessibilityHint="Starts a spoken conversation to plan your trip"
           >
-            <Ionicons name="send" size={17} color={COLORS.white} />
+            <Ionicons name={listening ? 'stop' : 'mic'} size={28} color={listening ? COLORS.white : '#0B1F3A'} />
           </Pressable>
         </View>
       </View>
@@ -1230,12 +1216,20 @@ export function VoiceAssistantScreen({
 }
 
 const styles = StyleSheet.create({
+  suggestRow: { gap: 8, paddingHorizontal: 16, paddingVertical: 2 },
+  suggest: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 999, backgroundColor: '#E6EBF2', maxWidth: 300 },
+  suggestText: { fontSize: 15, fontWeight: '700', color: '#0B1F3A', flexShrink: 1 },
+  inputPill: { flex: 1, minHeight: 56, flexDirection: 'row', alignItems: 'center', borderRadius: 28, backgroundColor: '#FFFFFF', paddingLeft: 18, paddingRight: 6, boxShadow: '0 1px 6px rgba(11,31,58,0.10)' },
+  inputText: { flex: 1, fontSize: 16, color: '#0B1F3A', paddingVertical: 8 },
+  sendInline: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#0B1F3A', alignItems: 'center', justifyContent: 'center' },
+  micBtn: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#FFC20E', alignItems: 'center', justifyContent: 'center' },
+  micBtnLive: { backgroundColor: '#C62828' },
   root: { flex: 1, backgroundColor: COLORS.bg },
   chatList: { padding: 16, gap: 14 },
-  hero: { backgroundColor: '#FFC20E', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 14, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, gap: 12 },
+  hero: { backgroundColor: '#FFC20E', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, borderBottomLeftRadius: 20, borderBottomRightRadius: 20, gap: 8 },
   heroRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  unityAvatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
-  heroTitle: { fontSize: 30, fontWeight: '800', color: '#0B1F3A', letterSpacing: -0.8 },
+  unityAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  heroTitle: { fontSize: 26, fontWeight: '800', color: '#0B1F3A', letterSpacing: -0.8 },
   heroSub: { fontSize: 15, color: '#0B1F3A', fontWeight: '600' },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignSelf: 'stretch' },
   chip: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 999, backgroundColor: '#FFFFFF', maxWidth: '100%', flexShrink: 1 },
@@ -1297,8 +1291,7 @@ const styles = StyleSheet.create({
   composerArea: {
     paddingTop: 8,
     paddingBottom: 10,
-    paddingHorizontal: 4,
-    gap: 12,
+    gap: 10,
   },
   promptStrip: { paddingHorizontal: 12, gap: 8 },
   promptChip: {
@@ -1315,7 +1308,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
   },
   input: {
     flex: 1,
@@ -1382,7 +1375,6 @@ const styles = StyleSheet.create({
   },
   unityBtnLive: { backgroundColor: COLORS.danger },
   unityBtnText: { color: COLORS.white, fontSize: 18, fontWeight: '700' },
-  micBtn: { backgroundColor: COLORS.accent },
   micListening: { backgroundColor: COLORS.danger },
   micNoticeText: {
     fontSize: 13,

@@ -8,9 +8,24 @@ const YELLOW = '#FFC20E';
 
 /** One language for the whole app: screens, spoken alerts and voice input follow it.
  *  A single button shows the current language; the full list opens as its own searchable sheet. */
-export function LanguagePickerCard({ compact = false }: { compact?: boolean }) {
+export function LanguagePickerCard({
+  compact = false,
+  open: openProp,
+  onOpenChange,
+  hideTrigger = false,
+}: {
+  compact?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
+}) {
   const { language, setLanguage } = useAccessibility();
-  const [open, setOpen] = useState(false);
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = (v: boolean) => {
+    setOpenState(v);
+    onOpenChange?.(v);
+  };
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase();
   const list = SUPPORTED_LANGUAGES.filter(
@@ -19,6 +34,7 @@ export function LanguagePickerCard({ compact = false }: { compact?: boolean }) {
   const current = SUPPORTED_LANGUAGES.find((l) => l.code === language);
   return (
     <>
+      {!hideTrigger && (
       <Pressable
         onPress={() => setOpen(true)}
         accessibilityRole="button"
@@ -30,6 +46,7 @@ export function LanguagePickerCard({ compact = false }: { compact?: boolean }) {
           {current ? `${current.nativeName} · ${current.name}` : language}
         </Text>
       </Pressable>
+      )}
       <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
         <View style={styles.sheet}>
           <View style={styles.head}>
