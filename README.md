@@ -58,7 +58,7 @@ Only items with tests or checks behind them. The full list, with file pointers, 
 - Driver app with sign-in, live position broadcast and boarding-request acknowledgement.
 - Admin hierarchy, signed driver sessions, login lockout, signed policy manifests, Postgres storage when `DB_URL` is set.
 - Android release build installed and run on a real phone.
-- Tests: shared 77, API 44, mobile 34, all passing.
+- Tests: shared 79, API 44, mobile 34, admin 2, all passing.
 
 ## Architecture
 
@@ -107,7 +107,7 @@ The voice agent's language model runs through a local Ollama install (`OLLAMA_UR
 | OPD auditor | `ET-OPD-01` | `4321` |
 | Drivers | `DEMO-ADDIS-01`, `DEMO-PDX-01`, `DEMO-KGL-01` | `1234` |
 
-These are short demo PINs. Change them before deploying.
+These are short demo PINs. A deployment replaces them with `IM_SEED_ADMIN_PIN` and `IM_SEED_DRIVER_PIN` (see [docs/DEPLOY.md](docs/DEPLOY.md)).
 
 ## Pilot data
 

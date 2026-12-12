@@ -535,6 +535,18 @@ export function loadApiState(filePath?: string, snapshot?: OperationalStateSnaps
     vehicles: mergeMissingById(parsed?.vehicles, DEFAULT_VEHICLES, (v) => v.vehicleId),
   };
 
+  // Deployments replace the published demo PINs: set IM_SEED_ADMIN_PIN / IM_SEED_DRIVER_PIN (4 to 8 digits).
+  const adminPin = process.env.IM_SEED_ADMIN_PIN?.trim();
+  if (adminPin && /^\d{4,8}$/.test(adminPin)) {
+    const defaults = new Set(DEFAULT_GOVERNANCE_ADMINS.map((u) => u.pin));
+    for (const u of state.adminUsers) if (defaults.has(u.pin)) u.pin = adminPin;
+  }
+  const driverPin = process.env.IM_SEED_DRIVER_PIN?.trim();
+  if (driverPin && /^\d{4,8}$/.test(driverPin)) {
+    const defaults = new Set(DEFAULT_DRIVERS.map((d) => d.pin));
+    for (const d of state.registeredDrivers) if (defaults.has(d.pin)) d.pin = driverPin;
+  }
+
   for (const cityId of Object.keys(state.cityRegistry)) {
     applyCityPlacement(state, cityId);
   }

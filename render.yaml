@@ -20,3 +20,9 @@ services:
         generateValue: true
       - key: DB_URL
         sync: false          # paste the Neon connection string in the Render dashboard
+      - key: IM_SEED_ADMIN_PIN
+        sync: false          # replaces the published demo admin PINs (4 to 8 digits)
+      - key: IM_SEED_DRIVER_PIN
+        sync: false          # replaces the published demo driver PIN (4 to 8 digits)
+      - key: OLLAMA_WARMUP
+        value: "0"

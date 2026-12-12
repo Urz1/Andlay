@@ -42,7 +42,10 @@
 
 - Journey planner scores options by accessibility, safety (reported hazards, unsafe transfers, unaudited data), fare, walking, transfers and time; each result carries plain-language reasons and safety warnings; preference chips are in the Plan screen — `packages/shared/src/transit.ts` (`JOURNEY_SCORING_WEIGHTS`, `planAccessibleTrip`), `packages/shared/src/__tests__/transit.test.ts`
 - Rider-reported barriers (broken ramp, blocked sidewalk, dangerous crossing and others) are queued offline, verified by an OPD auditor, and counted in the SDG metrics — `apps/mobile/src/screens/SafetyAndProfileScreen.tsx`, `apps/api/src/app.ts` (`/v1/hazards`, `/v1/sdg/metrics`)
-- Test totals on 2026-12-11: shared 71, API 43, mobile 33, admin 2, all passing.
+- Test totals on 2026-12-12: shared 79, API 44, mobile 34, admin 2, all passing.
+
+- BUILT (verified on phone 2026-12-12, typed input): when no bus fits, the voice agent explains why from the network (unverified step-free boarding, a nearby stop that connects, or a stop near the destination) instead of a canned list; it keeps the last turns and the trip in progress so follow-up questions are answered in context; a "Looking into it" bubble with pulsing dots shows while it works. Model answers take 10 to 40 seconds on the team laptop — `packages/shared/src/noRoute.ts`, `apps/api/src/interpret.ts`, `apps/mobile/src/screens/VoiceAssistantScreen.tsx`
+- BUILT (API test run locally): deployments can replace the demo admin and driver PINs with `IM_SEED_ADMIN_PIN` / `IM_SEED_DRIVER_PIN` — `apps/api/src/store.ts`
 
 ## PARTIAL (exists but incomplete)
 - Native speech-to-text: the mic button starts the phone's recogniser (expo-speech-recognition); on a real phone the system mic indicator and listening state appeared. A spoken sentence has not been checked end to end — `apps/mobile/src/screens/VoiceAssistantScreen.tsx`
