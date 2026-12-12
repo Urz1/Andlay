@@ -866,3 +866,19 @@ test('planAccessibleTrip bypasses transfer edges with stairs or steep incline > 
   assert.ok(plan.legs?.some((l) => l.route?.code === 'E2F'));
   assert.ok(!plan.legs?.some((l) => l.route?.code === 'E2S'));
 });
+
+test('spoken tasks map to the intent that acts on them', () => {
+  const cases: [string, string, string | undefined][] = [
+    ['I want to go to Megenagna', 'FIND_ROUTE', 'megenagna'],
+    ['Which wheelchair accessible bus goes to Megenagna?', 'ACCESSIBILITY_CHECK', 'megenagna'],
+    ['Notify me when we get close', 'ONBOARD_ALERTS', undefined],
+    ['Start the trip', 'ONBOARD_ALERTS', undefined],
+    ['Report a broken ramp at this stop', 'REPORT_BARRIER', undefined],
+    ['Share my trip with my sister', 'SOS_SHARE', undefined],
+  ];
+  for (const [text, intent, dest] of cases) {
+    const r = parseTransitIntent(text);
+    assert.equal(r.intent, intent, text);
+    if (dest) assert.equal(r.destinationQuery, dest, text);
+  }
+});

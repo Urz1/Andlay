@@ -434,8 +434,11 @@ export function VoiceAssistantScreen({
     // ask the server (it checks the registered vehicle), and they wait at most 6 seconds.
     const isRouteQuestion = parsed.intent === 'FIND_ROUTE' || parsed.intent === 'ACCESSIBILITY_CHECK';
     const needsServerCheck = activeProfiles.includes('step_free');
+    // Actions (alerts, reports, sharing) run on the phone at once; they never wait for the AI server.
+    const isAction =
+      parsed.intent === 'ONBOARD_ALERTS' || parsed.intent === 'REPORT_BARRIER' || parsed.intent === 'SOS_SHARE';
     const onlineAi =
-      isRouteQuestion && !needsServerCheck
+      (isRouteQuestion && !needsServerCheck) || isAction
         ? null
         : await askAssistantOnlineFirst({
             cityId: cityPack.city.id,
@@ -583,14 +586,38 @@ export function VoiceAssistantScreen({
         }
       }
     } else if (parsed.intent === 'ONBOARD_ALERTS') {
-      reply =
-        'Switch to Live Trip to start 400m prepare and 180m alight-now audio and haptic alerts.';
+      // Act, do not redirect: start live alerts for the planned destination.
+      const dest = trackedPlan?.stops[trackedPlan.stops.length - 1];
+      if (dest) {
+        setSelectedStopId(dest.id);
+        onNavigateToOnboard();
+        reply = `Live Trip is on for ${dest.name.split('(')[0].trim()}. I will warn you when to get ready and again when to get off.`;
+      } else {
+        reply = 'Where are you going? Tell me the place and I will plan it and start the alerts.';
+      }
     } else if (parsed.intent === 'REPORT_BARRIER') {
-      reply =
-        'Open Safety to log a barrier with photo/description for OPD verification.';
+      const nearStop = (() => {
+        const withPos = cityPack.stops.filter((st) => st.lat !== null && st.lon !== null);
+        if (!userCoords || withPos.length === 0) return cityPack.stops[0];
+        return withPos
+          .map((st) => ({ st, d: (st.lat! - userCoords.lat) ** 2 + (st.lon! - userCoords.lon) ** 2 }))
+          .sort((a, b) => a.d - b.d)[0].st;
+      })();
+      const lowered = text.toLowerCase();
+      const category = lowered.includes('ramp')
+        ? 'broken_ramp'
+        : lowered.includes('elevator') || lowered.includes('lift')
+          ? 'out_of_service_elevator'
+          : lowered.includes('flood')
+            ? 'flooded_stop'
+            : lowered.includes('light')
+              ? 'missing_lighting'
+              : 'blocked_sidewalk';
+      await addHazard({ cityId: cityPack.city.id, stopId: nearStop?.id, category, description: text });
+      reply = `Reported. I logged it near ${nearStop?.name.split('(')[0].trim() ?? 'you'} so other riders and the city can see it.`;
     } else if (parsed.intent === 'SOS_SHARE') {
-      reply =
-        'Open Safety and tap Share Live Trip / Caregiver SOS to send your current corridor.';
+      await handleShareLiveTrip();
+      reply = 'I made a read-only live trip link and opened sharing. Choose who should get it.';
     } else {
       reply = 'I could not find that. Say or type a place, like “Megenagna”.';
     }

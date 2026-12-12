@@ -40,6 +40,12 @@ function hasAny(text: string, terms: string[]): boolean {
  * across 50+ languages, and as a fast pre-filter before optional cloud NLU.
  * City-specific stop aliases (e.g. non-Latin scripts) are supplied via `CityConfig.stopAliases`.
  */
+/** The place after the last "to" ("I want to go to Megenagna" gives "megenagna"). */
+function lastToPhrase(normalized: string): RegExpMatchArray | null {
+  const text = normalized.replace(/[?.,!]+\s*$/, '');
+  return text.match(/\bto\s+((?:(?!to\b)[a-z0-9-]+\s*)+)$/i);
+}
+
 export function parseTransitIntent(
   input: string,
   stopAliases?: Record<string, string>,
@@ -130,6 +136,12 @@ export function parseTransitIntent(
   if (
     hasAny(normalized, [
       'alert me',
+      'notify me',
+      'let me know',
+      'get close',
+      'start the trip',
+      'start trip',
+      'start live trip',
       'next stop',
       'wake me',
       'onboard',
@@ -222,7 +234,7 @@ export function parseTransitIntent(
       'itinéraire',
     ])
   ) {
-    const toMatch = !fromToMatch ? normalized.match(/to\s+([a-z0-9\s-]+)/i) : null;
+    const toMatch = !fromToMatch ? lastToPhrase(normalized) : null;
     return {
       intent: 'FIND_ROUTE',
       originQuery: normalizeStopToken(fromToMatch?.[1]),
@@ -236,7 +248,13 @@ export function parseTransitIntent(
     requireStepFree ||
     hasAny(normalized, ['accessible', 'ተደራሽ', 'accesible', 'acessível', 'مجهز'])
   ) {
-    return { intent: 'ACCESSIBILITY_CHECK', requireStepFree: true, rawText: input };
+    const dest = lastToPhrase(normalized);
+    return {
+      intent: 'ACCESSIBILITY_CHECK',
+      destinationQuery: normalizeStopToken(dest?.[1]),
+      requireStepFree: true,
+      rawText: input,
+    };
   }
 
   return { intent: 'UNKNOWN', requireStepFree, rawText: input };
