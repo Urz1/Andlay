@@ -2,8 +2,8 @@ import type { SupportedLanguage } from './languages.js';
 
 /**
  * Interface strings for the account and profile screens, in the languages we can offer today.
- * Every language other than English is machine-translated and NOT yet reviewed by a native speaker
- * (see docs/language-support-matrix.md). Missing languages and keys fall back to English.
+ * Every language other than English is machine-translated and NOT yet reviewed by a native speaker.
+ * Missing languages and keys fall back to English.
  */
 export type UiKey =
   | 'profile.title'

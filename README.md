@@ -46,7 +46,7 @@ A separate governance site with a role per level: UN super admin, country admin,
 
 ## What is built
 
-Only items with tests or checks behind them. The full list, with file pointers, is in [docs/facts.md](docs/facts.md).
+Only items with tests or checks behind them.
 
 - Live bus search with distance and ETA. Step-free riders never get a bus without a ramp or low floor.
 - Notify-driver button with driver acknowledgement and rider confirmation.
@@ -130,5 +130,3 @@ Addis Ababa, Kigali and Helsinki are pilot data sets, not the scope.
 ## UN SDG alignment
 
 SDG 11 (target 11.2) accessible public transport. SDG 10 (target 10.2) inclusion through profiles, languages and a feature-phone fallback. SDG 4 and 8 safe commutes to school and work. SDG 5 and 9 stop safety, caregiver sharing and verified barrier reports.
-
-More: [technical design](docs/TECHNICAL_DESIGN.md) · [feasibility study](docs/FEASIBILITY_STUDY.md) · [demo script](docs/demo-script.md) · [research notes](docs/research)
